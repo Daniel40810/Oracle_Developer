@@ -27,8 +27,8 @@ drei Programme sind: das Worksheet des **Oracle SQL Developer**, Karte und Werkz
 und Skripte samt Konsole der **PowerShell ISE**. Alle drei arbeiten auf derselben Datenbank-Verbindung und legen
 ihre Ergebnisse in dieselbe Fläche.
 
-Geschrieben in Java 21 mit Swing, auf den eigenen Bibliotheken **FStyle** (Oberfläche) und **Steuerhaus** (Befehle,
-Tasten, Menü, Themen).
+Geschrieben in Java 21 mit Swing, auf den eigenen Bibliotheken [**FStyle**](https://github.com/Daniel40810/FStyle)
+(Oberfläche) und [**Steuerhaus**](https://github.com/Daniel40810/Steuerhaus) (Befehle, Tasten, Menü, Themen).
 
 | Bereich | Was es kann |
 |---|---|
@@ -217,8 +217,8 @@ Alt+6 Spatial · Alt+7 PowerShell-Konsole · Alt+8 Plan-Graph · Alt+9 Cockpit
 
 | Datei | Herkunft |
 |---|---|
-| `FStyle.jar` | eigene Komponentenbibliothek |
-| `Steuerhaus.jar` | aus dem Projekt Steuerhaus, `dist/Steuerhaus.jar` |
+| `FStyle.jar` | eigene Komponentenbibliothek, Projekt [FStyle](https://github.com/Daniel40810/FStyle) |
+| `Steuerhaus.jar` | Projekt [Steuerhaus](https://github.com/Daniel40810/Steuerhaus), nach dem Bauen `dist/Steuerhaus.jar` |
 | `ojdbc11.jar` | JDBC-Treiber von Oracle |
 | `sdoapi.jar`, `sdogr.jar`, `sdoutl.jar` | Oracle Spatial; im Projekt eingetragen, vom Code bisher nicht benutzt |
 
