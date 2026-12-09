@@ -40,6 +40,12 @@ public final class ObjectView {
     /** Meldungen an das Hauptfenster. */
     public interface Host {
         void status(String text);
+
+        /** Das Daten-Grid einer Tabelle oder View ist angelegt; {@code name} ist „BESITZER.NAME". */
+        default void gridOpened(ResultGrid grid, String name) { }
+
+        /** Die Ansicht wird geschlossen. */
+        default void gridClosed(ResultGrid grid) { }
     }
 
     private final CatalogNode node;
@@ -119,6 +125,11 @@ public final class ObjectView {
         return node.getName();
     }
 
+    /** Name der Quelle für die Karte: „BESITZER.NAME". */
+    public String getLayerName() {
+        return node.getOwner() + "." + node.getName();
+    }
+
     public PillBar getPills() { return pills; }
 
     /** Wählt einen Abschnitt über seinen Namen (für Tests und Befehle). */
@@ -158,6 +169,11 @@ public final class ObjectView {
         return current() instanceof GridSection ? ((GridSection) current()).grid.getResult() : null;
     }
 
+    /** Grid des sichtbaren Abschnitts, wenn er eines ist. */
+    public ResultGrid getCurrentGrid() {
+        return current() instanceof GridSection ? ((GridSection) current()).grid : null;
+    }
+
     /** Editor des sichtbaren Abschnitts, wenn er Text zeigt. */
     public SqlEditor getCurrentEditor() {
         Section s = current();
@@ -195,6 +211,7 @@ public final class ObjectView {
         for (Section s : sections) {
             if (s instanceof GridSection) {
                 runner.closeCursor(s);
+                host.gridClosed(((GridSection) s).grid);
             }
         }
     }
@@ -243,6 +260,9 @@ public final class ObjectView {
                     runner.fetchAll(cursor, done);
                 }
             });
+            if ("Daten".equals(label)) {
+                host.gridOpened(grid, getLayerName());
+            }
         }
 
         @Override

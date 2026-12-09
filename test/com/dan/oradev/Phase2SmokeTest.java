@@ -361,7 +361,7 @@ public final class Phase2SmokeTest {
                 && row[0].getText().equals("1") && row[1].getText().equals("Strandallee")
                 && row[2].getText().equals("19.7") && row[3].getText().equals("2026-07-02")
                 && row[4].getKind() == Cell.Kind.LOB && third[4].isNull()
-                && row[5].getKind() == Cell.Kind.OBJECT && row[5].getText().equals("[MDSYS.SDO_GEOMETRY]"));
+                && row[5].getKind() == Cell.Kind.GEOMETRY && row[5].getText().equals("Linie · 3 Punkte · SRID 8307"));
 
         Rec first = run(runner, owner, "SELECT * FROM gen_300", false);
         check("Offenes Ergebnis hält ein Statement", first.cursors.get(0).hasMore() && db.openStatements == 1);
@@ -430,7 +430,7 @@ public final class Phase2SmokeTest {
         int n = ResultGrid.writeCsv(c, csv);
         String text = new String(Files.readAllBytes(csv.toPath()), StandardCharsets.UTF_8);
         check("CSV: BOM, Kopfzeile, alle 450 Zeilen, NULL leer", n == 450 && text.startsWith("﻿ID;STREET_NAME;LENGTH_METERS")
-                && text.split("\r\n").length == 451 && text.contains("\r\n3;Poststraße;47.1;2026-07-04;;[MDSYS.SDO_GEOMETRY]\r\n"));
+                && text.split("\r\n").length == 451 && text.contains("\r\n3;Poststraße;47.1;2026-07-04;;LINESTRING (10.812 54.006, 10.814 54.007, 10.816 54.006)\r\n"));
 
         Rec open = run(runner, owner, "SELECT * FROM gen_900", false);
         final ResultCursor oc = open.cursors.get(0);

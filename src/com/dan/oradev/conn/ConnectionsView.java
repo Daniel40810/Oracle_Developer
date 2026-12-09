@@ -66,6 +66,12 @@ public class ConnectionsView extends JPanel {
 
         /** Text ins aktive Worksheet einfügen (Name, SELECT). */
         void insertText(String text);
+
+        /** Die Daten einer Tabelle oder View mit Geometriespalte auf die Karte legen. */
+        default void showOnMap(CatalogNode node) { }
+
+        /** Den Spatial-Werkzeugkasten mit dieser Tabelle öffnen. */
+        default void spatialTools(CatalogNode node) { }
     }
 
     /** Antwort auf eine Katalogabfrage (auf dem EDT). */
@@ -529,6 +535,20 @@ public class ConnectionsView extends JPanel {
                     actions.insertText(cn.getOwner() + "." + cn.getName());
                 }
             }));
+            if (cn.isSpatial()) {
+                menu.add(item("Auf Karte zeigen", new Runnable() {
+                    @Override
+                    public void run() {
+                        actions.showOnMap(cn);
+                    }
+                }));
+                menu.add(item("Spatial-Werkzeuge …", new Runnable() {
+                    @Override
+                    public void run() {
+                        actions.spatialTools(cn);
+                    }
+                }));
+            }
             if (Catalog.isRelation(cn.getType())) {
                 menu.add(item("SELECT ins Worksheet", new Runnable() {
                     @Override

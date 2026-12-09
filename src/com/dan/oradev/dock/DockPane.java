@@ -62,7 +62,7 @@ public class DockPane extends JPanel {
     private FSplitPane rightSplit;
     private double leftRatio = 0.20;
     private double bottomRatio = 0.58;
-    private double rightRatio = 0.80;
+    private double rightRatio = 0.55;
 
     private boolean internalChange;
     private transient CloseGuard closeGuard;
@@ -383,17 +383,19 @@ public class DockPane extends JPanel {
             bottomSplit.setDividerPosition(bottomRatio);
             column = bottomSplit;
         }
+        // Die rechte Zone teilt sich den Platz mit der Mitte; die linke behält so ihre Breite,
+        // wenn rechts etwas dazukommt.
         JComponent mid = column;
-        if (nonEmpty(DockZone.LEFT)) {
-            leftSplit = FSplitPane.horizontalSplit(panes.get(DockZone.LEFT), column);
-            leftSplit.setDividerPosition(leftRatio);
-            mid = leftSplit;
+        if (nonEmpty(DockZone.RIGHT)) {
+            rightSplit = FSplitPane.horizontalSplit(column, panes.get(DockZone.RIGHT));
+            rightSplit.setDividerPosition(rightRatio);
+            mid = rightSplit;
         }
         JComponent all = mid;
-        if (nonEmpty(DockZone.RIGHT)) {
-            rightSplit = FSplitPane.horizontalSplit(mid, panes.get(DockZone.RIGHT));
-            rightSplit.setDividerPosition(rightRatio);
-            all = rightSplit;
+        if (nonEmpty(DockZone.LEFT)) {
+            leftSplit = FSplitPane.horizontalSplit(panes.get(DockZone.LEFT), mid);
+            leftSplit.setDividerPosition(leftRatio);
+            all = leftSplit;
         }
         add(all, BorderLayout.CENTER);
         revalidate();
@@ -441,7 +443,7 @@ public class DockPane extends JPanel {
         captureRatios();
         s.putDouble("dock.left", leftRatio);
         s.putDouble("dock.bottom", bottomRatio);
-        s.putDouble("dock.right", rightRatio);
+        s.putDouble("dock.rightzone", rightRatio);
         for (Map.Entry<String, DockZone> e : zoneOf.entrySet()) {
             if (e.getKey().indexOf(':') >= 0) {
                 continue; // Kennungen mit Doppelpunkt (Objektansichten) sind flüchtig und werden nicht gemerkt
@@ -454,7 +456,7 @@ public class DockPane extends JPanel {
     public void restoreState(Settings s) {
         leftRatio = clampRatio(s.getDouble("dock.left", leftRatio), leftRatio);
         bottomRatio = clampRatio(s.getDouble("dock.bottom", bottomRatio), bottomRatio);
-        rightRatio = clampRatio(s.getDouble("dock.right", rightRatio), rightRatio);
+        rightRatio = clampRatio(s.getDouble("dock.rightzone", rightRatio), rightRatio);
         if (leftSplit != null) {
             leftSplit.setDividerPosition(leftRatio);
         }

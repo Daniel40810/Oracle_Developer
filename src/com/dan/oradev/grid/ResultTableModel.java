@@ -16,11 +16,11 @@ public class ResultTableModel extends AbstractTableModel implements ResultCursor
     /** Hängt das Modell an ein Ergebnis; {@code null} leert die Tabelle. */
     public void setCursor(ResultCursor next) {
         if (cursor != null) {
-            cursor.setListener(null);
+            cursor.removeListener(this);
         }
         cursor = next;
         if (cursor != null) {
-            cursor.setListener(this);
+            cursor.addListener(this);
         }
         fireTableStructureChanged();
         stateChanged();

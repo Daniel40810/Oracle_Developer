@@ -11,6 +11,10 @@ import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
 import java.awt.RenderingHints;
 
+import javax.swing.BorderFactory;
+import javax.swing.JMenuItem;
+import javax.swing.JPopupMenu;
+
 
 /** Kurzwege zum aktuellen {@link FTheme}; die App-Flächen lesen ihre Farben nur hier. */
 public final class OraLook {
@@ -34,6 +38,26 @@ public final class OraLook {
     /** Feine Trennlinie passend zum Theme. */
     public static Color hairline() {
         return FColors.withAlpha(t().getGlassRim(), 60);
+    }
+
+    /** Kontextmenü in den Farben des Themas. */
+    public static JPopupMenu popup() {
+        JPopupMenu menu = new JPopupMenu();
+        menu.setBackground(surface());
+        menu.setBorder(BorderFactory.createLineBorder(FColors.withAlpha(rim(), 60)));
+        return menu;
+    }
+
+    /** Menüeintrag in den Farben des Themas. */
+    public static JMenuItem menuItem(String text, Runnable action) {
+        JMenuItem mi = new JMenuItem(text);
+        mi.setOpaque(true);
+        mi.setBackground(surface());
+        mi.setForeground(text());
+        mi.setFont(font(FFontRole.BODY));
+        mi.setBorder(BorderFactory.createEmptyBorder(6, 12, 6, 16));
+        mi.addActionListener(e -> action.run());
+        return mi;
     }
 
     public static Color ok() { return new Color(0x4CC38A); }

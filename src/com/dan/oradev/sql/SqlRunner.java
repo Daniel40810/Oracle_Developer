@@ -1,6 +1,8 @@
 package com.dan.oradev.sql;
 
 import com.dan.oradev.conn.OraSession;
+import com.dan.oradev.geo.Geometry;
+import com.dan.oradev.geo.SdoDecoder;
 
 import java.math.BigDecimal;
 import java.sql.Blob;
@@ -748,7 +750,20 @@ public final class SqlRunner {
             case Types.REF:
             case -10: {  // REF CURSOR
                 Object v = rs.getObject(col);
-                return v == null ? Cell.NULL : new Cell("[" + meta.getTypeName() + "]", Cell.Kind.OBJECT);
+                if (v == null) {
+                    return Cell.NULL;
+                }
+                if (SdoDecoder.isGeometryType(meta.getTypeName())) {
+                    try {
+                        Geometry g = SdoDecoder.decode(v);
+                        if (g != null) {
+                            return new Cell(g);
+                        }
+                    } catch (SQLException | RuntimeException ex) {
+                        // unlesbare Geometrie: die Zeile bleibt sichtbar, die Zelle zeigt nur den Typ
+                    }
+                }
+                return new Cell("[" + meta.getTypeName() + "]", Cell.Kind.OBJECT);
             }
             default: {
                 String v = rs.getString(col);

@@ -6,6 +6,7 @@ import com.dan.ficons.FIconType;
 import com.dan.ficons.custom.FIconCustomCheck;
 import com.dan.ficons.custom.FIconCustomFolder;
 import com.dan.ficons.custom.FIconCustomLog;
+import com.dan.ficons.custom.FIconCustomMap;
 import com.dan.ficons.custom.FIconCustomPlan;
 import com.dan.ficons.custom.FIconCustomPlay;
 import com.dan.ficons.custom.FIconCustomPlug;
@@ -36,6 +37,17 @@ import com.dan.oradev.meta.Catalog;
 import com.dan.oradev.meta.CatalogNode;
 import com.dan.oradev.meta.ObjectView;
 import com.dan.oradev.meta.ObjectViews;
+import com.dan.oradev.grid.ResultGrid;
+import com.dan.oradev.geo.Geometry;
+import com.dan.oradev.map.MapLayer;
+import com.dan.oradev.map.MapLink;
+import com.dan.oradev.map.MapModel;
+import com.dan.oradev.map.MapView;
+import com.dan.oradev.spatial.SpatialSource;
+import com.dan.oradev.spatial.SpatialTool;
+import com.dan.oradev.spatial.SpatialView;
+import com.dan.oradev.sql.ResultCursor;
+import com.dan.oradev.sql.Sql;
 import com.dan.oradev.sheet.Worksheet;
 import com.dan.oradev.sheet.WorksheetManager;
 import com.dan.oradev.sql.OraError;
@@ -66,10 +78,13 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import javax.swing.AbstractAction;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.KeyStroke;
 
 /**
@@ -80,6 +95,11 @@ import javax.swing.KeyStroke;
 public final class MainWindow implements ConnectionsView.Actions {
 
     public static final String VIEW_START = "start";
+    public static final String VIEW_MAP = "map";
+    public static final String VIEW_SPATIAL = "spatial";
+
+    /** „SELECT * FROM tabelle": eine solche Ebene gilt den Werkzeugen als Tabelle, alles andere als Abfrage. */
+    private static final Pattern PLAIN_TABLE = Pattern.compile("(?is)^\\s*select\\s+\\*\\s+from\\s+([\\w$#.\"]+)\\s*;?\\s*$");
     public static final String VIEW_CONNECTIONS = "connections";
     public static final String VIEW_LOG = "log";
 
@@ -101,6 +121,9 @@ public final class MainWindow implements ConnectionsView.Actions {
     private final SqlHistory history = new SqlHistory();
     private final WorksheetManager sheets;
     private final ObjectViews objects;
+    private final MapView mapView;
+    private final MapLink mapLink;
+    private final SpatialView spatialView;
     private Menueleiste menu;
     private Befehlspalette palette;
     private Tasten tasten;
@@ -140,7 +163,51 @@ public final class MainWindow implements ConnectionsView.Actions {
                 status.setPosition(positionText);
             }
         });
-        this.objects = new ObjectViews(dock, manager, sheets::runner, status::setMessage);
+        this.mapView = new MapView(new MapModel());
+        this.mapLink = new MapLink(mapView, new MapLink.Host() {
+            @Override
+            public void showMap() {
+                openView(VIEW_MAP);
+            }
+
+            @Override
+            public void status(String text) {
+                status.setMessage(text);
+            }
+        });
+        mapLink.attach(sheets.getResultView(),
+                () -> sheets.getActive() == null ? "Ergebnis" : sheets.getActive().getName());
+        this.spatialView = new SpatialView(new SpatialHost());
+        mapView.getModel().addListener(new MapModel.Listener() {
+            @Override
+            public void layersChanged() {
+                spatialView.reloadSources();
+            }
+
+            @Override
+            public void selectionChanged(MapLayer layer, int row, Object source) {
+                spatialView.refresh();
+            }
+        });
+        mapView.getCanvas().setViewListener(spatialView::viewChanged);
+        mapView.getCanvas().setContextHandler(this::mapMenu);
+        mapView.getLayerList().setFix(this::offerTransform);
+        this.objects = new ObjectViews(dock, manager, sheets::runner, new ObjectView.Host() {
+            @Override
+            public void status(String text) {
+                status.setMessage(text);
+            }
+
+            @Override
+            public void gridOpened(ResultGrid grid, String name) {
+                mapLink.attach(grid, () -> name);
+            }
+
+            @Override
+            public void gridClosed(ResultGrid grid) {
+                mapLink.detach(grid);
+            }
+        });
         connectionsView.setCatalogLoader((profileId, sql, callback) -> {
             SqlRunner r = sheets.runner(profileId);
             if (r == null) {
@@ -270,6 +337,7 @@ public final class MainWindow implements ConnectionsView.Actions {
                 ov.refresh();
             }
         });
+        neu("view.map", "Ansicht", "Karte", "alt 5", () -> openView(VIEW_MAP));
         neu("theme.labor", "Ansicht/Thema", "Labor", null, () -> setTheme(Thema.LABOR))
                 .schalter(() -> Thema.aktuell() == Thema.LABOR);
         neu("theme.nautik", "Ansicht/Thema", "Nautik", null, () -> setTheme(Thema.NAUTIK))
@@ -277,6 +345,211 @@ public final class MainWindow implements ConnectionsView.Actions {
         neu("view.theme", "Ansicht", "Thema wechseln", "ctrl T",
                 () -> setTheme(Thema.aktuell() == Thema.LABOR ? Thema.NAUTIK : Thema.LABOR));
         neu("view.palette", "Ansicht", "Befehlspalette", "ctrl K", () -> palette.oeffnen());
+        neu("map.add", "Karte", "Ergebnis auf Karte", "F7", this::resultToMap)
+                .hilfe("Legt das sichtbare Ergebnis mit Geometriespalte als Ebene auf die Karte");
+        neu("map.fit", "Karte", "Alles zeigen", null, () -> {
+            openView(VIEW_MAP);
+            mapView.getCanvas().fit();
+        });
+        neu("map.selection", "Karte", "Zur Auswahl zoomen", null, () -> {
+            openView(VIEW_MAP);
+            if (!mapView.getCanvas().zoomToSelection()) {
+                hint("Keine Geometrie gewählt. Zeile im Grid oder Geometrie auf der Karte anklicken.");
+            }
+        });
+        neu("map.clear", "Karte", "Karte leeren", null, () -> mapView.getModel().clear());
+        neu("map.measure", "Karte", "Messen", "ctrl M", () -> {
+            openView(VIEW_MAP);
+            mapView.getCanvas().setMeasuring(!mapView.getCanvas().isMeasuring());
+        }).schalter(() -> mapView.getCanvas().isMeasuring());
+        neu("view.spatial", "Ansicht", "Spatial-Werkzeuge", "alt 6", () -> openView(VIEW_SPATIAL));
+        for (final SpatialTool tool : SpatialTool.values()) {
+            neu("spatial." + tool.name().toLowerCase(java.util.Locale.ROOT), "Spatial", tool.getTitle(), null,
+                    () -> openTool(tool)).hilfe(tool.getHint());
+        }
+    }
+
+    // ------------------------------------------------------------------ Spatial-Werkzeuge
+
+    /** Öffnet den Werkzeugkasten mit einem Werkzeug. */
+    public void openTool(SpatialTool tool) {
+        openView(VIEW_SPATIAL);
+        spatialView.reloadSources();
+        spatialView.setTool(tool);
+        spatialView.refresh();
+    }
+
+    /** Was der Werkzeugkasten von Karte und Worksheets braucht. */
+    private final class SpatialHost implements SpatialView.Host {
+        @Override
+        public List<SpatialSource> sources() {
+            List<SpatialSource> out = new ArrayList<SpatialSource>();
+            List<MapLayer> layers = mapView.getModel().getLayers();
+            for (int i = layers.size() - 1; i >= 0; i--) {
+                MapLayer l = layers.get(i);
+                ResultCursor c = l.getCursor();
+                String sql = c.getStatement() == null ? "" : c.getStatement().getText();
+                String column = c.getColumns().get(l.getColumn()).getName();
+                Matcher m = PLAIN_TABLE.matcher(sql);
+                if (m.matches()) {
+                    out.add(SpatialSource.table(l.getName(), m.group(1), column, l.getSrid(), l.isGeodetic()));
+                } else {
+                    out.add(SpatialSource.query(l.getName(), sql, column, l.getSrid(), l.isGeodetic()));
+                }
+            }
+            return out;
+        }
+
+        @Override
+        public Geometry selectedGeometry() {
+            MapLayer l = mapView.getModel().getSelectedLayer();
+            MapLayer.Feature f = l == null ? null : l.getFeature(mapView.getModel().getSelectedRow());
+            return f == null ? null : f.getGeometry();
+        }
+
+        @Override
+        public Geometry mapCenter() {
+            double[] c = mapView.getCanvas().getCenterPoint();
+            if (c == null) {
+                return null;
+            }
+            return new Geometry(2001, mapSrid(), java.util.Collections.singletonList(
+                    new Geometry.Part(Geometry.Part.Type.POINT, new double[] {round(c[0]), round(c[1])}, false)));
+        }
+
+        @Override
+        public double[] mapWindow() {
+            double[] w = mapView.getCanvas().getWindow();
+            if (w == null || !dock.isOpen(VIEW_MAP)) {
+                return null;
+            }
+            return new double[] {round(w[0]), round(w[1]), round(w[2]), round(w[3])};
+        }
+
+        @Override
+        public int mapSrid() {
+            MapLayer lead = mapView.getModel().getLeader();
+            return lead == null ? 0 : lead.getSrid();
+        }
+
+        @Override
+        public void toWorksheet(String title, String sql, boolean run) {
+            Worksheet ws = sheets.newWorksheet(null);
+            ws.getEditor().insert(sql);
+            if (run) {
+                mapLink.request(ws.getName());
+                sheets.run(ws);
+            } else {
+                status.setMessage(title + ": SQL steht in " + ws.getName());
+            }
+        }
+
+        /** Koordinaten aus dem Kartenausschnitt auf sieben Stellen: genug für Zentimeter, lesbar im SQL. */
+        private double round(double v) {
+            return Math.abs(v) > 1e9 ? v : Math.round(v * 1e7) / 1e7;
+        }
+    }
+
+    /** Doppelklick auf eine nicht dargestellte Ebene: Umrechnen ins System der Karte anbieten. */
+    private void offerTransform(MapLayer layer) {
+        MapLayer lead = mapView.getModel().getLeader();
+        if (lead == null) {
+            return;
+        }
+        openTool(SpatialTool.TRANSFORM);
+        spatialView.setSource(layer.getName());
+        spatialView.setTargetSrid(String.valueOf(lead.getSrid()));
+        status.setMessage(layer.getName() + " lässt sich nach SRID " + lead.getSrid() + " umrechnen: „Ausführen“ im Werkzeug");
+    }
+
+    /** Rechtsklick auf die Karte. */
+    private void mapMenu(java.awt.Point at, Object[] hit) {
+        JPopupMenu menu = OraLook.popup();
+        MapLayer l = hit == null ? null : (MapLayer) hit[0];
+        final MapLayer.Feature f = l == null ? null : l.getFeature(((Integer) hit[1]).intValue());
+        if (f != null) {
+            menu.add(OraLook.menuItem("WKT kopieren", () -> copy(f.getGeometry().toWkt(), "WKT")));
+            menu.add(OraLook.menuItem("SDO_GEOMETRY ins Worksheet", () -> sheets.insertText(f.getGeometry().toSdoLiteral())));
+            menu.add(OraLook.menuItem("Im Umkreis suchen …", () -> openTool(SpatialTool.WITHIN)));
+            menu.add(OraLook.menuItem("Nächste Nachbarn …", () -> openTool(SpatialTool.NEAREST)));
+            menu.add(OraLook.menuItem("Zur Auswahl zoomen", () -> mapView.getCanvas().zoomToSelection()));
+        }
+        menu.add(OraLook.menuItem("Zeilen im Kartenausschnitt …", () -> openTool(SpatialTool.WINDOW)));
+        menu.add(OraLook.menuItem(mapView.getCanvas().isMeasuring() ? "Messen beenden" : "Messen",
+                () -> mapView.getCanvas().setMeasuring(!mapView.getCanvas().isMeasuring())));
+        menu.add(OraLook.menuItem("Alles zeigen", () -> mapView.getCanvas().fit()));
+        menu.show(mapView.getCanvas(), at.x, at.y);
+    }
+
+    private void copy(String text, String what) {
+        try {
+            java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
+                    .setContents(new java.awt.datatransfer.StringSelection(text), null);
+            status.setMessage(what + " in der Zwischenablage (" + text.length() + " Zeichen)");
+        } catch (RuntimeException ex) {
+            status.setMessage("Zwischenablage nicht erreichbar: " + ex.getMessage());
+        }
+    }
+
+    @Override
+    public void spatialTools(final CatalogNode node) {
+        final String name = node.getOwner() + "." + node.getName();
+        openView(VIEW_SPATIAL);
+        spatialView.reloadSources();
+        if (spatialView.setSource(name)) {
+            return;
+        }
+        spatialView.setTable(name, "");
+        SqlRunner r = sheets.runner(node.getProfileId());
+        if (r == null) {
+            return;
+        }
+        // Die Geometriespalte aus dem Katalog nachtragen
+        r.query("SELECT column_name FROM all_tab_columns WHERE owner = " + Sql.lit(node.getOwner()) + " AND table_name = "
+                + Sql.lit(node.getName()) + " AND data_type = 'SDO_GEOMETRY' ORDER BY column_id", 1,
+                new SqlRunner.RowsCallback() {
+                    @Override
+                    public void rows(List<String[]> rows) {
+                        if (!rows.isEmpty() && name.equals(spatialView.getTableText()) && spatialView.getColumnText().isEmpty()) {
+                            spatialView.setTable(name, rows.get(0)[0]);
+                        }
+                    }
+
+                    @Override
+                    public void failed(OraError error) {
+                        status.setMessage("Geometriespalte nicht ermittelt: " + error.firstLine());
+                    }
+                });
+    }
+
+    /** F7: das Ergebnis, das gerade vorn liegt (Daten einer Objektansicht, sonst das Worksheet), auf die Karte. */
+    private void resultToMap() {
+        ObjectView ov = objects.getActive();
+        ResultCursor c = ov == null ? null : ov.getCurrentResult();
+        String name = ov == null ? null : ov.getLayerName();
+        if (c == null || c.geometryColumn() < 0) {
+            Worksheet ws = sheets.getActive();
+            c = sheets.getResultView().getResult();
+            name = ws == null ? "Ergebnis" : ws.getName();
+        }
+        if (c == null) {
+            hint("Kein Ergebnis da. Erst eine Abfrage mit Geometriespalte ausführen.");
+        } else if (mapLink.show(c, name) == null) {
+            hint("Dieses Ergebnis hat keine Geometriespalte (SDO_GEOMETRY).");
+        }
+    }
+
+    @Override
+    public void showOnMap(CatalogNode node) {
+        ObjectView ov = objects.open(node);
+        if (ov == null || !ov.select("Daten")) {
+            return;
+        }
+        if (ov.getCurrentResult() != null) {
+            mapLink.show(ov.getCurrentResult(), ov.getLayerName());
+        } else {
+            mapLink.request(ov.getLayerName());
+        }
     }
 
     private void build() {
@@ -296,6 +569,8 @@ public final class MainWindow implements ConnectionsView.Actions {
         bar("run.plan", new FIconCustomPlan(), "Plan");
         bar("tx.commit", new FIconCustomCheck(), "Commit");
         bar("tx.rollback", new FIconCustomUndo(), "Rollback");
+        commandBar.addDivider();
+        bar("map.add", new FIconCustomMap(), "Karte");
 
         if (settings.getInt("view." + VIEW_CONNECTIONS + ".open", 1) == 1) {
             openView(VIEW_CONNECTIONS);
@@ -308,6 +583,12 @@ public final class MainWindow implements ConnectionsView.Actions {
             if (settings.getInt("view." + id + ".open", 1) == 1) {
                 openView(id);
             }
+        }
+        if (settings.getInt("view." + VIEW_MAP + ".open", 0) == 1) {
+            openView(VIEW_MAP);
+        }
+        if (settings.getInt("view." + VIEW_SPATIAL + ".open", 0) == 1) {
+            openView(VIEW_SPATIAL);
         }
         dock.showView(WorksheetManager.VIEW_RESULT);
         dock.restoreState(settings);
@@ -455,6 +736,12 @@ public final class MainWindow implements ConnectionsView.Actions {
         } else if (VIEW_START.equals(id)) {
             dock.addView(new DockView(id, "Start", startScroll, FIconType.DATABASE, true),
                     DockPane.storedZone(settings, id, DockZone.CENTER));
+        } else if (VIEW_MAP.equals(id)) {
+            dock.addView(new DockView(id, "Karte", mapView, new FIconCustomMap(), true),
+                    DockPane.storedZone(settings, id, DockZone.RIGHT));
+        } else if (VIEW_SPATIAL.equals(id)) {
+            dock.addView(new DockView(id, "Spatial", spatialView, new FIconCustomMap(), true),
+                    DockPane.storedZone(settings, id, DockZone.LEFT));
         }
     }
 
@@ -727,7 +1014,7 @@ public final class MainWindow implements ConnectionsView.Actions {
             settings.putInt("window.width", frame.getWidth());
             settings.putInt("window.height", frame.getHeight());
             for (String id : new String[] {VIEW_START, VIEW_CONNECTIONS, VIEW_LOG, WorksheetManager.VIEW_RESULT,
-                WorksheetManager.VIEW_OUTPUT, WorksheetManager.VIEW_HISTORY}) {
+                WorksheetManager.VIEW_OUTPUT, WorksheetManager.VIEW_HISTORY, VIEW_MAP, VIEW_SPATIAL}) {
                 settings.putInt("view." + id + ".open", dock.isOpen(id) ? 1 : 0);
             }
             sheets.saveSession(settings);
@@ -755,4 +1042,7 @@ public final class MainWindow implements ConnectionsView.Actions {
     public WorksheetManager getSheets() { return sheets; }
     public SqlHistory getHistory() { return history; }
     public ObjectViews getObjects() { return objects; }
+    public MapView getMapView() { return mapView; }
+    public MapLink getMapLink() { return mapLink; }
+    public SpatialView getSpatialView() { return spatialView; }
 }

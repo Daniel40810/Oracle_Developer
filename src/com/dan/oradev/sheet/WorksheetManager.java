@@ -422,6 +422,13 @@ public final class WorksheetManager {
         start(ws, st == null ? Collections.<SqlStatement>emptyList() : Collections.singletonList(st), false, 0);
     }
 
+    /** Führt den ganzen Inhalt eines bestimmten Worksheets aus (für die Werkzeuge, die SQL erzeugen). */
+    public void run(Worksheet ws) {
+        dock.showView(ws.getId());
+        List<SqlStatement> all = SqlScriptSplitter.split(ws.getEditor().getText());
+        start(ws, all, all.size() > 1, 0);
+    }
+
     /** Führt die Auswahl oder das ganze Worksheet als Skript aus (F5). */
     public void runScript() {
         Worksheet ws = requireSheet();

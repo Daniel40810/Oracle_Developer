@@ -180,7 +180,7 @@ public final class FakeDb {
                             {"|  1 |  TABLE ACCESS FULL| NETWORK_EDGES |   42 |"}});
                     } else if (u.startsWith("SELECT") || u.startsWith("WITH")) {
                         Matcher g = GEN.matcher(sql);
-                        state[0] = data(g.find() ? Integer.parseInt(g.group(1)) : u.contains("DUAL") ? 1 : 3);
+                        state[0] = data(g.find() ? Integer.parseInt(g.group(1)) : u.contains("DUAL") ? 1 : 3, u);
                     } else {
                         Matcher put = PUT.matcher(sql);
                         while (put.find()) {
@@ -253,6 +253,9 @@ public final class FakeDb {
                 + "   (\"EDGE_ID\" NUMBER NOT NULL ENABLE,\n    \"STREET_NAME\" VARCHAR2(120),\n"
                 + "    \"GEOMETRY\" \"MDSYS\".\"SDO_GEOMETRY\")"}});
         }
+        if (u.startsWith("SELECT COLUMN_NAME FROM ALL_TAB_COLUMNS")) {
+            return named(new String[] {"COLUMN_NAME"}, new String[][] {{"GEOMETRY"}});
+        }
         if (u.contains("ALL_TAB_COLUMNS") && u.contains("ALL_COL_COMMENTS")) {
             return named(new String[] {"Nr", "Spalte", "Typ", "NULL erlaubt", "Kommentar", "Vorgabe"}, new String[][] {
                 {"1", "EDGE_ID", "NUMBER", "nein", "Schlüssel der Kante", null},
@@ -294,7 +297,7 @@ public final class FakeDb {
     }
 
     /** Ergebnis mit n Zeilen der Demo-Spalten. */
-    private ResultSet data(final int n) {
+    private ResultSet data(final int n, final String u) {
         final int[] row = {0};
         return proxy(ResultSet.class, new InvocationHandler() {
             @Override
@@ -340,16 +343,106 @@ public final class FakeDb {
                     });
                 }
                 if (name.equals("getObject")) {
-                    return proxy(Struct.class, new InvocationHandler() {
-                        @Override
-                        public Object invoke(Object p2, Method m2, Object[] a2) {
-                            return fallback(m2);
-                        }
-                    });
+                    return geometry(r, u);
                 }
                 return fallback(m);
             }
         });
+    }
+
+    private static double r6(double v) {
+        return Math.round(v * 1e6) / 1e6;
+    }
+
+    /**
+     * Die Geometrie der Demo-Zeile r (ab 1). Der Tabellenname in der Abfrage
+     * wählt die Art: NODES Punkte, FLAECHEN Polygone (jedes dritte mit Loch),
+     * UTM Linien in SRID 25832, LOKAL Punkte ohne SRID, sonst Linien in 8307.
+     * Mit OHNE im Namen hat jede zweite Zeile keine Geometrie.
+     */
+    public static Struct geometry(int r, String u) {
+        if (u.contains("OHNE") && r % 2 == 0) {
+            return null;
+        }
+        if (u.contains("NODES")) {
+            return sdo(2001, 8307, new double[] {r6(10.80 + 0.01 * r), r6(54.00 + 0.005 * r)}, null, null);
+        }
+        if (u.contains("LOKAL")) {
+            return sdo(2001, null, new double[] {r * 10, r * 5}, null, null);
+        }
+        if (u.contains("UTM")) {
+            double x = 600000 + 100.0 * r;
+            double y = 5980000 + 50.0 * r;
+            return sdo(2002, 25832, null, new int[] {1, 2, 1}, new double[] {x, y, x + 40, y + 20, x + 80, y});
+        }
+        if (u.contains("FLAECHEN")) {
+            double x = r6(10.80 + 0.02 * r);
+            double y = 54.00;
+            double[] outer = {x, y, r6(x + 0.01), y, r6(x + 0.01), r6(y + 0.01), x, r6(y + 0.01), x, y};
+            if (r % 3 != 0) {
+                return sdo(2003, 8307, null, new int[] {1, 1003, 1}, outer);
+            }
+            double[] ord = new double[20];
+            System.arraycopy(outer, 0, ord, 0, 10);
+            double[] hole = {r6(x + 0.003), r6(y + 0.003), r6(x + 0.003), r6(y + 0.007), r6(x + 0.007), r6(y + 0.007),
+                r6(x + 0.007), r6(y + 0.003), r6(x + 0.003), r6(y + 0.003)};
+            System.arraycopy(hole, 0, ord, 10, 10);
+            return sdo(2003, 8307, null, new int[] {1, 1003, 1, 11, 2003, 1}, ord);
+        }
+        double lon = r6(10.80 + 0.004 * r);
+        double lat = r6(54.00 + 0.002 * (r % 7));
+        return sdo(2002, 8307, null, new int[] {1, 2, 1},
+                new double[] {lon, lat, r6(lon + 0.002), r6(lat + 0.001), r6(lon + 0.004), lat});
+    }
+
+    private static java.sql.Array array(final Object[] values) {
+        return proxy(java.sql.Array.class, new InvocationHandler() {
+            @Override
+            public Object invoke(Object p, Method m, Object[] a) {
+                return m.getName().equals("getArray") ? values : fallback(m);
+            }
+        });
+    }
+
+    private static Struct struct(final String type, final Object[] attributes) {
+        return proxy(Struct.class, new InvocationHandler() {
+            @Override
+            public Object invoke(Object p, Method m, Object[] a) {
+                if (m.getName().equals("getAttributes")) {
+                    return attributes;
+                }
+                return m.getName().equals("getSQLTypeName") ? type : fallback(m);
+            }
+        });
+    }
+
+    /**
+     * Eine SDO_GEOMETRY, wie JDBC sie liefert: Struct mit GTYPE, SRID, POINT,
+     * ELEM_INFO und ORDINATES; Zahlen als BigDecimal wie beim Oracle-Treiber.
+     */
+    public static Struct sdo(int gtype, Integer srid, double[] point, int[] info, double[] ord) {
+        Object pt = null;
+        if (point != null) {
+            pt = struct("MDSYS.SDO_POINT_TYPE", new Object[] {BigDecimal.valueOf(point[0]), BigDecimal.valueOf(point[1]),
+                point.length > 2 ? BigDecimal.valueOf(point[2]) : null});
+        }
+        Object[] i = null;
+        if (info != null) {
+            i = new Object[info.length];
+            for (int k = 0; k < info.length; k++) {
+                i[k] = BigDecimal.valueOf(info[k]);
+            }
+        }
+        Object[] o = null;
+        if (ord != null) {
+            o = new Object[ord.length];
+            for (int k = 0; k < ord.length; k++) {
+                o[k] = BigDecimal.valueOf(ord[k]);
+            }
+        }
+        return struct("MDSYS.SDO_GEOMETRY", new Object[] {BigDecimal.valueOf(gtype),
+            srid == null ? null : BigDecimal.valueOf(srid.intValue()), pt, i == null ? null : array(i),
+            o == null ? null : array(o)});
     }
 
     /** Ergebnis aus festen Textzeilen (Umgebung, Plan). */

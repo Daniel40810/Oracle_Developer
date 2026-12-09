@@ -1,5 +1,7 @@
 package com.dan.oradev.sql;
 
+import com.dan.oradev.geo.SdoDecoder;
+
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.ArrayList;
@@ -42,7 +44,7 @@ public final class ResultCursor {
     private final List<Cell[]> rows = new ArrayList<Cell[]>();
     private boolean more = true;
     private boolean loading;
-    private Listener listener;
+    private final List<Listener> listeners = new ArrayList<Listener>();
 
     // nur für den Ausführungs-Thread
     Statement jdbcStatement;
@@ -65,7 +67,26 @@ public final class ResultCursor {
 
     public boolean isLoading() { return loading; }
 
-    public void setListener(Listener listener) { this.listener = listener; }
+    /** Meldet einen Zuhörer an (Grid, Kartenebene); mehrere dürfen gleichzeitig zuhören. */
+    public void addListener(Listener listener) {
+        if (listener != null && !listeners.contains(listener)) {
+            listeners.add(listener);
+        }
+    }
+
+    public void removeListener(Listener listener) {
+        listeners.remove(listener);
+    }
+
+    /** Index der ersten Geometriespalte oder -1. */
+    public int geometryColumn() {
+        for (int i = 0; i < columns.size(); i++) {
+            if (SdoDecoder.isGeometryType(columns.get(i).getTypeName())) {
+                return i;
+            }
+        }
+        return -1;
+    }
 
     // ---- EDT-seitige Änderungen, gerufen vom SqlRunner
 
@@ -74,26 +95,26 @@ public final class ResultCursor {
         rows.addAll(page);
         more = moreAfter;
         loading = false;
-        if (listener != null) {
+        for (Listener l : new ArrayList<Listener>(listeners)) {
             if (!page.isEmpty()) {
-                listener.rowsAdded(first, rows.size() - 1);
+                l.rowsAdded(first, rows.size() - 1);
             }
-            listener.stateChanged();
+            l.stateChanged();
         }
     }
 
     void setLoading(boolean loading) {
         this.loading = loading;
-        if (listener != null) {
-            listener.stateChanged();
+        for (Listener l : new ArrayList<Listener>(listeners)) {
+            l.stateChanged();
         }
     }
 
     void markClosed() {
         more = false;
         loading = false;
-        if (listener != null) {
-            listener.stateChanged();
+        for (Listener l : new ArrayList<Listener>(listeners)) {
+            l.stateChanged();
         }
     }
 }

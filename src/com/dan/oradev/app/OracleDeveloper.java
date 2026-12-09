@@ -15,7 +15,9 @@ import javax.swing.SwingUtilities;
  * <p>Phase 1: Fensterhülle, Dock und Verbindungsmanager. Phase 2: Worksheet
  * mit Editor, Ausführen, Ergebnis-Grid, Ausgabe und Historie. Phase 3:
  * Schemabaum, Objektansichten und PL/SQL-Compile; die Hülle nutzt seither den
- * Steuerhaus-Kern.</p>
+ * Steuerhaus-Kern. Phase 4: Geometrie-Erkennung im Ergebnis, Karte mit Ebenen
+ * und gekoppelter Auswahl zwischen Grid und Karte. Phase 5: Spatial-Werkzeuge,
+ * die SQL erzeugen, Messen und Kontextmenü auf der Karte.</p>
  */
 public final class OracleDeveloper {
 

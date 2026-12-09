@@ -20,6 +20,7 @@ import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.AdjustmentEvent;
@@ -67,6 +68,7 @@ public class ResultGrid extends JPanel {
     private final JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
     private final CellPainter painter = new CellPainter();
     private transient Loader loader;
+    private transient java.util.function.Consumer<ResultCursor> resultListener;
     private boolean sized;
 
     private final transient FTheme.ThemeListener themeListener = new FTheme.ThemeListener() {
@@ -150,6 +152,33 @@ public class ResultGrid extends JPanel {
         sizeColumns();
         JScrollBar v = scroll.getVerticalScrollBar();
         v.setValue(0);
+        if (resultListener != null) {
+            resultListener.accept(cursor);
+        }
+    }
+
+    /** Wird gerufen, wenn das Grid ein anderes Ergebnis zeigt (auch {@code null}). */
+    public void setResultListener(java.util.function.Consumer<ResultCursor> listener) {
+        this.resultListener = listener;
+    }
+
+    /** Wählt eine Zeile ganz aus und rollt sie ins Bild. */
+    public void selectRow(int row) {
+        if (row < 0 || row >= table.getRowCount() || table.getColumnCount() == 0) {
+            return;
+        }
+        table.changeSelection(row, 0, false, false);
+        table.setColumnSelectionInterval(0, table.getColumnCount() - 1);
+        Rectangle r = table.getCellRect(row, 0, true);
+        r.x = table.getVisibleRect().x;
+        r.width = 1;
+        table.scrollRectToVisible(r);
+    }
+
+    /** Die gewählte Zeile (bei mehreren die zuletzt angefasste) oder -1. */
+    public int getSelectedRow() {
+        int lead = table.getSelectionModel().getLeadSelectionIndex();
+        return lead >= 0 && lead < table.getRowCount() && table.isRowSelected(lead) ? lead : table.getSelectedRow();
     }
 
     public ResultCursor getResult() {
@@ -297,7 +326,11 @@ public class ResultGrid extends JPanel {
                 for (int i = 0; i < row.length; i++) {
                     w.write(i == 0 ? "" : ";");
                     if (!row[i].isNull()) {
-                        w.write(row[i].getKind() == Cell.Kind.NUMBER ? row[i].getText() : csv(row[i].getText()));
+                        if (row[i].getGeometry() != null) {
+                            w.write(csv(row[i].getGeometry().toWkt()));
+                        } else {
+                            w.write(row[i].getKind() == Cell.Kind.NUMBER ? row[i].getText() : csv(row[i].getText()));
+                        }
                     }
                 }
                 w.write("\r\n");
@@ -368,6 +401,7 @@ public class ResultGrid extends JPanel {
                         fg = OraLook.syntaxString();
                         break;
                     case OBJECT:
+                    case GEOMETRY:
                         text = c.getText();
                         fg = OraLook.primary();
                         break;
