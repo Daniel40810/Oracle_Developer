@@ -47,6 +47,8 @@ public final class FakeDb {
     public int openStatements;
     public boolean closed;
     public boolean autoCommit = true;
+    /** Zeilenzahl einer Abfrage, die weder {@code gen_n} noch {@code dual} nennt. */
+    public int defaultRows = 3;
     /** Ob der angemeldete Benutzer die V$- und DBA-Sichten lesen darf. */
     public boolean dba = true;
     /** Gesetzte Bindewerte vorbereiteter Anweisungen, z. B. {@code 1=BigDecimal:5}. */
@@ -219,7 +221,7 @@ public final class FakeDb {
                             {"|  1 |  TABLE ACCESS FULL| NETWORK_EDGES |   42 |"}});
                     } else if (u.startsWith("SELECT") || u.startsWith("WITH")) {
                         Matcher g = GEN.matcher(sql);
-                        state[0] = data(g.find() ? Integer.parseInt(g.group(1)) : u.contains("DUAL") ? 1 : 3, u);
+                        state[0] = data(g.find() ? Integer.parseInt(g.group(1)) : u.contains("DUAL") ? 1 : defaultRows, u);
                     } else {
                         Matcher put = PUT.matcher(sql);
                         while (put.find()) {

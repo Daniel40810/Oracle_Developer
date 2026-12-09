@@ -139,7 +139,16 @@ public final class FakePsHost {
         }
         Map<String, String> vars = new HashMap<String, String>();
         String cwd = "/home/fake";
-        send("READY", "0", "7.9.9\n" + cwd);
+        String version = "7.9.9";
+        // Für Bildschirmfotos: Verzeichnis und Version wie auf einem Windows-Rechner
+        for (String a : args) {
+            if (a.startsWith("cwd=")) {
+                cwd = a.substring(4);
+            } else if (a.startsWith("version=")) {
+                version = a.substring(8);
+            }
+        }
+        send("READY", "0", version + "\n" + cwd);
         while (true) {
             String line = lines.take();
             if (line.equals(EOF) || line.equals("EXIT")) {
@@ -159,7 +168,8 @@ public final class FakePsHost {
             String code = new String(Base64.getDecoder().decode(f[3]), StandardCharsets.UTF_8);
             long t0 = System.currentTimeMillis();
             String state = "OK";
-            for (String raw : code.split("\n")) {
+            // Wie in PowerShell: Eine Zeile, die mit dem Pipeline-Zeichen endet, geht in der nächsten weiter
+            for (String raw : code.replaceAll("\\|[ \\t]*\n[ \\t]*", "| ").split("\n")) {
                 String c = raw.trim();
                 if (c.isEmpty() || c.startsWith("#")) {
                     continue;
@@ -241,6 +251,18 @@ public final class FakePsHost {
                             + "VOracleOraDB21Home1TNSListener" + us + "V2044" + us + "N" + rs
                             + "VOracleVssWriterORCL" + us + "N" + us + "V2026-12-08 22:00:05.250";
                     if (print(ask(lines, "SHOW", "R\n" + rows, "C\n" + title + "\nName\tS\nPID\tN\nGestartet\tD", "Z"),
+                            id, "Out-OraGrid", false) < 0) {
+                        state = "ERROR";
+                    }
+                } else if (c.matches("Get-Process.*\\|\\s*Out-OraGrid.*")) {
+                    // Prozesse mit Name, Id und Startzeit, wie Select-Object Name, Id, StartTime sie liefert
+                    String title = c.contains("Out-OraGrid '") ? c.substring(c.indexOf("Out-OraGrid '") + 13, c.lastIndexOf('\'')) : "PowerShell";
+                    char us = (char) 31;
+                    char rs = (char) 30;
+                    String rows = "Voracle" + us + "V4812" + us + "V2026-12-09 03:10:00.000" + rs
+                            + "VTNSLSNR" + us + "V2044" + us + "V2026-12-09 03:09:41.000" + rs
+                            + "Vomtsreco" + us + "V5120" + us + "V2026-12-09 03:10:12.000";
+                    if (print(ask(lines, "SHOW", "R\n" + rows, "C\n" + title + "\nName\tS\nId\tN\nStartTime\tD", "Z"),
                             id, "Out-OraGrid", false) < 0) {
                         state = "ERROR";
                     }
