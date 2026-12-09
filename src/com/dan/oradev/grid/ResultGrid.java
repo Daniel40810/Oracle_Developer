@@ -185,6 +185,22 @@ public class ResultGrid extends JPanel {
         return model.getCursor();
     }
 
+    /**
+     * Führt {@code done} aus, sobald das gezeigte Ergebnis vollständig geladen
+     * ist; fehlen noch Zeilen, werden sie erst geholt. Ohne Ergebnis geschieht nichts.
+     */
+    public void whenComplete(Runnable done) {
+        ResultCursor c = model.getCursor();
+        if (c == null) {
+            return;
+        }
+        if (!c.hasMore() || loader == null) {
+            done.run();
+        } else {
+            loader.fetchAll(c, done);
+        }
+    }
+
     /** Fügt der Fußzeile einen weiteren Knopf hinzu (z. B. den CSV-Export). */
     public FButton addFooterButton(String label, final Runnable action) {
         FButton b = new FButton(label);

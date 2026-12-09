@@ -9,6 +9,7 @@ import java.sql.Blob;
 import java.sql.CallableStatement;
 import java.sql.Clob;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
@@ -97,12 +98,30 @@ public final class SqlRunner {
         });
     }
 
+    /** Zeilen eines Ausführungsplans aus der Plantabelle; der Aufruf kommt auf dem EDT an. */
+    public interface PlanSink {
+        void plan(SqlStatement statement, List<String[]> rows);
+    }
+
+    /** Spalten der Planzeilen, in dieser Reihenfolge. */
+    public static final String PLAN_COLUMNS = "id, parent_id, operation, options, object_owner, object_name,"
+            + " object_alias, cost, cardinality, bytes, cpu_cost, io_cost, time, access_predicates,"
+            + " filter_predicates, partition_start, partition_stop, temp_space, position";
+
     /** Zeigt den Ausführungsplan einer Anweisung in der Ausgabe. */
     public void explain(final SqlStatement statement, final RunListener listener) {
+        explain(statement, listener, null);
+    }
+
+    /**
+     * Ausführungsplan als Text (in die Ausgabe) und, wenn gewünscht, als
+     * Zeilen der Plantabelle für die grafische Ansicht.
+     */
+    public void explain(final SqlStatement statement, final RunListener listener, final PlanSink sink) {
         submit(new Runnable() {
             @Override
             public void run() {
-                explainNow(statement, listener);
+                explainNow(statement, listener, sink);
             }
         });
     }
@@ -217,6 +236,262 @@ public final class SqlRunner {
             }
         }
         return out;
+    }
+
+    // ------------------------------------------------------------------ Brücke zu PowerShell
+
+    /** Wert einer Bindevariablen aus PowerShell. */
+    public static final class Bind {
+        private final String name;
+        private final char type;
+        private final String text;
+
+        /**
+         * @param type N Zahl, D Zeitpunkt ({@code yyyy-MM-dd HH:mm:ss.SSS}), S Text, Z NULL
+         */
+        public Bind(String name, char type, String text) {
+            this.name = name == null ? "" : name.toUpperCase(Locale.ROOT);
+            this.type = type;
+            this.text = text;
+        }
+
+        public String getName() { return name; }
+        public char getType() { return type; }
+        public String getText() { return text; }
+    }
+
+    /**
+     * Empfänger eines Brückenaufrufs. Alle Aufrufe kommen vom
+     * Ausführungs-Thread der Sitzung, nicht vom EDT: Die Zeilen sollen ohne
+     * Umweg zum wartenden PowerShell-Prozess.
+     */
+    public interface BridgeSink {
+        void columns(List<ResultCursor.Column> columns);
+
+        /**
+         * @param rows Werte als Text, {@code null} für NULL
+         * @return {@code false}, wenn der Empfänger keine weiteren Zeilen will
+         */
+        boolean rows(List<String[]> rows);
+
+        /** Rückmeldung ohne Ergebnis: geänderte Zeilen, Warnungen, DBMS-Output. */
+        void info(String text);
+
+        void failed(OraError error);
+
+        void done(int rows, long millis);
+    }
+
+    /** Ein laufender Brückenaufruf; lässt sich von jedem Thread abbrechen. */
+    public static final class BridgeCall {
+        private volatile boolean cancelled;
+        private volatile Statement jdbc;
+
+        public void cancel() {
+            cancelled = true;
+            Statement st = jdbc;
+            if (st != null) {
+                try {
+                    st.cancel();
+                } catch (SQLException | RuntimeException ex) {
+                    // Die Anweisung ist schon durch.
+                }
+            }
+        }
+
+        public boolean isCancelled() { return cancelled; }
+    }
+
+    /**
+     * Führt eine Anweisung für PowerShell aus: auf derselben Verbindung und
+     * in derselben Transaktion wie die Worksheets, eingereiht hinter dem,
+     * was dort gerade läuft.
+     *
+     * @param maxRows höchstens so viele Zeilen liefern; 0 = alle
+     */
+    public BridgeCall bridge(final SqlStatement st, final List<Bind> binds, final int maxRows, final BridgeSink sink) {
+        final BridgeCall call = new BridgeCall();
+        if (executor.isShutdown()) {
+            sink.failed(new OraError(0, "Sitzung ist geschlossen", -1));
+            return call;
+        }
+        submit(new Runnable() {
+            @Override
+            public void run() {
+                bridgeNow(call, st, binds, maxRows, sink);
+            }
+        });
+        return call;
+    }
+
+    private void bridgeNow(BridgeCall call, SqlStatement st, List<Bind> binds, int maxRows, BridgeSink sink) {
+        long t0 = System.currentTimeMillis();
+        Connection con = session.getConnection();
+        Statement jdbc = null;
+        int count = 0;
+        try {
+            if (call.cancelled) {
+                sink.failed(new OraError(1013, "Abgebrochen", -1));
+                return;
+            }
+            enableOutputOnce(con);
+            boolean hasResult;
+            if (binds == null || binds.isEmpty()) {
+                jdbc = con.createStatement();
+                jdbc.setFetchSize(BRIDGE_BATCH);
+                call.jdbc = jdbc;
+                current = jdbc;
+                hasResult = jdbc.execute(st.getText());
+            } else {
+                Binds.Parsed parsed = Binds.parse(st.getText());
+                Map<String, Bind> byName = new HashMap<String, Bind>();
+                for (Bind b : binds) {
+                    byName.put(b.getName(), b);
+                }
+                for (String name : parsed.getNames()) {
+                    if (!byName.containsKey(name)) {
+                        sink.failed(new OraError(0, "Für die Bindevariable :" + name.toLowerCase(Locale.ROOT)
+                                + " fehlt ein Wert in -Bind", -1));
+                        return;
+                    }
+                }
+                for (Bind b : binds) {
+                    if (!parsed.getNames().contains(b.getName())) {
+                        sink.failed(new OraError(0, "-Bind nennt „" + b.getName().toLowerCase(Locale.ROOT)
+                                + "“, die Anweisung hat aber keine Bindevariable :" + b.getName().toLowerCase(Locale.ROOT), -1));
+                        return;
+                    }
+                }
+                PreparedStatement ps = con.prepareStatement(parsed.getSql());
+                jdbc = ps;
+                ps.setFetchSize(BRIDGE_BATCH);
+                call.jdbc = jdbc;
+                current = jdbc;
+                for (int i = 0; i < parsed.getNames().size(); i++) {
+                    setBind(ps, i + 1, byName.get(parsed.getNames().get(i)));
+                }
+                hasResult = ps.execute();
+            }
+            SQLWarning warnings = jdbc.getWarnings();
+            if (hasResult) {
+                ResultSet rs = jdbc.getResultSet();
+                ResultSetMetaData md = rs.getMetaData();
+                List<ResultCursor.Column> cols = new ArrayList<ResultCursor.Column>();
+                for (int c = 1; c <= md.getColumnCount(); c++) {
+                    cols.add(new ResultCursor.Column(md.getColumnLabel(c), md.getColumnTypeName(c), md.getColumnType(c)));
+                }
+                sink.columns(cols);
+                int n = cols.size();
+                List<String[]> batch = new ArrayList<String[]>();
+                boolean wanted = true;
+                while (wanted && !call.cancelled && (maxRows <= 0 || count < maxRows) && rs.next()) {
+                    String[] row = new String[n];
+                    for (int c = 0; c < n; c++) {
+                        row[c] = readPlain(rs, c + 1, cols.get(c));
+                    }
+                    batch.add(row);
+                    count++;
+                    if (batch.size() >= BRIDGE_BATCH) {
+                        wanted = sink.rows(batch);
+                        batch = new ArrayList<String[]>();
+                    }
+                }
+                if (wanted && !batch.isEmpty()) {
+                    sink.rows(batch);
+                }
+            } else {
+                int n = Math.max(0, jdbc.getUpdateCount());
+                noteTransaction(st);
+                sink.info(feedback(st, n));
+            }
+            for (SQLWarning w = warnings; w != null; w = w.getNextWarning()) {
+                sink.info("Warnung: " + OraError.of(w).firstLine());
+            }
+            String output = readOutput(con);
+            if (!output.isEmpty()) {
+                sink.info(output.endsWith("\n") ? output.substring(0, output.length() - 1) : output);
+            }
+            sink.done(count, System.currentTimeMillis() - t0);
+        } catch (SQLException | RuntimeException ex) {
+            sink.failed(OraError.of(ex));
+        } finally {
+            current = null;
+            call.jdbc = null;
+            closeQuietly(jdbc);
+        }
+    }
+
+    private static final int BRIDGE_BATCH = 500;
+    private static final int BRIDGE_LOB = 1000000;
+
+    private static void setBind(PreparedStatement ps, int index, Bind b) throws SQLException {
+        String text = b.getText();
+        if (b.getType() == 'Z' || text == null) {
+            ps.setNull(index, Types.VARCHAR);
+        } else if (b.getType() == 'N') {
+            try {
+                ps.setBigDecimal(index, new BigDecimal(text.trim()));
+            } catch (NumberFormatException ex) {
+                ps.setString(index, text);
+            }
+        } else if (b.getType() == 'D') {
+            try {
+                ps.setTimestamp(index, Timestamp.valueOf(text.trim()));
+            } catch (IllegalArgumentException ex) {
+                ps.setString(index, text);
+            }
+        } else {
+            ps.setString(index, text);
+        }
+    }
+
+    /**
+     * Spaltenwert als Text für die Brücke: Zahlen ohne Tausendertrennung,
+     * Zeitpunkte als {@code yyyy-MM-dd HH:mm:ss.SSS}, Geometrien als WKT,
+     * lange Texte bis zu einer Million Zeichen.
+     */
+    static String readPlain(ResultSet rs, int col, ResultCursor.Column meta) throws SQLException {
+        switch (meta.getSqlType()) {
+            case Types.NUMERIC:
+            case Types.DECIMAL:
+            case Types.INTEGER:
+            case Types.BIGINT:
+            case Types.SMALLINT:
+            case Types.TINYINT: {
+                BigDecimal v = rs.getBigDecimal(col);
+                return v == null ? null : v.toPlainString();
+            }
+            case Types.DATE:
+            case Types.TIMESTAMP:
+            case -101:
+            case -102: {
+                Timestamp v = rs.getTimestamp(col);
+                return v == null ? null : new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS").format(v);
+            }
+            case Types.CLOB:
+            case Types.NCLOB: {
+                Clob v = rs.getClob(col);
+                return v == null ? null : v.getSubString(1, (int) Math.min(v.length(), BRIDGE_LOB));
+            }
+            case Types.STRUCT:
+            case Types.ARRAY:
+            case Types.OTHER:
+            case Types.SQLXML:
+            case Types.REF:
+            case -10:
+            case Types.BLOB:
+            case Types.BINARY:
+            case Types.VARBINARY:
+            case Types.LONGVARBINARY: {
+                Cell cell = readCell(rs, col, meta);
+                if (cell.isNull()) {
+                    return null;
+                }
+                return cell.getGeometry() != null ? cell.getGeometry().toWkt() : cell.getText();
+            }
+            default:
+                return rs.getString(col);
+        }
     }
 
     /** Kompilierfehler einer gerade angelegten Einheit; bei Lesefehlern eine leere Liste. */
@@ -517,19 +792,42 @@ public final class SqlRunner {
 
     // ------------------------------------------------------------------ Plan, Commit, Rollback
 
-    private void explainNow(final SqlStatement st, final RunListener l) {
+    private void explainNow(final SqlStatement st, final RunListener l, final PlanSink sink) {
         long t0 = System.currentTimeMillis();
         Connection con = session.getConnection();
         Statement jdbc = null;
+        // Eigene Kennung, damit genau dieser Plan gelesen und danach wieder entfernt wird
+        String id = "ORADEV_" + Long.toString(System.nanoTime() & 0xFFFFFFFFFFL, 36).toUpperCase(Locale.ROOT);
         try {
             jdbc = con.createStatement();
             current = jdbc;
-            jdbc.execute("EXPLAIN PLAN FOR " + st.getText());
+            jdbc.execute("EXPLAIN PLAN SET STATEMENT_ID = '" + id + "' FOR " + st.getText());
             StringBuilder sb = new StringBuilder();
-            try (ResultSet rs = jdbc.executeQuery("SELECT plan_table_output FROM TABLE(DBMS_XPLAN.DISPLAY())")) {
+            try (ResultSet rs = jdbc.executeQuery("SELECT plan_table_output FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', '"
+                    + id + "', 'TYPICAL'))")) {
                 while (rs.next()) {
                     sb.append(rs.getString(1)).append('\n');
                 }
+            }
+            if (sink != null) {
+                try {
+                    final List<String[]> rows = readAll(con, "SELECT " + PLAN_COLUMNS + " FROM plan_table WHERE statement_id = '"
+                            + id + "' ORDER BY id", 5000);
+                    edt(new Runnable() {
+                        @Override
+                        public void run() {
+                            sink.plan(st, rows);
+                        }
+                    });
+                } catch (SQLException | RuntimeException ex) {
+                    say(l, RunListener.Tone.WARN, "Die Plantabelle ließ sich nicht lesen, der Plan-Graph bleibt leer: "
+                            + OraError.of(ex).firstLine());
+                }
+            }
+            try {
+                jdbc.execute("DELETE FROM plan_table WHERE statement_id = '" + id + "'");
+            } catch (SQLException | RuntimeException ex) {
+                // Die Zeilen liegen in der Plantabelle der Sitzung; sie stören nicht.
             }
             say(l, RunListener.Tone.ECHO, sb.toString());
             say(l, RunListener.Tone.OK, "Ausführungsplan erstellt" + took(t0));
@@ -541,6 +839,12 @@ public final class SqlRunner {
                     l.statementFailed(st, err);
                 }
             });
+            if (err.getCode() == 1039) {
+                // Ausführen darf der Benutzer die Abfrage, erklären lassen aber nicht: Das verwirrt ohne Hinweis
+                say(l, RunListener.Tone.INFO, "Die Abfrage liest Dictionary-Sichten (USER_…, ALL_…) oder fremde Views. "
+                        + "Ausführen darfst du sie, aber für den Plan verlangt Oracle Leserechte auf die Tabellen dahinter. "
+                        + "Mit eigenen Tabellen klappt F10; für Dictionary-Sichten braucht der Benutzer SELECT ANY DICTIONARY.");
+            }
         } finally {
             current = null;
             closeQuietly(jdbc);
@@ -853,8 +1157,16 @@ public final class SqlRunner {
     }
 
     private void drainOutput(Connection con, RunListener l) throws SQLException {
+        String text = readOutput(con);
+        if (!text.isEmpty()) {
+            say(l, RunListener.Tone.DBMS, text);
+        }
+    }
+
+    /** Holt die wartenden Zeilen aus DBMS_OUTPUT; leer, wenn es keine gibt. */
+    private String readOutput(Connection con) throws SQLException {
         if (!serverOutput || !outputEnabled) {
-            return;
+            return "";
         }
         StringBuilder sb = new StringBuilder();
         try (CallableStatement cs = con.prepareCall("BEGIN DBMS_OUTPUT.GET_LINE(?, ?); END;")) {
@@ -869,9 +1181,7 @@ public final class SqlRunner {
                 sb.append(line == null ? "" : line).append('\n');
             }
         }
-        if (sb.length() > 0) {
-            say(l, RunListener.Tone.DBMS, sb.toString());
-        }
+        return sb.toString();
     }
 
     private void drainOutputQuietly(Connection con, RunListener l) {

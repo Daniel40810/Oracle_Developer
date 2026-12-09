@@ -71,6 +71,9 @@ public final class WorksheetManager {
 
         /** Schreibmarke des aktiven Worksheets hat sich bewegt (oder es gibt keines: {@code null}). */
         void caretMoved(String positionText);
+
+        /** Der Ausführungsplan einer Anweisung liegt als Zeilen der Plantabelle vor (für den Plan-Graph). */
+        default void planReady(SqlStatement statement, List<String[]> rows) { }
     }
 
     public static final String VIEW_RESULT = "result";
@@ -91,6 +94,8 @@ public final class WorksheetManager {
     private Worksheet lastFocused;
     private Worksheet shown;
     private int counter;
+
+    private ResultCursor foreign;
 
     public WorksheetManager(DockPane dock, ConnectionManager manager, SqlHistory history, Host host) {
         this.dock = dock;
@@ -187,6 +192,16 @@ public final class WorksheetManager {
     }
 
     public ResultGrid getResultView() { return resultView; }
+
+    /**
+     * Zeigt ein Ergebnis, das nicht aus einem Worksheet stammt (PowerShell,
+     * Cockpit). Es bleibt stehen, bis ein Worksheet ein neues Ergebnis liefert
+     * oder nach vorn kommt.
+     */
+    public void showForeign(ResultCursor cursor) {
+        foreign = cursor;
+        resultView.showResult(cursor);
+    }
     public OutputView getOutputView() { return outputView; }
     public HistoryView getHistoryView() { return historyView; }
 
@@ -282,7 +297,8 @@ public final class WorksheetManager {
         Worksheet ws = getActive();
         if (ws != shown) {
             shown = ws;
-            resultView.showResult(ws == null ? null : ws.getResult());
+            // Ohne aktives Worksheet (PowerShell-Skript vorn) bleibt das letzte Ergebnis aus PowerShell stehen
+            resultView.showResult(ws == null ? foreign : ws.getResult());
             outputView.showLog(ws == null ? null : ws.getOutput(), ws == null ? null : ws.getName());
         }
         host.caretMoved(ws == null ? null : position(ws));
@@ -339,6 +355,20 @@ public final class WorksheetManager {
             return ws.getProfileId() == null ? null : runners.get(ws.getProfileId());
         }
         return null;
+    }
+
+    /**
+     * Frischt die Transaktionsanzeige der Worksheets auf, nachdem etwas an
+     * ihnen vorbei auf der Verbindung gelaufen ist (eine Anweisung aus PowerShell).
+     */
+    public void refreshTransactionState() {
+        for (Worksheet ws : sheets.values()) {
+            if (ws.isRunning() || ws.getProfileId() == null) {
+                continue;
+            }
+            SqlRunner r = runners.get(ws.getProfileId());
+            ws.setStateText(r != null && r.hasOpenTransaction() ? "offene Transaktion" : "");
+        }
     }
 
     /** Runner des aktiven Worksheets oder {@code null} (für Zustandsanzeigen). */
@@ -488,7 +518,13 @@ public final class WorksheetManager {
         ws.setRunning(true, "Plan …");
         ws.getOutput().append(RunListener.Tone.INFO, "Plan für: " + st.firstLine(100));
         host.showView(VIEW_OUTPUT);
-        runnerFor(session).explain(st, new Run(ws, session, true, selection != null ? ws.getEditor().getSelectionStart() : 0));
+        runnerFor(session).explain(st, new Run(ws, session, true, selection != null ? ws.getEditor().getSelectionStart() : 0),
+                new SqlRunner.PlanSink() {
+                    @Override
+                    public void plan(SqlStatement statement, List<String[]> rows) {
+                        host.planReady(statement, rows);
+                    }
+                });
     }
 
     public void commit() {

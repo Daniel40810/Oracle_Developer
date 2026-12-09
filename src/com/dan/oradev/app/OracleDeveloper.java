@@ -17,7 +17,10 @@ import javax.swing.SwingUtilities;
  * Schemabaum, Objektansichten und PL/SQL-Compile; die Hülle nutzt seither den
  * Steuerhaus-Kern. Phase 4: Geometrie-Erkennung im Ergebnis, Karte mit Ebenen
  * und gekoppelter Auswahl zwischen Grid und Karte. Phase 5: Spatial-Werkzeuge,
- * die SQL erzeugen, Messen und Kontextmenü auf der Karte.</p>
+ * die SQL erzeugen, Messen und Kontextmenü auf der Karte. Phase 6: PowerShell
+ * mit gemeinsamer Sitzung für Skripte und Konsole, dazu Schnipsel. Phase 7:
+ * Brücke zwischen SQL und PowerShell (eine Verbindung, eine Ergebnisfläche),
+ * Plan-Graph, DBA-Cockpit und das Ant-Ziel {@code exe} für die Paketierung.</p>
  */
 public final class OracleDeveloper {
 

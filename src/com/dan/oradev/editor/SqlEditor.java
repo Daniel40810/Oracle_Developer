@@ -1,5 +1,6 @@
 package com.dan.oradev.editor;
 
+import com.dan.fcodeeditor.FSyntaxTokenizer;
 import com.dan.fcodeeditor.FToken;
 import com.dan.fcodeeditor.FTokenType;
 import com.dan.fscrollpane.FScrollPane;
@@ -61,7 +62,7 @@ public class SqlEditor extends JPanel {
 
     private final Pane pane = new Pane();
     private final Gutter gutter = new Gutter();
-    private final transient OraSqlTokenizer tokenizer = new OraSqlTokenizer();
+    private final transient FSyntaxTokenizer tokenizer;
     private final transient UndoManager undo = new UndoManager();
     private final transient List<ChangeListener> textListeners = new ArrayList<ChangeListener>();
     private final transient List<ChangeListener> caretListeners = new ArrayList<ChangeListener>();
@@ -86,7 +87,13 @@ public class SqlEditor extends JPanel {
     private int restyledChars;
 
     public SqlEditor() {
+        this(new OraSqlTokenizer());
+    }
+
+    /** Editor mit einer anderen Hervorhebung (etwa für PowerShell). */
+    public SqlEditor(FSyntaxTokenizer tokenizer) {
         super(new BorderLayout());
+        this.tokenizer = tokenizer;
         pane.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
         FScrollPane scroll = new FScrollPane(pane);
         scroll.setBorder(null);
@@ -268,7 +275,10 @@ public class SqlEditor extends JPanel {
 
     /** Eigene Bezeichner (z. B. Tabellennamen) hervorheben. */
     public void setCustomWords(Collection<String> names) {
-        tokenizer.setCustomWords(names);
+        if (!(tokenizer instanceof OraSqlTokenizer)) {
+            return;
+        }
+        ((OraSqlTokenizer) tokenizer).setCustomWords(names);
         tokens = new ArrayList<FToken>();
         styledLength = 0;
         highlightNow();

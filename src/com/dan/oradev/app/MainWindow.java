@@ -7,9 +7,11 @@ import com.dan.ficons.custom.FIconCustomCheck;
 import com.dan.ficons.custom.FIconCustomFolder;
 import com.dan.ficons.custom.FIconCustomLog;
 import com.dan.ficons.custom.FIconCustomMap;
+import com.dan.ficons.custom.FIconCustomGauge;
 import com.dan.ficons.custom.FIconCustomPlan;
 import com.dan.ficons.custom.FIconCustomPlay;
 import com.dan.ficons.custom.FIconCustomPlug;
+import com.dan.ficons.custom.FIconCustomPrompt;
 import com.dan.ficons.custom.FIconCustomScript;
 import com.dan.ficons.custom.FIconCustomSheet;
 import com.dan.ficons.custom.FIconCustomStop;
@@ -48,11 +50,25 @@ import com.dan.oradev.spatial.SpatialTool;
 import com.dan.oradev.spatial.SpatialView;
 import com.dan.oradev.sql.ResultCursor;
 import com.dan.oradev.sql.Sql;
+import com.dan.oradev.editor.SqlEditor;
+import com.dan.oradev.dba.CockpitView;
+import com.dan.oradev.plan.PlanView;
+import com.dan.oradev.ps.PsBridge;
+import com.dan.oradev.ps.PsConsoleView;
+import com.dan.oradev.ps.PsManager;
+import com.dan.oradev.ps.PsScript;
+import com.dan.oradev.ps.PsSession;
 import com.dan.oradev.sheet.Worksheet;
+import com.dan.oradev.snip.Snippet;
+import com.dan.oradev.snip.SnippetInsert;
+import com.dan.oradev.snip.SnippetPopup;
+import com.dan.oradev.snip.SnippetStore;
+import com.dan.oradev.snip.SnippetView;
 import com.dan.oradev.sheet.WorksheetManager;
 import com.dan.oradev.sql.OraError;
 import com.dan.oradev.sql.SqlHistory;
 import com.dan.oradev.sql.SqlRunner;
+import com.dan.oradev.sql.SqlStatement;
 import com.dan.oradev.store.Settings;
 import com.dan.steuerhaus.Befehl;
 import com.dan.steuerhaus.Befehle;
@@ -97,6 +113,10 @@ public final class MainWindow implements ConnectionsView.Actions {
     public static final String VIEW_START = "start";
     public static final String VIEW_MAP = "map";
     public static final String VIEW_SPATIAL = "spatial";
+    public static final String VIEW_CONSOLE = "psconsole";
+    public static final String VIEW_SNIPPETS = "snippets";
+    public static final String VIEW_PLAN = "plan";
+    public static final String VIEW_COCKPIT = "cockpit";
 
     /** „SELECT * FROM tabelle": eine solche Ebene gilt den Werkzeugen als Tabelle, alles andere als Abfrage. */
     private static final Pattern PLAIN_TABLE = Pattern.compile("(?is)^\\s*select\\s+\\*\\s+from\\s+([\\w$#.\"]+)\\s*;?\\s*$");
@@ -124,11 +144,29 @@ public final class MainWindow implements ConnectionsView.Actions {
     private final MapView mapView;
     private final MapLink mapLink;
     private final SpatialView spatialView;
+    private final PsSession psSession;
+    private final PsManager psManager;
+    private final PsConsoleView consoleView;
+    private final PsBridge psBridge;
+    private final PlanView planView = new PlanView();
+    private final CockpitView cockpitView;
+    private final SnippetStore snippetStore = new SnippetStore();
+    private final SnippetView snippetView;
+    private SnippetPopup snippetPopup;
     private Menueleiste menu;
     private Befehlspalette palette;
     private Tasten tasten;
 
     public MainWindow(Settings settings, ProfileStore store, PasswordVault vault, ConnectionManager manager) {
+        this(settings, store, vault, manager, new PsSession());
+    }
+
+    /**
+     * @param psSession die PowerShell-Sitzung; Tests geben eine mit Stellvertreter-Prozess herein
+     */
+    public MainWindow(Settings settings, ProfileStore store, PasswordVault vault, ConnectionManager manager,
+                      PsSession psSession) {
+        this.psSession = psSession;
         this.settings = settings;
         this.store = store;
         this.vault = vault;
@@ -162,6 +200,16 @@ public final class MainWindow implements ConnectionsView.Actions {
             public void caretMoved(String positionText) {
                 status.setPosition(positionText);
             }
+
+            @Override
+            public void planReady(SqlStatement statement, List<String[]> rows) {
+                if (rows.isEmpty()) {
+                    // Ohne Zeilen aus der Plantabelle bleibt der Text in der Ausgabe die Auskunft
+                    return;
+                }
+                openView(VIEW_PLAN);
+                planView.showPlan(statement.firstLine(110), rows);
+            }
         });
         this.mapView = new MapView(new MapModel());
         this.mapLink = new MapLink(mapView, new MapLink.Host() {
@@ -178,6 +226,105 @@ public final class MainWindow implements ConnectionsView.Actions {
         mapLink.attach(sheets.getResultView(),
                 () -> sheets.getActive() == null ? "Ergebnis" : sheets.getActive().getName());
         this.spatialView = new SpatialView(new SpatialHost());
+        this.psManager = new PsManager(dock, psSession, new PsManager.Host() {
+            @Override
+            public Window window() {
+                return frame;
+            }
+
+            @Override
+            public void status(String text) {
+                status.setMessage(text);
+            }
+
+            @Override
+            public void hint(String text) {
+                MainWindow.this.hint(text);
+            }
+
+            @Override
+            public void showConsole() {
+                openView(VIEW_CONSOLE);
+            }
+        });
+        this.consoleView = new PsConsoleView(psSession);
+        this.psBridge = new PsBridge(new PsBridge.Backend() {
+            @Override
+            public SqlRunner runner() {
+                SqlRunner r = sheets.getActiveRunner();
+                if (r == null && manager.getActive() != null) {
+                    r = sheets.runner(manager.getActive().getProfile().getId());
+                }
+                return r;
+            }
+
+            @Override
+            public ResultCursor currentGrid() {
+                ObjectView ov = objects.getActive();
+                ResultCursor c = ov == null ? null : ov.getCurrentResult();
+                return c != null ? c : sheets.getResultView().getResult();
+            }
+
+            @Override
+            public void show(String title, ResultCursor cursor) {
+                sheets.showForeign(cursor);
+                openView(WorksheetManager.VIEW_RESULT);
+                status.setMessage("PowerShell → Ergebnis: „" + title + "“, " + cursor.getRowCount()
+                        + (cursor.getRowCount() == 1 ? " Zeile" : " Zeilen"));
+            }
+
+            @Override
+            public void changed() {
+                sheets.refreshTransactionState();
+            }
+        });
+        psSession.setBridge(psBridge);
+        this.cockpitView = new CockpitView(new CockpitView.Host() {
+            @Override
+            public SqlRunner runner() {
+                OraSession s = manager.getActive();
+                return s == null ? null : sheets.runner(s.getProfile().getId());
+            }
+
+            @Override
+            public void toWorksheet(String title, String sql) {
+                Worksheet ws = sheets.newWorksheet(null);
+                ws.getEditor().insert(sql);
+                status.setMessage(title + ": Das Skript steht in " + ws.getName() + ". Es läuft erst, wenn du es ausführst.");
+            }
+
+            @Override
+            public void status(String text) {
+                status.setMessage(text);
+            }
+
+            @Override
+            public void gridOpened(ResultGrid grid) {
+                addPowerShellButton(grid);
+            }
+        });
+        addPowerShellButton(sheets.getResultView());
+        psSession.addListener(new PsSession.Listener() {
+            @Override
+            public void stateChanged() { }
+
+            @Override
+            public void status(String text) {
+                status.setMessage(text);
+            }
+        });
+        this.snippetView = new SnippetView(snippetStore);
+        snippetView.setHandler(new SnippetView.Handler() {
+            @Override
+            public void insert(Snippet snippet) {
+                insertSnippet(snippet);
+            }
+
+            @Override
+            public boolean delete(Snippet snippet) {
+                return deleteSnippet(snippet);
+            }
+        });
         mapView.getModel().addListener(new MapModel.Listener() {
             @Override
             public void layersChanged() {
@@ -201,6 +348,7 @@ public final class MainWindow implements ConnectionsView.Actions {
             @Override
             public void gridOpened(ResultGrid grid, String name) {
                 mapLink.attach(grid, () -> name);
+                addPowerShellButton(grid);
             }
 
             @Override
@@ -260,15 +408,32 @@ public final class MainWindow implements ConnectionsView.Actions {
 
     private void registerCommands() {
         neu("sheet.new", "Datei", "Neues Worksheet", "ctrl N", () -> sheets.newWorksheet(null));
-        neu("sheet.open", "Datei", "Öffnen …", "ctrl O", sheets::openFile);
-        neu("sheet.save", "Datei", "Speichern", "ctrl S", sheets::save);
-        neu("sheet.saveAs", "Datei", "Speichern unter …", "ctrl shift S", sheets::saveAs);
+        neu("sheet.open", "Datei", "Öffnen …", "ctrl O", this::openAny)
+                .hilfe("SQL-Dateien öffnen als Worksheet, .ps1 als PowerShell-Skript");
+        neu("sheet.save", "Datei", "Speichern", "ctrl S", () -> {
+            if (psManager.getActive() != null) {
+                psManager.save();
+            } else {
+                sheets.save();
+            }
+        });
+        neu("sheet.saveAs", "Datei", "Speichern unter …", "ctrl shift S", () -> {
+            if (psManager.getActive() != null) {
+                psManager.saveAs();
+            } else {
+                sheets.saveAs();
+            }
+        });
         neu("app.exit", "Datei", "Beenden", null, () -> {
             shutdown();
             frame.dispose();
             System.exit(0);
         });
 
+        neu("snip.insert", "Bearbeiten", "Schnipsel einfügen …", "ctrl J", this::chooseSnippet)
+                .hilfe("Auswahl an der Schreibmarke wie in der ISE: Standardanweisungen für die Sprache des Editors. "
+                        + "Tippen sucht, Enter fügt ein");
+        neu("snip.save", "Bearbeiten", "Auswahl als Schnipsel speichern", null, this::saveSnippet);
         neu("conn.new", "Verbindung", "Neue Verbindung …", "ctrl shift N", this::newConnection);
         neu("conn.connect", "Verbindung", "Verbinden", null, () -> {
             ConnectionProfile p = requireSelection();
@@ -303,7 +468,9 @@ public final class MainWindow implements ConnectionsView.Actions {
 
         neu("run.statement", "Ausführen", "Anweisung ausführen", "ctrl ENTER", () -> {
             ObjectView ov = objects.getActive();
-            if (ov != null && ov.isSourceShowing()) {
+            if (psManager.getActive() != null) {
+                psManager.runSelection();
+            } else if (ov != null && ov.isSourceShowing()) {
                 ov.compile();
             } else {
                 sheets.runStatement();
@@ -317,8 +484,22 @@ public final class MainWindow implements ConnectionsView.Actions {
                 hint("Kein Quelltext vorn. Im Baum ein Package, eine Prozedur oder Funktion öffnen.");
             }
         });
-        neu("run.script", "Ausführen", "Skript ausführen", "F5", sheets::runScript);
-        neu("run.cancel", "Ausführen", "Abbrechen", "shift F5", sheets::cancel);
+        neu("run.script", "Ausführen", "Skript ausführen", "F5", () -> {
+            if (psManager.getActive() != null) {
+                psManager.runScript();
+            } else {
+                sheets.runScript();
+            }
+        }).hilfe("SQL: Auswahl oder ganzes Worksheet als Skript. PowerShell: Auswahl oder ganzes Skript");
+        neu("run.cancel", "Ausführen", "Abbrechen", "shift F5", () -> {
+            Worksheet ws = sheets.getActive();
+            boolean psFront = psManager.getActive() != null || consoleView.getInput().isFocusOwner();
+            if (psSession.isBusy() && (psFront || ws == null || !ws.isRunning())) {
+                psSession.stop();
+            } else {
+                sheets.cancel();
+            }
+        });
         neu("run.plan", "Ausführen", "Ausführungsplan", "F10", sheets::explain);
         neu("tx.commit", "Ausführen", "Commit", "F11", sheets::commit);
         neu("tx.rollback", "Ausführen", "Rollback", "F12", sheets::rollback);
@@ -362,11 +543,200 @@ public final class MainWindow implements ConnectionsView.Actions {
             openView(VIEW_MAP);
             mapView.getCanvas().setMeasuring(!mapView.getCanvas().isMeasuring());
         }).schalter(() -> mapView.getCanvas().isMeasuring());
+        neu("view.plan", "Ansicht", "Plan-Graph", "alt 8", () -> openView(VIEW_PLAN))
+                .hilfe("Der Ausführungsplan als Graph. F10 im Worksheet füllt ihn");
+        neu("view.cockpit", "Ansicht", "DBA-Cockpit", "alt 9", () -> {
+            openView(VIEW_COCKPIT);
+            cockpitView.refresh();
+        }).hilfe("Sitzungen, Sperren, Speicher, ungültige Objekte und teure Anweisungen der verbundenen Datenbank");
         neu("view.spatial", "Ansicht", "Spatial-Werkzeuge", "alt 6", () -> openView(VIEW_SPATIAL));
+        neu("ps.new", "PowerShell", "Neues PowerShell-Skript", "ctrl shift P", psManager::newScript);
+        neu("view.console", "PowerShell", "Konsole", "alt 7", () -> {
+            openView(VIEW_CONSOLE);
+            psSession.warmUp();
+            consoleView.getInput().requestFocusInWindow();
+        }).hilfe("Eingabezeile der gemeinsamen PowerShell-Sitzung");
+        neu("ps.restart", "PowerShell", "Sitzung neu starten", null, () -> {
+            openView(VIEW_CONSOLE);
+            psSession.restart();
+        }).hilfe("Beendet den PowerShell-Prozess und startet einen neuen; Variablen sind danach weg");
+        neu("view.snippets", "Ansicht", "Schnipsel", "ctrl shift J", () -> {
+            openView(VIEW_SNIPPETS);
+            snippetView.getFilter().requestFocusInWindow();
+        }).hilfe("Alle Textbausteine für SQL und PowerShell nach Gruppen, mit Vorschau; Enter fügt ein");
+        neu("ps.result", "PowerShell", "Ergebnis nach PowerShell", "ctrl shift E", () -> {
+            ObjectView ov = objects.getActive();
+            toPowerShell(ov != null && ov.getCurrentGrid() != null && ov.getCurrentResult() != null
+                    ? ov.getCurrentGrid() : sheets.getResultView());
+        }).hilfe("Legt das sichtbare Ergebnis als $ergebnis in die PowerShell-Sitzung, eine Eigenschaft je Spalte");
         for (final SpatialTool tool : SpatialTool.values()) {
             neu("spatial." + tool.name().toLowerCase(java.util.Locale.ROOT), "Spatial", tool.getTitle(), null,
                     () -> openTool(tool)).hilfe(tool.getHint());
         }
+    }
+
+    // ------------------------------------------------------------------ PowerShell und Schnipsel
+
+    /** Strg+O: Die Endung entscheidet, ob die Datei als Worksheet oder als PowerShell-Skript aufgeht. */
+    private void addPowerShellButton(final ResultGrid grid) {
+        grid.addFooterButton("PowerShell", () -> toPowerShell(grid))
+                .setToolTipText("Ergebnis als $ergebnis in die PowerShell-Sitzung legen (Strg+Umschalt+E)");
+    }
+
+    /** Übergibt das Ergebnis eines Grids als {@code $ergebnis} an die PowerShell-Sitzung. */
+    private void toPowerShell(final ResultGrid grid) {
+        if (grid.getResult() == null) {
+            hint("Kein Ergebnis da. Erst eine Abfrage ausführen.");
+            return;
+        }
+        if (psSession.isBusy()) {
+            hint("PowerShell läuft noch. Umschalt+F5 bricht ab.");
+            return;
+        }
+        // Erst alle Zeilen laden: In PowerShell soll das ganze Ergebnis stehen, nicht nur die erste Seite
+        grid.whenComplete(() -> {
+            ResultCursor c = grid.getResult();
+            if (c == null) {
+                return;
+            }
+            int token = psBridge.offer(c);
+            openView(VIEW_CONSOLE);
+            psSession.run("$global:ergebnis = @(Get-OraGrid -Token " + token + ")\n"
+                    + "'$ergebnis: ' + $ergebnis.Count + ' Zeilen, ' + " + c.getColumns().size() + " + ' Spalten'",
+                    "Ergebnis → $ergebnis", "Ergebnis nach PowerShell");
+        });
+    }
+
+    private void openAny() {
+        File f = FFileChooser.showOpenDialog(frame, "Datei öffnen");
+        if (f == null) {
+            return;
+        }
+        if (PsManager.isPowerShellFile(f)) {
+            try {
+                psManager.open(f);
+            } catch (IOException ex) {
+                hint("Öffnen fehlgeschlagen: " + ex.getMessage());
+            }
+        } else {
+            sheets.openFile(f);
+        }
+    }
+
+    /** Fügt einen Schnipsel in den Editor seiner Sprache ein; liegt keiner vorn, entsteht ein neuer. */
+    public void insertSnippet(Snippet snippet) {
+        if (snippet.getLanguage() == Snippet.Language.POWERSHELL) {
+            PsScript s = psManager.getActive();
+            if (s == null) {
+                s = psManager.newScript();
+            }
+            SnippetInsert.into(s.getEditor(), snippet);
+            dock.showView(s.getId());
+            s.getEditor().requestFocusInWindow();
+        } else {
+            Worksheet ws = psManager.getActive() != null ? null : sheets.getActive();
+            if (ws == null) {
+                ws = sheets.newWorksheet(null);
+            }
+            SnippetInsert.into(ws.getEditor(), snippet);
+            dock.showView(ws.getId());
+            ws.getEditor().requestFocusInWindow();
+        }
+        status.setMessage("Schnipsel „" + snippet.getName() + "“ eingefügt");
+    }
+
+    /**
+     * Strg+J: die Auswahl der Bausteine an der Schreibmarke des aktiven
+     * Editors, in dessen Sprache. Ohne Editor öffnet sich die Ansicht mit allen.
+     */
+    private void chooseSnippet() {
+        if (snippetPopup != null && snippetPopup.isShowing()) {
+            snippetPopup.close();
+            return;
+        }
+        PsScript ps = psManager.getActive();
+        Worksheet ws = ps == null ? sheets.getActive() : null;
+        final SqlEditor editor = ps != null ? ps.getEditor() : ws != null ? ws.getEditor() : null;
+        if (editor == null) {
+            openView(VIEW_SNIPPETS);
+            snippetView.getFilter().requestFocusInWindow();
+            return;
+        }
+        Snippet.Language language = ps != null ? Snippet.Language.POWERSHELL : Snippet.Language.SQL;
+        List<Snippet> fitting = new java.util.ArrayList<Snippet>();
+        for (Snippet s : snippetStore.list()) {
+            if (s.getLanguage() == language) {
+                fitting.add(s);
+            }
+        }
+        javax.swing.JTextPane pane = editor.getTextComponent();
+        java.awt.Point below = new java.awt.Point(0, 0);
+        int lineHeight = pane.getFontMetrics(pane.getFont()).getHeight();
+        try {
+            java.awt.geom.Rectangle2D r = pane.modelToView2D(pane.getCaretPosition());
+            if (r != null) {
+                below = new java.awt.Point((int) r.getX(), (int) (r.getY() + r.getHeight()));
+                lineHeight = (int) Math.ceil(r.getHeight());
+            }
+        } catch (javax.swing.text.BadLocationException ex) {
+            // ohne Lage der Schreibmarke geht die Auswahl oben links im Editor auf
+        }
+        javax.swing.SwingUtilities.convertPointToScreen(below, pane);
+        snippetPopup = SnippetPopup.show(frame, below, lineHeight, language == Snippet.Language.SQL ? "SQL" : "PowerShell",
+                fitting, chosen -> {
+                    SnippetInsert.into(editor, chosen);
+                    editor.requestFocusInWindow();
+                    status.setMessage("Schnipsel „" + chosen.getName() + "“ eingefügt");
+                });
+    }
+
+    /** Speichert die Auswahl (sonst den ganzen Text) des aktiven Editors als eigenen Schnipsel. */
+    private void saveSnippet() {
+        PsScript ps = psManager.getActive();
+        Worksheet ws = ps == null ? sheets.getActive() : null;
+        if (ps == null && ws == null) {
+            hint("Kein Editor vorn, aus dem sich ein Schnipsel speichern ließe");
+            return;
+        }
+        SqlEditor editor = ps != null ? ps.getEditor() : ws.getEditor();
+        String text = editor.getSelectedText();
+        if (text == null || text.trim().isEmpty()) {
+            text = editor.getText();
+        }
+        if (text.trim().isEmpty()) {
+            hint("Der Editor ist leer");
+            return;
+        }
+        String name = FOptionPane.showInputDialog(frame, "Name des Schnipsels:", "Schnipsel speichern",
+                FOptionPane.QUESTION_MESSAGE);
+        if (name == null || name.trim().isEmpty()) {
+            return;
+        }
+        saveSnippet(name, ps != null ? Snippet.Language.POWERSHELL : Snippet.Language.SQL, text);
+    }
+
+    /** Legt einen eigenen Schnipsel im Datenordner ab und zeigt ihn in der Liste. */
+    public boolean saveSnippet(String name, Snippet.Language language, String text) {
+        try {
+            Snippet s = snippetStore.save(name, language, text);
+            snippetView.reload();
+            status.setMessage("Schnipsel „" + s.getName() + "“ gespeichert");
+            return true;
+        } catch (IOException ex) {
+            hint("Schnipsel nicht gespeichert: " + ex.getMessage());
+            return false;
+        }
+    }
+
+    private boolean deleteSnippet(Snippet snippet) {
+        int answer = FOptionPane.showConfirmDialog(frame, "Schnipsel „" + snippet.getName() + "“ löschen?", "Löschen",
+                FOptionPane.YES_NO_OPTION);
+        if (answer != FOptionPane.YES_OPTION) {
+            return false;
+        }
+        boolean gone = snippetStore.delete(snippet);
+        status.setMessage(gone ? "Schnipsel „" + snippet.getName() + "“ gelöscht" : "Schnipsel ließ sich nicht löschen");
+        return gone;
     }
 
     // ------------------------------------------------------------------ Spatial-Werkzeuge
@@ -554,12 +924,15 @@ public final class MainWindow implements ConnectionsView.Actions {
 
     private void build() {
         frame.setLogoType(FIconType.DATABASE);
+        // Fenster und Taskleiste tragen dasselbe Symbol wie die .exe
+        frame.setIconImages(AppIcon.images());
 
         bar("conn.new", FIconType.ADD, "Verbindung");
         bar("conn.connect", new FIconCustomPlug(), "Verbinden");
         bar("conn.disconnect", new FIconCustomUnplug(), "Trennen");
         commandBar.addDivider();
         bar("sheet.new", new FIconCustomSheet(), "Worksheet");
+        bar("ps.new", new FIconCustomPrompt(), "PS-Skript");
         bar("sheet.open", new FIconCustomFolder(), "Öffnen");
         bar("sheet.save", FIconType.SAVE, "Speichern");
         commandBar.addDivider();
@@ -571,6 +944,7 @@ public final class MainWindow implements ConnectionsView.Actions {
         bar("tx.rollback", new FIconCustomUndo(), "Rollback");
         commandBar.addDivider();
         bar("map.add", new FIconCustomMap(), "Karte");
+        bar("view.cockpit", new FIconCustomGauge(), "Cockpit");
 
         if (settings.getInt("view." + VIEW_CONNECTIONS + ".open", 1) == 1) {
             openView(VIEW_CONNECTIONS);
@@ -587,12 +961,15 @@ public final class MainWindow implements ConnectionsView.Actions {
         if (settings.getInt("view." + VIEW_MAP + ".open", 0) == 1) {
             openView(VIEW_MAP);
         }
-        if (settings.getInt("view." + VIEW_SPATIAL + ".open", 0) == 1) {
-            openView(VIEW_SPATIAL);
+        for (String id : new String[] {VIEW_SPATIAL, VIEW_CONSOLE, VIEW_SNIPPETS, VIEW_PLAN, VIEW_COCKPIT}) {
+            if (settings.getInt("view." + id + ".open", 0) == 1) {
+                openView(id);
+            }
         }
         dock.showView(WorksheetManager.VIEW_RESULT);
         dock.restoreState(settings);
-        if (sheets.restoreSession(settings) == 0) {
+        int restored = sheets.restoreSession(settings) + psManager.restoreSession(settings);
+        if (restored == 0) {
             dock.showView(VIEW_START);
         }
 
@@ -739,6 +1116,18 @@ public final class MainWindow implements ConnectionsView.Actions {
         } else if (VIEW_MAP.equals(id)) {
             dock.addView(new DockView(id, "Karte", mapView, new FIconCustomMap(), true),
                     DockPane.storedZone(settings, id, DockZone.RIGHT));
+        } else if (VIEW_CONSOLE.equals(id)) {
+            dock.addView(new DockView(id, "PowerShell", consoleView, new FIconCustomPrompt(), true),
+                    DockPane.storedZone(settings, id, DockZone.BOTTOM));
+        } else if (VIEW_SNIPPETS.equals(id)) {
+            dock.addView(new DockView(id, "Schnipsel", snippetView, new FIconCustomScript(), true),
+                    DockPane.storedZone(settings, id, DockZone.LEFT));
+        } else if (VIEW_PLAN.equals(id)) {
+            dock.addView(new DockView(id, "Plan", planView, new FIconCustomPlan(), true),
+                    DockPane.storedZone(settings, id, DockZone.RIGHT));
+        } else if (VIEW_COCKPIT.equals(id)) {
+            dock.addView(new DockView(id, "Cockpit", cockpitView, new FIconCustomGauge(), true),
+                    DockPane.storedZone(settings, id, DockZone.CENTER));
         } else if (VIEW_SPATIAL.equals(id)) {
             dock.addView(new DockView(id, "Spatial", spatialView, new FIconCustomMap(), true),
                     DockPane.storedZone(settings, id, DockZone.LEFT));
@@ -1014,16 +1403,19 @@ public final class MainWindow implements ConnectionsView.Actions {
             settings.putInt("window.width", frame.getWidth());
             settings.putInt("window.height", frame.getHeight());
             for (String id : new String[] {VIEW_START, VIEW_CONNECTIONS, VIEW_LOG, WorksheetManager.VIEW_RESULT,
-                WorksheetManager.VIEW_OUTPUT, WorksheetManager.VIEW_HISTORY, VIEW_MAP, VIEW_SPATIAL}) {
+                WorksheetManager.VIEW_OUTPUT, WorksheetManager.VIEW_HISTORY, VIEW_MAP, VIEW_SPATIAL, VIEW_CONSOLE,
+                VIEW_SNIPPETS, VIEW_PLAN, VIEW_COCKPIT}) {
                 settings.putInt("view." + id + ".open", dock.isOpen(id) ? 1 : 0);
             }
             sheets.saveSession(settings);
+            psManager.saveSession(settings);
             settings.save();
             history.save();
         } catch (IOException | RuntimeException ex) {
             System.err.println("Einstellungen nicht gespeichert: " + ex.getMessage());
         }
         sheets.shutdown();
+        psSession.shutdown();
         manager.shutdown();
         if (tasten != null) {
             tasten.abmelden();
@@ -1045,4 +1437,16 @@ public final class MainWindow implements ConnectionsView.Actions {
     public MapView getMapView() { return mapView; }
     public MapLink getMapLink() { return mapLink; }
     public SpatialView getSpatialView() { return spatialView; }
+    public PsManager getPsManager() { return psManager; }
+    public PsSession getPsSession() { return psSession; }
+    public PsConsoleView getConsoleView() { return consoleView; }
+    public SnippetView getSnippetView() { return snippetView; }
+
+    /** Die Auswahl an der Schreibmarke, solange sie offen ist; sonst {@code null}. */
+    public SnippetPopup getSnippetPopup() {
+        return snippetPopup != null && snippetPopup.isShowing() ? snippetPopup : null;
+    }
+    public PsBridge getPsBridge() { return psBridge; }
+    public PlanView getPlanView() { return planView; }
+    public CockpitView getCockpitView() { return cockpitView; }
 }

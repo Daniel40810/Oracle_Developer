@@ -222,6 +222,11 @@ public class DockPane extends JPanel {
     }
 
     /** Darf eine Ansicht am Schließen-Knopf zugehen? Ohne Wächter: immer. */
+    /** Der gesetzte Wächter oder {@code null}; wer einen eigenen setzt, kann den bisherigen weiterfragen. */
+    public CloseGuard getCloseGuard() {
+        return closeGuard;
+    }
+
     public void setCloseGuard(CloseGuard guard) {
         this.closeGuard = guard;
     }

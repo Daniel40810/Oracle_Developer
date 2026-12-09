@@ -70,4 +70,74 @@
     nbproject/build-impl.xml file. 
 
     -->
+
+    <!--
+    Paketierung (Phase 7): baut exe/OracleDeveloper mit OracleDeveloper.exe und eigener Java-Laufzeit.
+    Aufruf in NetBeans: im Fenster "Files" Rechtsklick auf build.xml, Run Target, Other Targets, exe.
+    Der Zielrechner braucht danach kein installiertes Java. WiX ist nicht noetig: Es entsteht ein
+    Programmordner, kein Installationsprogramm. Der ganze Ordner exe/OracleDeveloper gehoert zusammen.
+    -->
+    <target name="exe" depends="jar" description="Baut exe/OracleDeveloper mit OracleDeveloper.exe und eigener Java-Laufzeit">
+        <property name="exe.name" value="OracleDeveloper"/>
+        <property name="exe.version" value="1.0.0"/>
+        <property name="exe.dir" location="exe"/>
+        <property name="exe.icon" location="packaging/OracleDeveloper.ico"/>
+        <condition property="exe.jdk" value="${platform.home}" else="${java.home}">
+            <isset property="platform.home"/>
+        </condition>
+        <condition property="exe.jpackage" value="${exe.jdk}/bin/jpackage.exe" else="${exe.jdk}/bin/jpackage">
+            <os family="windows"/>
+        </condition>
+        <fail message="jpackage fehlt: ${exe.jpackage}. Das Projekt braucht als Java-Plattform ein vollstaendiges JDK ab Version 17.">
+            <condition>
+                <not>
+                    <available file="${exe.jpackage}"/>
+                </not>
+            </condition>
+        </fail>
+        <!-- jpackage schreibt nicht in einen vorhandenen Ordner; laeuft das Programm noch, scheitert das Loeschen hier mit klarer Meldung -->
+        <delete dir="${exe.dir}/${exe.name}"/>
+        <mkdir dir="${exe.dir}"/>
+        <exec executable="${exe.jpackage}" failonerror="true" osfamily="windows">
+            <arg value="--type"/>
+            <arg value="app-image"/>
+            <arg value="--name"/>
+            <arg value="${exe.name}"/>
+            <arg value="--app-version"/>
+            <arg value="${exe.version}"/>
+            <arg value="--vendor"/>
+            <arg value="Dan"/>
+            <arg value="--description"/>
+            <arg value="Oracle Developer: SQL, Spatial und PowerShell"/>
+            <arg value="--input"/>
+            <arg file="${dist.dir}"/>
+            <arg value="--main-jar"/>
+            <arg value="Oracle_Developer.jar"/>
+            <arg value="--main-class"/>
+            <arg value="${main.class}"/>
+            <arg value="--icon"/>
+            <arg file="${exe.icon}"/>
+            <arg value="--dest"/>
+            <arg file="${exe.dir}"/>
+        </exec>
+        <exec executable="${exe.jpackage}" failonerror="true" osfamily="unix">
+            <arg value="--type"/>
+            <arg value="app-image"/>
+            <arg value="--name"/>
+            <arg value="${exe.name}"/>
+            <arg value="--app-version"/>
+            <arg value="${exe.version}"/>
+            <arg value="--vendor"/>
+            <arg value="Dan"/>
+            <arg value="--input"/>
+            <arg file="${dist.dir}"/>
+            <arg value="--main-jar"/>
+            <arg value="Oracle_Developer.jar"/>
+            <arg value="--main-class"/>
+            <arg value="${main.class}"/>
+            <arg value="--dest"/>
+            <arg file="${exe.dir}"/>
+        </exec>
+        <echo message="Fertig: ${exe.dir}${file.separator}${exe.name} (unter Windows darin ${exe.name}.exe)"/>
+    </target>
 </project>

@@ -1,0 +1,626 @@
+package com.dan.oradev.snip;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Die mitgelieferten SQL-Bausteine: Standardanweisungen, PL/SQL-Gerüste
+ * und, nach dem Vorbild des SQL Developer, Funktionen, Formate und Hinweise
+ * nach Gruppen. Anweisungen sind ganze Zeilen; Funktionen und Formate sind
+ * Ausdrücke für mitten in der Zeile. Platzhalter stehen klein geschrieben
+ * (tabelle, spalte, bedingung).
+ */
+final class SqlSnippets {
+
+    static final String QUERY = "Abfragen";
+    static final String DML = "Daten ändern";
+    static final String DDL = "Tabellen und Objekte";
+    static final String PLSQL = "PL/SQL";
+    static final String CHAR = "Zeichenfunktionen";
+    static final String NUMBER = "Zahlenfunktionen";
+    static final String DATE = "Datum und Zeit";
+    static final String CONVERT = "Umwandlung und NULL";
+    static final String ANALYTIC = "Aggregat und Analyse";
+    static final String PSEUDO = "Pseudospalten und Hinweise";
+    static final String SPATIAL = "Spatial";
+    static final String DICT = "Dictionary";
+
+    private SqlSnippets() { }
+
+    private static final List<Snippet> LIST = new ArrayList<Snippet>();
+
+    /** Anweisung: ganze Zeilen. */
+    private static void st(String category, String name, String description, String... lines) {
+        LIST.add(new Snippet(name, category, Snippet.Language.SQL, description, String.join("\n", lines) + "\n", null));
+    }
+
+    /** Ausdruck für mitten in der Zeile. */
+    private static void ex(String category, String name, String description, String text) {
+        LIST.add(new Snippet(name, category, Snippet.Language.SQL, description, text, null));
+    }
+
+    static List<Snippet> all() {
+        return new ArrayList<Snippet>(LIST);
+    }
+
+    static {
+        // ------------------------------------------------------------ Abfragen
+        st(QUERY, "SELECT", "Spalten, Bedingung, Sortierung",
+            "SELECT spalte1, spalte2",
+            "  FROM tabelle",
+            " WHERE bedingung",
+            " ORDER BY spalte1;");
+        st(QUERY, "SELECT DISTINCT", "Jede Wertekombination nur einmal",
+            "SELECT DISTINCT spalte1, spalte2",
+            "  FROM tabelle",
+            " ORDER BY spalte1, spalte2;");
+        st(QUERY, "JOIN", "Nur Zeilen, die in beiden Tabellen ein Gegenstück haben",
+            "SELECT a.spalte1, b.spalte2",
+            "  FROM tabelle_a a",
+            "  JOIN tabelle_b b ON b.a_id = a.id",
+            " WHERE bedingung;");
+        st(QUERY, "LEFT JOIN", "Alle Zeilen der linken Tabelle, rechts NULL, wo nichts passt",
+            "SELECT a.spalte1, b.spalte2",
+            "  FROM tabelle_a a",
+            "  LEFT JOIN tabelle_b b ON b.a_id = a.id",
+            " WHERE bedingung;");
+        st(QUERY, "GROUP BY mit HAVING", "Gruppen bilden und nach Gruppenwerten filtern",
+            "SELECT spalte, COUNT(*) AS anzahl, SUM(betrag) AS summe",
+            "  FROM tabelle",
+            " WHERE bedingung",
+            " GROUP BY spalte",
+            "HAVING COUNT(*) > 1",
+            " ORDER BY anzahl DESC;");
+        st(QUERY, "Unterabfrage mit IN", "Zeilen, deren Wert in einer zweiten Abfrage vorkommt",
+            "SELECT *",
+            "  FROM tabelle_a",
+            " WHERE id IN (SELECT a_id",
+            "                FROM tabelle_b",
+            "               WHERE bedingung);");
+        st(QUERY, "EXISTS / NOT EXISTS", "Zeilen mit (oder ohne) Gegenstück in einer zweiten Tabelle",
+            "SELECT a.*",
+            "  FROM tabelle_a a",
+            " WHERE EXISTS (SELECT 1",
+            "                 FROM tabelle_b b",
+            "                WHERE b.a_id = a.id);");
+        st(QUERY, "WITH (benannte Unterabfrage)", "Zwischenergebnis benennen und darunter verwenden",
+            "WITH auswahl AS (",
+            "    SELECT spalte1, spalte2",
+            "      FROM tabelle",
+            "     WHERE bedingung",
+            ")",
+            "SELECT *",
+            "  FROM auswahl",
+            " ORDER BY spalte1;");
+        st(QUERY, "UNION ALL", "Ergebnisse zweier Abfragen untereinander; UNION entfernt Doppelte",
+            "SELECT spalte1, spalte2 FROM tabelle_a",
+            "UNION ALL",
+            "SELECT spalte1, spalte2 FROM tabelle_b;");
+        st(QUERY, "Die ersten n Zeilen", "FETCH FIRST nach der Sortierung (ab Oracle 12c)",
+            "SELECT *",
+            "  FROM tabelle",
+            " ORDER BY spalte DESC",
+            " FETCH FIRST 10 ROWS ONLY;");
+        st(QUERY, "Seitenweise lesen", "Zeilen 21 bis 30 nach der Sortierung",
+            "SELECT *",
+            "  FROM tabelle",
+            " ORDER BY spalte",
+            "OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY;");
+        st(QUERY, "CASE-Ausdruck", "Wert je nach Bedingung",
+            "SELECT spalte,",
+            "       CASE",
+            "           WHEN betrag < 100 THEN 'klein'",
+            "           WHEN betrag < 1000 THEN 'mittel'",
+            "           ELSE 'groß'",
+            "       END AS klasse",
+            "  FROM tabelle;");
+        st(QUERY, "Hierarchie (CONNECT BY)", "Baum von der Wurzel abwärts, eingerückt nach Ebene",
+            "SELECT LEVEL, LPAD(' ', 2 * (LEVEL - 1)) || name AS name, id, eltern_id",
+            "  FROM tabelle",
+            " START WITH eltern_id IS NULL",
+            "CONNECT BY PRIOR id = eltern_id",
+            " ORDER SIBLINGS BY name;");
+        st(QUERY, "PIVOT", "Werte einer Spalte zu Spalten drehen",
+            "SELECT *",
+            "  FROM (SELECT gruppe, monat, betrag FROM tabelle)",
+            " PIVOT (SUM(betrag) FOR monat IN (1 AS jan, 2 AS feb, 3 AS mrz))",
+            " ORDER BY gruppe;");
+        st(QUERY, "Doppelte finden", "Werte, die mehr als einmal vorkommen",
+            "SELECT spalte, COUNT(*) AS anzahl",
+            "  FROM tabelle",
+            " GROUP BY spalte",
+            "HAVING COUNT(*) > 1",
+            " ORDER BY anzahl DESC;");
+        st(QUERY, "SELECT FOR UPDATE", "Zeilen lesen und bis zum Commit sperren",
+            "SELECT *",
+            "  FROM tabelle",
+            " WHERE bedingung",
+            "   FOR UPDATE NOWAIT;");
+
+        // ------------------------------------------------------------ Daten ändern
+        st(DML, "INSERT", "Eine Zeile einfügen",
+            "INSERT INTO tabelle (spalte1, spalte2, spalte3)",
+            "VALUES (wert1, wert2, wert3);");
+        st(DML, "INSERT … SELECT", "Zeilen aus einer Abfrage einfügen",
+            "INSERT INTO ziel (spalte1, spalte2)",
+            "SELECT spalte1, spalte2",
+            "  FROM quelle",
+            " WHERE bedingung;");
+        st(DML, "UPDATE", "Zeilen ändern; ohne WHERE trifft es alle",
+            "UPDATE tabelle",
+            "   SET spalte1 = wert1,",
+            "       spalte2 = wert2",
+            " WHERE bedingung;");
+        st(DML, "UPDATE mit Unterabfrage", "Wert aus einer anderen Tabelle übernehmen",
+            "UPDATE ziel z",
+            "   SET z.spalte = (SELECT q.spalte",
+            "                     FROM quelle q",
+            "                    WHERE q.id = z.id)",
+            " WHERE EXISTS (SELECT 1 FROM quelle q WHERE q.id = z.id);");
+        st(DML, "DELETE", "Zeilen löschen; ohne WHERE trifft es alle",
+            "DELETE FROM tabelle",
+            " WHERE bedingung;");
+        st(DML, "MERGE", "Einfügen oder ändern, je nachdem, ob die Zeile schon da ist",
+            "MERGE INTO ziel z",
+            "USING quelle q",
+            "   ON (z.id = q.id)",
+            " WHEN MATCHED THEN",
+            "      UPDATE SET z.spalte1 = q.spalte1,",
+            "                 z.spalte2 = q.spalte2",
+            " WHEN NOT MATCHED THEN",
+            "      INSERT (id, spalte1, spalte2)",
+            "      VALUES (q.id, q.spalte1, q.spalte2);");
+        st(DML, "COMMIT", "Änderungen der Transaktion festschreiben",
+            "COMMIT;");
+        st(DML, "ROLLBACK", "Änderungen der Transaktion verwerfen",
+            "ROLLBACK;");
+        st(DML, "SAVEPOINT", "Zwischenstand setzen und nur bis dorthin zurückrollen",
+            "SAVEPOINT vorher;",
+            "-- Änderungen",
+            "ROLLBACK TO SAVEPOINT vorher;");
+        st(DML, "TRUNCATE TABLE", "Leert die Tabelle sofort und endgültig, ohne Rollback",
+            "TRUNCATE TABLE tabelle;");
+
+        // ------------------------------------------------------------ Tabellen und Objekte
+        st(DDL, "CREATE TABLE", "Tabelle mit Primärschlüssel, Pflichtfeld, Vorgabewert und Prüfung",
+            "CREATE TABLE tabelle (",
+            "    id          NUMBER(10)      NOT NULL,",
+            "    name        VARCHAR2(100)   NOT NULL,",
+            "    betrag      NUMBER(12,2)    DEFAULT 0,",
+            "    status      VARCHAR2(10)    DEFAULT 'NEU',",
+            "    angelegt_am DATE            DEFAULT SYSDATE NOT NULL,",
+            "    CONSTRAINT tabelle_pk PRIMARY KEY (id),",
+            "    CONSTRAINT tabelle_status_ck CHECK (status IN ('NEU', 'AKTIV', 'ALT'))",
+            ");");
+        st(DDL, "Tabelle mit Sequence und Trigger", "Schlüssel wird beim Einfügen aus der Sequence vergeben",
+            "CREATE TABLE tabelle (",
+            "    id          NUMBER(10)      NOT NULL,",
+            "    name        VARCHAR2(100)   NOT NULL,",
+            "    angelegt_am DATE            DEFAULT SYSDATE NOT NULL,",
+            "    CONSTRAINT tabelle_pk PRIMARY KEY (id)",
+            ");",
+            "",
+            "CREATE SEQUENCE tabelle_seq START WITH 1 INCREMENT BY 1 NOCACHE;",
+            "",
+            "CREATE OR REPLACE TRIGGER tabelle_bi",
+            "BEFORE INSERT ON tabelle",
+            "FOR EACH ROW",
+            "BEGIN",
+            "    IF :NEW.id IS NULL THEN",
+            "        :NEW.id := tabelle_seq.NEXTVAL;",
+            "    END IF;",
+            "END;",
+            "/");
+        st(DDL, "CREATE TABLE AS SELECT", "Tabelle aus einer Abfrage anlegen, mit Daten",
+            "CREATE TABLE neue_tabelle AS",
+            "SELECT spalte1, spalte2",
+            "  FROM tabelle",
+            " WHERE bedingung;");
+        st(DDL, "Spalte hinzufügen", "ALTER TABLE … ADD",
+            "ALTER TABLE tabelle ADD (spalte VARCHAR2(50));");
+        st(DDL, "Spalte ändern", "Datentyp, Länge oder Pflicht ändern",
+            "ALTER TABLE tabelle MODIFY (spalte VARCHAR2(200) NOT NULL);");
+        st(DDL, "Spalte umbenennen", "ALTER TABLE … RENAME COLUMN",
+            "ALTER TABLE tabelle RENAME COLUMN alt TO neu;");
+        st(DDL, "Spalte entfernen", "Die Daten der Spalte sind danach weg",
+            "ALTER TABLE tabelle DROP COLUMN spalte;");
+        st(DDL, "Primärschlüssel", "Nachträglich anlegen",
+            "ALTER TABLE tabelle ADD CONSTRAINT tabelle_pk PRIMARY KEY (id);");
+        st(DDL, "Fremdschlüssel", "Verweis auf eine andere Tabelle",
+            "ALTER TABLE kind ADD CONSTRAINT kind_eltern_fk",
+            "    FOREIGN KEY (eltern_id) REFERENCES eltern (id);");
+        st(DDL, "UNIQUE und CHECK", "Eindeutigkeit und Wertebereich",
+            "ALTER TABLE tabelle ADD CONSTRAINT tabelle_name_uk UNIQUE (name);",
+            "ALTER TABLE tabelle ADD CONSTRAINT tabelle_betrag_ck CHECK (betrag >= 0);");
+        st(DDL, "CREATE INDEX", "Index auf einer oder mehreren Spalten",
+            "CREATE INDEX tabelle_spalte_ix ON tabelle (spalte1, spalte2);");
+        st(DDL, "CREATE VIEW", "Abfrage als View ablegen",
+            "CREATE OR REPLACE VIEW v_name AS",
+            "SELECT spalte1, spalte2",
+            "  FROM tabelle",
+            " WHERE bedingung;");
+        st(DDL, "CREATE SEQUENCE", "Fortlaufende Nummern",
+            "CREATE SEQUENCE name_seq START WITH 1 INCREMENT BY 1 NOCACHE;");
+        st(DDL, "CREATE SYNONYM", "Anderer Name für ein Objekt, auch eines anderen Schemas",
+            "CREATE OR REPLACE SYNONYM name FOR schema.objekt;");
+        st(DDL, "Kommentare", "Beschreibung an Tabelle und Spalte",
+            "COMMENT ON TABLE tabelle IS 'Beschreibung der Tabelle';",
+            "COMMENT ON COLUMN tabelle.spalte IS 'Beschreibung der Spalte';");
+        st(DDL, "GRANT", "Rechte an einem Objekt vergeben",
+            "GRANT SELECT, INSERT, UPDATE, DELETE ON tabelle TO benutzer;");
+        st(DDL, "REVOKE", "Rechte wieder entziehen",
+            "REVOKE INSERT, UPDATE, DELETE ON tabelle FROM benutzer;");
+        st(DDL, "Tabelle umbenennen", "RENAME … TO",
+            "RENAME alt TO neu;");
+        st(DDL, "DROP TABLE", "Löscht die Tabelle mit allen Daten; PURGE umgeht den Papierkorb",
+            "DROP TABLE tabelle CASCADE CONSTRAINTS PURGE;");
+        st(DDL, "Statistiken sammeln", "Für eine Tabelle des eigenen Schemas",
+            "BEGIN",
+            "    DBMS_STATS.GATHER_TABLE_STATS(ownname => USER, tabname => 'TABELLE', cascade => TRUE);",
+            "END;",
+            "/");
+
+        // ------------------------------------------------------------ PL/SQL
+        st(PLSQL, "Anonymer Block", "DECLARE, BEGIN, EXCEPTION, END",
+            "DECLARE",
+            "    v_anzahl PLS_INTEGER;",
+            "BEGIN",
+            "    SELECT COUNT(*) INTO v_anzahl FROM tabelle;",
+            "    DBMS_OUTPUT.PUT_LINE('Zeilen: ' || v_anzahl);",
+            "EXCEPTION",
+            "    WHEN OTHERS THEN",
+            "        DBMS_OUTPUT.PUT_LINE(SQLERRM);",
+            "        RAISE;",
+            "END;",
+            "/");
+        st(PLSQL, "IF / ELSIF / ELSE", "Verzweigung",
+            "IF bedingung1 THEN",
+            "    NULL;",
+            "ELSIF bedingung2 THEN",
+            "    NULL;",
+            "ELSE",
+            "    NULL;",
+            "END IF;");
+        st(PLSQL, "CASE", "Verzweigung nach Wert",
+            "CASE v_status",
+            "    WHEN 'NEU' THEN",
+            "        NULL;",
+            "    WHEN 'AKTIV' THEN",
+            "        NULL;",
+            "    ELSE",
+            "        NULL;",
+            "END CASE;");
+        st(PLSQL, "FOR-Schleife", "Zählschleife",
+            "FOR i IN 1 .. 10 LOOP",
+            "    DBMS_OUTPUT.PUT_LINE(i);",
+            "END LOOP;");
+        st(PLSQL, "WHILE-Schleife", "Solange die Bedingung gilt",
+            "WHILE bedingung LOOP",
+            "    NULL;",
+            "END LOOP;");
+        st(PLSQL, "LOOP mit EXIT", "Schleife mit Abbruch in der Mitte",
+            "LOOP",
+            "    EXIT WHEN bedingung;",
+            "    NULL;",
+            "END LOOP;");
+        st(PLSQL, "Cursor-FOR-Schleife", "Jede Zeile einer Abfrage bearbeiten",
+            "FOR r IN (SELECT id, name FROM tabelle WHERE bedingung) LOOP",
+            "    DBMS_OUTPUT.PUT_LINE(r.id || ': ' || r.name);",
+            "END LOOP;");
+        st(PLSQL, "Expliziter Cursor", "OPEN, FETCH, CLOSE von Hand",
+            "DECLARE",
+            "    CURSOR c_zeilen IS",
+            "        SELECT id, name FROM tabelle WHERE bedingung;",
+            "    r c_zeilen%ROWTYPE;",
+            "BEGIN",
+            "    OPEN c_zeilen;",
+            "    LOOP",
+            "        FETCH c_zeilen INTO r;",
+            "        EXIT WHEN c_zeilen%NOTFOUND;",
+            "        DBMS_OUTPUT.PUT_LINE(r.id || ': ' || r.name);",
+            "    END LOOP;",
+            "    CLOSE c_zeilen;",
+            "END;",
+            "/");
+        st(PLSQL, "SELECT INTO", "Genau eine Zeile in Variablen lesen",
+            "BEGIN",
+            "    SELECT spalte INTO v_wert FROM tabelle WHERE id = v_id;",
+            "EXCEPTION",
+            "    WHEN NO_DATA_FOUND THEN",
+            "        v_wert := NULL;",
+            "    WHEN TOO_MANY_ROWS THEN",
+            "        RAISE;",
+            "END;");
+        st(PLSQL, "%TYPE und %ROWTYPE", "Variablen nach dem Vorbild von Spalte und Zeile",
+            "v_name  tabelle.name%TYPE;",
+            "r_zeile tabelle%ROWTYPE;");
+        st(PLSQL, "BULK COLLECT und FORALL", "Viele Zeilen in einem Zug lesen und schreiben",
+            "DECLARE",
+            "    TYPE t_ids IS TABLE OF tabelle.id%TYPE;",
+            "    v_ids t_ids;",
+            "BEGIN",
+            "    SELECT id BULK COLLECT INTO v_ids FROM tabelle WHERE bedingung;",
+            "    FORALL i IN 1 .. v_ids.COUNT",
+            "        UPDATE tabelle SET status = 'ALT' WHERE id = v_ids(i);",
+            "    DBMS_OUTPUT.PUT_LINE(SQL%ROWCOUNT || ' Zeilen geändert');",
+            "END;",
+            "/");
+        st(PLSQL, "Exception-Block", "Fehler abfangen und behandeln",
+            "EXCEPTION",
+            "    WHEN NO_DATA_FOUND THEN",
+            "        NULL;",
+            "    WHEN DUP_VAL_ON_INDEX THEN",
+            "        NULL;",
+            "    WHEN OTHERS THEN",
+            "        DBMS_OUTPUT.PUT_LINE(SQLCODE || ': ' || SQLERRM);",
+            "        RAISE;");
+        st(PLSQL, "Eigene Fehlermeldung", "RAISE_APPLICATION_ERROR mit Nummer von -20000 bis -20999",
+            "RAISE_APPLICATION_ERROR(-20001, 'Meldung: ' || v_wert);");
+        st(PLSQL, "Prozedur", "CREATE OR REPLACE PROCEDURE",
+            "CREATE OR REPLACE PROCEDURE prozedur_name (",
+            "    p_id   IN  NUMBER,",
+            "    p_text OUT VARCHAR2",
+            ") IS",
+            "BEGIN",
+            "    SELECT name INTO p_text FROM tabelle WHERE id = p_id;",
+            "END prozedur_name;",
+            "/");
+        st(PLSQL, "Funktion", "CREATE OR REPLACE FUNCTION",
+            "CREATE OR REPLACE FUNCTION funktion_name (",
+            "    p_id IN NUMBER",
+            ") RETURN VARCHAR2 IS",
+            "    v_text VARCHAR2(100);",
+            "BEGIN",
+            "    SELECT name INTO v_text FROM tabelle WHERE id = p_id;",
+            "    RETURN v_text;",
+            "END funktion_name;",
+            "/");
+        st(PLSQL, "Package", "Spezifikation und Rumpf",
+            "CREATE OR REPLACE PACKAGE paket_name AS",
+            "    PROCEDURE tu_etwas (p_id IN NUMBER);",
+            "    FUNCTION gib_etwas (p_id IN NUMBER) RETURN VARCHAR2;",
+            "END paket_name;",
+            "/",
+            "",
+            "CREATE OR REPLACE PACKAGE BODY paket_name AS",
+            "",
+            "    PROCEDURE tu_etwas (p_id IN NUMBER) IS",
+            "    BEGIN",
+            "        NULL;",
+            "    END tu_etwas;",
+            "",
+            "    FUNCTION gib_etwas (p_id IN NUMBER) RETURN VARCHAR2 IS",
+            "    BEGIN",
+            "        RETURN NULL;",
+            "    END gib_etwas;",
+            "",
+            "END paket_name;",
+            "/");
+        st(PLSQL, "Trigger", "Vor dem Einfügen oder Ändern je Zeile",
+            "CREATE OR REPLACE TRIGGER tabelle_biu",
+            "BEFORE INSERT OR UPDATE ON tabelle",
+            "FOR EACH ROW",
+            "BEGIN",
+            "    IF INSERTING THEN",
+            "        :NEW.angelegt_am := SYSDATE;",
+            "    END IF;",
+            "    :NEW.geaendert_am := SYSDATE;",
+            "END;",
+            "/");
+        st(PLSQL, "EXECUTE IMMEDIATE", "Anweisung als Text ausführen, Werte über USING binden",
+            "EXECUTE IMMEDIATE 'UPDATE tabelle SET status = :1 WHERE id = :2'",
+            "    USING v_status, v_id;");
+        st(PLSQL, "DBMS_OUTPUT", "Text in die Ausgabe schreiben",
+            "DBMS_OUTPUT.PUT_LINE('Text: ' || v_wert);");
+        st(PLSQL, "Record und Tabellentyp", "Eigene Typen im Block",
+            "TYPE t_zeile IS RECORD (",
+            "    id   NUMBER,",
+            "    name VARCHAR2(100)",
+            ");",
+            "TYPE t_zeilen IS TABLE OF t_zeile INDEX BY PLS_INTEGER;",
+            "v_zeilen t_zeilen;");
+        st(PLSQL, "Autonome Transaktion", "Eigener Commit, unabhängig vom Aufrufer (z. B. für ein Protokoll)",
+            "CREATE OR REPLACE PROCEDURE protokolliere (p_text IN VARCHAR2) IS",
+            "    PRAGMA AUTONOMOUS_TRANSACTION;",
+            "BEGIN",
+            "    INSERT INTO protokoll (zeit, text) VALUES (SYSTIMESTAMP, p_text);",
+            "    COMMIT;",
+            "END protokolliere;",
+            "/");
+
+        // ------------------------------------------------------------ Zeichenfunktionen
+        ex(CHAR, "SUBSTR", "Teil ab Position, Länge wahlweise; Position 1 ist das erste Zeichen", "SUBSTR(text, 1, 10)");
+        ex(CHAR, "INSTR", "Position eines Teiltexts, 0 wenn er fehlt", "INSTR(text, 'such')");
+        ex(CHAR, "REPLACE", "Teiltext ersetzen", "REPLACE(text, 'alt', 'neu')");
+        ex(CHAR, "TRIM", "Leerzeichen an beiden Enden entfernen", "TRIM(text)");
+        ex(CHAR, "LTRIM / RTRIM", "Zeichen links bzw. rechts entfernen", "RTRIM(LTRIM(text, '0'), '.')");
+        ex(CHAR, "UPPER / LOWER / INITCAP", "Groß, klein, erster Buchstabe groß", "UPPER(text)");
+        ex(CHAR, "LPAD", "Links auffüllen bis zur Länge", "LPAD(text, 10, '0')");
+        ex(CHAR, "RPAD", "Rechts auffüllen bis zur Länge", "RPAD(text, 20, ' ')");
+        ex(CHAR, "LENGTH", "Länge in Zeichen", "LENGTH(text)");
+        ex(CHAR, "Verketten", "Texte aneinanderhängen", "text1 || ' ' || text2");
+        ex(CHAR, "TRANSLATE", "Zeichen einzeln austauschen", "TRANSLATE(text, 'äöü', 'aou')");
+        ex(CHAR, "REGEXP_LIKE", "Bedingung mit regulärem Ausdruck", "REGEXP_LIKE(text, '^[A-Z]{2}[0-9]+$')");
+        ex(CHAR, "REGEXP_REPLACE", "Ersetzen mit regulärem Ausdruck", "REGEXP_REPLACE(text, '[^0-9]', '')");
+        ex(CHAR, "REGEXP_SUBSTR", "Treffer eines regulären Ausdrucks herauslösen", "REGEXP_SUBSTR(text, '[0-9]+')");
+
+        // ------------------------------------------------------------ Zahlenfunktionen
+        ex(NUMBER, "ROUND", "Runden auf Nachkommastellen", "ROUND(zahl, 2)");
+        ex(NUMBER, "TRUNC", "Abschneiden ohne Runden", "TRUNC(zahl, 2)");
+        ex(NUMBER, "MOD", "Rest der Division", "MOD(zahl, 10)");
+        ex(NUMBER, "CEIL / FLOOR", "Auf die nächste ganze Zahl auf- bzw. abrunden", "CEIL(zahl)");
+        ex(NUMBER, "ABS", "Betrag ohne Vorzeichen", "ABS(zahl)");
+        ex(NUMBER, "POWER / SQRT", "Potenz und Quadratwurzel", "POWER(zahl, 2)");
+        ex(NUMBER, "SIGN", "-1, 0 oder 1 je nach Vorzeichen", "SIGN(zahl)");
+        ex(NUMBER, "GREATEST / LEAST", "Größter bzw. kleinster der Werte", "GREATEST(wert1, wert2, wert3)");
+
+        // ------------------------------------------------------------ Datum und Zeit
+        ex(DATE, "SYSDATE", "Datum und Uhrzeit der Datenbank", "SYSDATE");
+        ex(DATE, "SYSTIMESTAMP", "Zeitpunkt mit Sekundenbruchteilen und Zeitzone", "SYSTIMESTAMP");
+        ex(DATE, "Datum ohne Uhrzeit", "TRUNC schneidet die Uhrzeit ab; mit 'MM' auf den Monatsersten", "TRUNC(SYSDATE)");
+        ex(DATE, "Datumsliteral", "Festes Datum, unabhängig von Spracheinstellungen", "DATE '2026-01-31'");
+        ex(DATE, "TO_DATE", "Text in ein Datum umwandeln", "TO_DATE('31.01.2026 14:30', 'DD.MM.YYYY HH24:MI')");
+        ex(DATE, "Tage addieren", "Datum plus Zahl sind Tage; 1/24 ist eine Stunde", "datum + 7");
+        ex(DATE, "ADD_MONTHS", "Monate addieren oder abziehen", "ADD_MONTHS(datum, 1)");
+        ex(DATE, "MONTHS_BETWEEN", "Abstand zweier Daten in Monaten", "MONTHS_BETWEEN(spaeter, frueher)");
+        ex(DATE, "LAST_DAY", "Letzter Tag des Monats", "LAST_DAY(datum)");
+        ex(DATE, "NEXT_DAY", "Nächster Wochentag nach dem Datum (Name in der Sprache der Sitzung)", "NEXT_DAY(datum, 'MONTAG')");
+        ex(DATE, "EXTRACT", "Jahr, Monat oder Tag als Zahl", "EXTRACT(YEAR FROM datum)");
+        ex(DATE, "INTERVAL", "Zeitspanne als Literal", "datum + INTERVAL '90' MINUTE");
+        ex(DATE, "Format: Datum", "31.01.2026", "TO_CHAR(datum, 'DD.MM.YYYY')");
+        ex(DATE, "Format: Datum und Uhrzeit", "31.01.2026 14:30:00", "TO_CHAR(datum, 'DD.MM.YYYY HH24:MI:SS')");
+        ex(DATE, "Format: ISO", "2026-01-31T14:30:00", "TO_CHAR(datum, 'YYYY-MM-DD\"T\"HH24:MI:SS')");
+        ex(DATE, "Format: Kalenderwoche", "Jahr und Woche nach ISO, z. B. 2026-05", "TO_CHAR(datum, 'IYYY-IW')");
+        ex(DATE, "Format: Wochentag und Monat", "Samstag, 31. Januar 2026", "TO_CHAR(datum, 'FMDay, DD. Month YYYY', 'NLS_DATE_LANGUAGE=GERMAN')");
+
+        // ------------------------------------------------------------ Umwandlung und NULL
+        ex(CONVERT, "TO_CHAR (Zahl)", "Zahl als Text mit Tausenderpunkt und zwei Nachkommastellen", "TO_CHAR(zahl, 'FM999G999G990D00')");
+        ex(CONVERT, "TO_CHAR mit führenden Nullen", "00042", "TO_CHAR(zahl, 'FM00000')");
+        ex(CONVERT, "TO_NUMBER", "Text in eine Zahl umwandeln", "TO_NUMBER(text)");
+        ex(CONVERT, "TO_NUMBER mit Format", "Deutsche Schreibweise 1.234,56 lesen", "TO_NUMBER(text, '999G999D99', 'NLS_NUMERIC_CHARACTERS='',.''')");
+        ex(CONVERT, "CAST", "In einen anderen Datentyp umwandeln", "CAST(wert AS VARCHAR2(100))");
+        ex(CONVERT, "NVL", "Ersatzwert, wenn NULL", "NVL(wert, ersatz)");
+        ex(CONVERT, "NVL2", "Ein Wert, wenn nicht NULL, sonst ein anderer", "NVL2(wert, wenn_da, wenn_null)");
+        ex(CONVERT, "COALESCE", "Der erste Wert, der nicht NULL ist", "COALESCE(wert1, wert2, wert3)");
+        ex(CONVERT, "NULLIF", "NULL, wenn beide Werte gleich sind (z. B. gegen Division durch 0)", "NULLIF(nenner, 0)");
+        ex(CONVERT, "DECODE", "Wert übersetzen: Paare aus Suche und Ergebnis, zuletzt der Vorgabewert", "DECODE(status, 'N', 'Neu', 'A', 'Aktiv', 'Unbekannt')");
+
+        // ------------------------------------------------------------ Aggregat und Analyse
+        ex(ANALYTIC, "COUNT", "Zeilen zählen; COUNT(spalte) zählt nur Werte, die nicht NULL sind", "COUNT(*)");
+        ex(ANALYTIC, "COUNT DISTINCT", "Verschiedene Werte zählen", "COUNT(DISTINCT spalte)");
+        ex(ANALYTIC, "SUM / AVG / MIN / MAX", "Summe, Mittel, kleinster und größter Wert", "SUM(betrag)");
+        ex(ANALYTIC, "LISTAGG", "Werte einer Gruppe zu einer Liste verketten", "LISTAGG(name, ', ') WITHIN GROUP (ORDER BY name)");
+        ex(ANALYTIC, "ROW_NUMBER", "Laufende Nummer je Gruppe", "ROW_NUMBER() OVER (PARTITION BY gruppe ORDER BY datum DESC)");
+        ex(ANALYTIC, "RANK / DENSE_RANK", "Rang je Gruppe; gleiche Werte teilen sich den Rang", "RANK() OVER (PARTITION BY gruppe ORDER BY betrag DESC)");
+        ex(ANALYTIC, "LAG", "Wert der Zeile davor", "LAG(betrag) OVER (PARTITION BY gruppe ORDER BY datum)");
+        ex(ANALYTIC, "LEAD", "Wert der Zeile danach", "LEAD(betrag) OVER (PARTITION BY gruppe ORDER BY datum)");
+        ex(ANALYTIC, "Laufende Summe", "Summe von der ersten bis zur aktuellen Zeile", "SUM(betrag) OVER (PARTITION BY gruppe ORDER BY datum)");
+        ex(ANALYTIC, "Anteil an der Gruppe", "Anteil der Zeile an der Summe ihrer Gruppe", "RATIO_TO_REPORT(betrag) OVER (PARTITION BY gruppe)");
+        ex(ANALYTIC, "NTILE", "Zeilen in gleich große Klassen teilen", "NTILE(4) OVER (ORDER BY betrag)");
+        ex(ANALYTIC, "FIRST_VALUE", "Erster Wert der Gruppe in der Sortierung", "FIRST_VALUE(name) OVER (PARTITION BY gruppe ORDER BY datum)");
+        st(ANALYTIC, "Neueste Zeile je Gruppe", "Mit ROW_NUMBER die jeweils jüngste Zeile herausgreifen",
+            "SELECT *",
+            "  FROM (SELECT t.*,",
+            "               ROW_NUMBER() OVER (PARTITION BY gruppe ORDER BY datum DESC) AS rn",
+            "          FROM tabelle t)",
+            " WHERE rn = 1;");
+
+        // ------------------------------------------------------------ Pseudospalten und Hinweise
+        ex(PSEUDO, "ROWNUM", "Laufende Nummer vor der Sortierung; für die ersten n Zeilen besser FETCH FIRST", "ROWNUM");
+        ex(PSEUDO, "ROWID", "Adresse der Zeile", "ROWID");
+        ex(PSEUDO, "LEVEL", "Ebene in einer CONNECT-BY-Abfrage", "LEVEL");
+        ex(PSEUDO, "USER", "Angemeldeter Benutzer", "USER");
+        ex(PSEUDO, "SYS_CONTEXT", "Angaben zur Sitzung: CURRENT_SCHEMA, HOST, OS_USER, MODULE, SID", "SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')");
+        ex(PSEUDO, "Sequence: NEXTVAL", "Nächste Nummer ziehen", "name_seq.NEXTVAL");
+        ex(PSEUDO, "Sequence: CURRVAL", "Zuletzt in dieser Sitzung gezogene Nummer", "name_seq.CURRVAL");
+        st(PSEUDO, "Zahlenreihe", "Zeilen 1 bis n aus dem Nichts",
+            "SELECT LEVEL AS n",
+            "  FROM dual",
+            "CONNECT BY LEVEL <= 10;");
+        st(PSEUDO, "Flashback-Abfrage", "Stand der Tabelle zu einem früheren Zeitpunkt",
+            "SELECT *",
+            "  FROM tabelle AS OF TIMESTAMP (SYSTIMESTAMP - INTERVAL '15' MINUTE)",
+            " WHERE bedingung;");
+        ex(PSEUDO, "Hinweis: FULL", "Vollständiger Tabellendurchlauf", "/*+ FULL(t) */");
+        ex(PSEUDO, "Hinweis: INDEX", "Bestimmten Index verwenden", "/*+ INDEX(t index_name) */");
+        ex(PSEUDO, "Hinweis: PARALLEL", "Parallele Ausführung", "/*+ PARALLEL(t, 4) */");
+        ex(PSEUDO, "Hinweis: LEADING und USE_NL", "Reihenfolge und Art der Verknüpfung: Nested Loops", "/*+ LEADING(a b) USE_NL(b) */");
+        ex(PSEUDO, "Hinweis: USE_HASH", "Verknüpfung als Hash-Join", "/*+ LEADING(a b) USE_HASH(b) */");
+        ex(PSEUDO, "Hinweis: APPEND", "INSERT im direkten Pfad", "/*+ APPEND */");
+
+        // ------------------------------------------------------------ Spatial
+        ex(SPATIAL, "Punkt", "SDO_GEOMETRY: Punkt in WGS 84 (Länge, Breite)", "SDO_GEOMETRY(2001, 8307, SDO_POINT_TYPE(10.75, 53.99, NULL), NULL, NULL)");
+        ex(SPATIAL, "Linie", "SDO_GEOMETRY: Linienzug aus Koordinatenpaaren",
+            "SDO_GEOMETRY(2002, 8307, NULL, SDO_ELEM_INFO_ARRAY(1, 2, 1), SDO_ORDINATE_ARRAY(10.75, 53.99, 10.76, 54.00, 10.78, 54.00))");
+        ex(SPATIAL, "Rechteck", "SDO_GEOMETRY: Fläche aus linker unterer und rechter oberer Ecke",
+            "SDO_GEOMETRY(2003, 8307, NULL, SDO_ELEM_INFO_ARRAY(1, 1003, 3), SDO_ORDINATE_ARRAY(10.70, 53.95, 10.85, 54.05))");
+        ex(SPATIAL, "Polygon", "SDO_GEOMETRY: Fläche, Punkte gegen den Uhrzeigersinn, erster gleich letzter",
+            "SDO_GEOMETRY(2003, 8307, NULL, SDO_ELEM_INFO_ARRAY(1, 1003, 1), SDO_ORDINATE_ARRAY(10.70, 53.95, 10.85, 53.95, 10.85, 54.05, 10.70, 54.05, 10.70, 53.95))");
+        st(SPATIAL, "Im Umkreis (SDO_WITHIN_DISTANCE)", "Zeilen im Abstand um einen Punkt; braucht einen Spatial-Index",
+            "SELECT t.*",
+            "  FROM tabelle t",
+            " WHERE SDO_WITHIN_DISTANCE(t.geometrie,",
+            "           SDO_GEOMETRY(2001, 8307, SDO_POINT_TYPE(10.75, 53.99, NULL), NULL, NULL),",
+            "           'distance=500 unit=M') = 'TRUE';");
+        st(SPATIAL, "Berührt oder überdeckt (SDO_ANYINTERACT)", "Zeilen, die eine Geometrie schneiden; braucht einen Spatial-Index",
+            "SELECT a.*",
+            "  FROM tabelle_a a, tabelle_b b",
+            " WHERE b.id = 1",
+            "   AND SDO_ANYINTERACT(a.geometrie, b.geometrie) = 'TRUE';");
+        st(SPATIAL, "Die nächsten Nachbarn (SDO_NN)", "Die fünf nächsten Zeilen zu einem Punkt, mit Abstand in Metern",
+            "SELECT t.*, SDO_NN_DISTANCE(1) AS abstand_m",
+            "  FROM tabelle t",
+            " WHERE SDO_NN(t.geometrie,",
+            "           SDO_GEOMETRY(2001, 8307, SDO_POINT_TYPE(10.75, 53.99, NULL), NULL, NULL),",
+            "           'sdo_num_res=5 unit=M', 1) = 'TRUE'",
+            " ORDER BY abstand_m;");
+        ex(SPATIAL, "Abstand", "Abstand zweier Geometrien in Metern", "SDO_GEOM.SDO_DISTANCE(a.geometrie, b.geometrie, 0.05, 'unit=M')");
+        ex(SPATIAL, "Länge", "Länge einer Linie in Metern", "SDO_GEOM.SDO_LENGTH(t.geometrie, 0.05, 'unit=M')");
+        ex(SPATIAL, "Fläche", "Fläche in Quadratmetern", "SDO_GEOM.SDO_AREA(t.geometrie, 0.05, 'unit=SQ_M')");
+        ex(SPATIAL, "Puffer", "Fläche im Abstand um eine Geometrie", "SDO_GEOM.SDO_BUFFER(t.geometrie, 100, 0.05, 'unit=M')");
+        ex(SPATIAL, "Umrechnen", "In ein anderes Koordinatensystem, hier UTM Zone 32N", "SDO_CS.TRANSFORM(t.geometrie, 25832)");
+        ex(SPATIAL, "Als WKT", "Geometrie als Text", "SDO_UTIL.TO_WKTGEOMETRY(t.geometrie)");
+        ex(SPATIAL, "Prüfen", "TRUE oder Fehlernummer mit Fundstelle", "SDO_GEOM.VALIDATE_GEOMETRY_WITH_CONTEXT(t.geometrie, 0.05)");
+        st(SPATIAL, "Metadaten eintragen", "Voraussetzung für den Spatial-Index; Grenzen und Toleranz für WGS 84",
+            "INSERT INTO user_sdo_geom_metadata (table_name, column_name, diminfo, srid)",
+            "VALUES ('TABELLE', 'GEOMETRIE',",
+            "        SDO_DIM_ARRAY(SDO_DIM_ELEMENT('LON', -180, 180, 0.05),",
+            "                      SDO_DIM_ELEMENT('LAT', -90, 90, 0.05)),",
+            "        8307);");
+        st(SPATIAL, "Spatial-Index", "Nach dem Eintragen der Metadaten",
+            "CREATE INDEX tabelle_geometrie_sx ON tabelle (geometrie)",
+            "    INDEXTYPE IS MDSYS.SPATIAL_INDEX_V2;");
+
+        // ------------------------------------------------------------ Dictionary
+        st(DICT, "Tabellen des Schemas", "Mit Zeilenzahl aus der letzten Statistik",
+            "SELECT table_name, num_rows, last_analyzed",
+            "  FROM user_tables",
+            " ORDER BY table_name;");
+        st(DICT, "Spalten einer Tabelle", "Name, Datentyp, Pflicht",
+            "SELECT column_id, column_name, data_type, data_length, data_precision, data_scale, nullable",
+            "  FROM user_tab_columns",
+            " WHERE table_name = 'TABELLE'",
+            " ORDER BY column_id;");
+        st(DICT, "Constraints einer Tabelle", "Mit den beteiligten Spalten",
+            "SELECT c.constraint_name, c.constraint_type, cc.column_name, c.status",
+            "  FROM user_constraints c",
+            "  JOIN user_cons_columns cc ON cc.constraint_name = c.constraint_name",
+            " WHERE c.table_name = 'TABELLE'",
+            " ORDER BY c.constraint_name, cc.position;");
+        st(DICT, "Indizes einer Tabelle", "Mit den Spalten in ihrer Reihenfolge",
+            "SELECT i.index_name, i.uniqueness, ic.column_position, ic.column_name",
+            "  FROM user_indexes i",
+            "  JOIN user_ind_columns ic ON ic.index_name = i.index_name",
+            " WHERE i.table_name = 'TABELLE'",
+            " ORDER BY i.index_name, ic.column_position;");
+        st(DICT, "Ungültige Objekte", "Objekte des eigenen Schemas, die nicht VALID sind",
+            "SELECT object_type, object_name, status",
+            "  FROM user_objects",
+            " WHERE status <> 'VALID'",
+            " ORDER BY object_type, object_name;");
+        st(DICT, "Größte Segmente", "Die 20 größten Tabellen und Indizes des eigenen Schemas",
+            "SELECT segment_name, segment_type, ROUND(bytes / 1024 / 1024, 1) AS mb",
+            "  FROM user_segments",
+            " ORDER BY bytes DESC",
+            " FETCH FIRST 20 ROWS ONLY;");
+        st(DICT, "Quelltext durchsuchen", "Fundstellen in Packages, Prozeduren, Funktionen und Triggern",
+            "SELECT name, type, line, text",
+            "  FROM user_source",
+            " WHERE UPPER(text) LIKE '%SUCHTEXT%'",
+            " ORDER BY name, type, line;");
+        st(DICT, "Abhängigkeiten", "Was verwendet dieses Objekt?",
+            "SELECT name, type, referenced_name, referenced_type",
+            "  FROM user_dependencies",
+            " WHERE referenced_name = 'OBJEKT'",
+            " ORDER BY name;");
+        st(DICT, "Spatial-Metadaten", "Eingetragene Geometriespalten mit SRID",
+            "SELECT table_name, column_name, srid",
+            "  FROM user_sdo_geom_metadata",
+            " ORDER BY table_name, column_name;");
+        st(DICT, "Sitzungen", "Angemeldete Benutzer; braucht Leserecht auf V$SESSION",
+            "SELECT sid, serial#, username, status, program, logon_time",
+            "  FROM v$session",
+            " WHERE type = 'USER'",
+            " ORDER BY logon_time;");
+    }
+}

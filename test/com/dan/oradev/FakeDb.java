@@ -47,6 +47,10 @@ public final class FakeDb {
     public int openStatements;
     public boolean closed;
     public boolean autoCommit = true;
+    /** Ob der angemeldete Benutzer die V$- und DBA-Sichten lesen darf. */
+    public boolean dba = true;
+    /** Gesetzte Bindewerte vorbereiteter Anweisungen, z. B. {@code 1=BigDecimal:5}. */
+    public final List<String> binds = new ArrayList<String>();
 
     private final Deque<String> dbmsLines = new ArrayDeque<String>();
     private String lastCreate;
@@ -89,6 +93,9 @@ public final class FakeDb {
                 if (n.equals("prepareCall")) {
                     return call((String) a[0]);
                 }
+                if (n.equals("prepareStatement")) {
+                    return prepared((String) a[0]);
+                }
                 if (n.equals("commit")) {
                     commits++;
                     return null;
@@ -130,6 +137,34 @@ public final class FakeDb {
         });
     }
 
+    /** Vorbereitete Anweisung: merkt sich die Bindewerte und führt den Text wie eine gewöhnliche Anweisung aus. */
+    private java.sql.PreparedStatement prepared(final String sql) {
+        final Statement inner = statement();
+        return proxy(java.sql.PreparedStatement.class, new InvocationHandler() {
+            @Override
+            public Object invoke(Object p, Method m, Object[] a) throws Throwable {
+                String n = m.getName();
+                if (n.startsWith("set") && a != null && a.length >= 2 && a[0] instanceof Integer
+                        && !n.equals("setFetchSize") && !n.equals("setMaxRows")) {
+                    synchronized (binds) {
+                        binds.add(a[0] + "=" + (n.equals("setNull") ? "NULL" : a[1].getClass().getSimpleName() + ":" + a[1]));
+                    }
+                    return null;
+                }
+                try {
+                    if (n.equals("execute") && (a == null || a.length == 0)) {
+                        return inner.execute(sql);
+                    }
+                    return Statement.class.getMethod(n, m.getParameterTypes()).invoke(inner, a);
+                } catch (java.lang.reflect.InvocationTargetException ex) {
+                    throw ex.getCause();
+                } catch (NoSuchMethodException ex) {
+                    return fallback(m);
+                }
+            }
+        });
+    }
+
     private Statement statement() {
         openStatements++;
         final CountDownLatch cancelled = new CountDownLatch(1);
@@ -160,6 +195,10 @@ public final class FakeDb {
                     }
                     if (u.startsWith("CREATE")) {
                         lastCreate = sql;
+                    }
+                    if (u.startsWith("EXPLAIN PLAN") && u.contains("USER_TABLES")) {
+                        // wie Oracle: Dictionary-Sichten lassen sich ohne Rechte auf ihre Basistabellen nicht erklären
+                        throw new SQLException("ORA-01039: Unzureichende Berechtigungen für Basisobjekte der View", "42000", 1039);
                     }
                     if (u.contains("SLEEP")) {
                         cancelled.await(10, TimeUnit.SECONDS);
@@ -220,7 +259,77 @@ public final class FakeDb {
     }
 
     /** Antworten auf die Katalogabfragen des Werkzeugs; {@code null}, wenn die Abfrage keine ist. */
-    private ResultSet dictionary(String sql, String u) {
+    private ResultSet dictionary(String sql, String u) throws SQLException {
+        if (!dba && (u.contains("V$") || u.contains("DBA_"))) {
+            throw new SQLException("ORA-00942: Tabelle oder View nicht vorhanden", "42000", 942);
+        }
+        if (u.contains("FROM PLAN_TABLE")) {
+            return named(new String[] {"ID", "PARENT_ID", "OPERATION", "OPTIONS", "OBJECT_OWNER", "OBJECT_NAME", "OBJECT_ALIAS",
+                "COST", "CARDINALITY", "BYTES", "CPU_COST", "IO_COST", "TIME", "ACCESS_PREDICATES", "FILTER_PREDICATES",
+                "PARTITION_START", "PARTITION_STOP", "TEMP_SPACE", "POSITION"}, new String[][] {
+                    {"0", null, "SELECT STATEMENT", null, null, null, null, "1210", "42", "4200", null, null, "1", null, null,
+                        null, null, null, "1210"},
+                    {"1", "0", "HASH JOIN", null, null, null, null, "1210", "42", "4200", null, null, "1",
+                        "\"E\".\"START_NODE\"=\"N\".\"ID\"", null, null, null, "5242880", "1"},
+                    {"2", "1", "TABLE ACCESS", "BY INDEX ROWID", "DEMO", "NETWORK_NODES", "N@SEL$1", "5", "500", "20000", null,
+                        null, "1", null, null, null, null, null, "1"},
+                    {"3", "2", "INDEX", "RANGE SCAN", "DEMO", "NODES_PK", "N@SEL$1", "2", "500", null, null, null, "1",
+                        "\"N\".\"ID\">10", null, null, null, null, "1"},
+                    {"4", "1", "TABLE ACCESS", "FULL", "DEMO", "NETWORK_EDGES", "E@SEL$1", "1195", "250000", "9000000", null,
+                        null, "1", null, "\"E\".\"LENGTH_METERS\">100", null, null, null, "2"}});
+        }
+        if (u.contains("W.BLOCKING_SESSION IS NOT NULL")) {
+            return named(new String[] {"A", "B", "C", "D", "E", "F", "G", "H", "I", "J"}, new String[][] {
+                {"44", "ALDI", "125", "enq: TX - row lock contention", "7abc123def456", "31", "1207", "DEMO", "INACTIVE",
+                    "sqlplus.exe"}});
+        }
+        if (u.contains("FROM V$SESSION S WHERE")) {
+            return named(new String[] {"A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N"}, new String[][] {
+                {"17", "5521", "DEMO", "ACTIVE", "dan", "NIENDORF-PC", "OracleDeveloper.exe", "Oracle_Developer",
+                    "2026-12-09 04:10:00", "9xyz", null, null, null, "0"},
+                {"44", "811", "ALDI", "ACTIVE", "dan", "NIENDORF-PC", "sqldeveloper64W.exe", null, "2026-12-09 03:55:10",
+                    "7abc123def456", "enq: TX - row lock contention", "31", "125", "125"},
+                {"31", "1207", "DEMO", "INACTIVE", "dan", "NIENDORF-PC", "sqlplus.exe", null, "2026-12-09 03:50:00", null,
+                    null, null, null, "410"}});
+        }
+        if (u.contains("'OS_USER'")) {
+            return named(new String[] {"A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N"}, new String[][] {
+                {"17", null, "DEMO", "ACTIVE", "dan", "NIENDORF-PC", null, "Oracle_Developer", null, null, null, null, null,
+                    null}});
+        }
+        if (u.contains("DBA_TABLESPACE_USAGE_METRICS")) {
+            return named(new String[] {"A", "B", "C", "D", "E"}, new String[][] {
+                {"USERS", "PERMANENT", "26650", "32768", "81.3"}, {"SYSTEM", "PERMANENT", "1240", "32768", "3.8"},
+                {"TEMP", "TEMPORARY", "12", "32768", ".1"}});
+        }
+        if (u.contains("FROM USER_SEGMENTS GROUP BY")) {
+            return named(new String[] {"A", "B", "C", "D", "E"}, new String[][] {{"USERS", null, "412", null, null}});
+        }
+        if (u.contains("FROM DBA_SEGMENTS")) {
+            return named(new String[] {"A", "B", "C", "D", "E"}, new String[][] {
+                {"DEMO", "NETWORK_EDGES", "TABLE", "USERS", "310.5"}, {"ALDI", "FILIALEN", "TABLE", "USERS", "88"}});
+        }
+        if (u.contains("FROM USER_SEGMENTS ORDER BY")) {
+            return named(new String[] {"A", "B", "C", "D", "E"}, new String[][] {
+                {"DEMO", "NETWORK_EDGES", "TABLE", "USERS", "310.5"}});
+        }
+        if (u.contains("STATUS = 'INVALID'") && u.contains("LAST_DDL_TIME")) {
+            String[][] rows = u.contains("DBA_OBJECTS") ? new String[][] {
+                {"ALDI", "VIEW", "V_ALT", "2026-11-30 09:00:00"}, {"DEMO", "PACKAGE BODY", "ALT_PKG", "2026-12-01 10:00:00"}}
+                : new String[][] {{"DEMO", "PACKAGE BODY", "ALT_PKG", "2026-12-01 10:00:00"}};
+            return named(new String[] {"A", "B", "C", "D"}, rows);
+        }
+        if (u.contains("SQL_FULLTEXT")) {
+            return named(new String[] {"A"}, new String[][] {
+                {"SELECT e.*, n.name\nFROM network_edges e JOIN network_nodes n ON n.id = e.start_node\nWHERE e.length_meters > 100"}});
+        }
+        if (u.contains("FROM V$SQLAREA")) {
+            return named(new String[] {"A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K"}, new String[][] {
+                {"7abc123def456", "ALDI", "12", "48.2", "41.9", "4.017", "981234", "5120", "3000", "2026-12-09 04:30:00",
+                    "SELECT e.*, n.name FROM network_edges e JOIN network_nodes n"},
+                {"9xyz", "DEMO", "340", "3.1", "2.2", ".009", "12000", "40", "340", "2026-12-09 04:41:00",
+                    "SELECT * FROM dual"}});
+        }
         if (u.contains("ALL_USERS")) {
             return named(new String[] {"USERNAME", "ORACLE_MAINTAINED"}, new String[][] {
                 {"COLOR_ADMIN", "N"}, {"DEMO", "N"}, {"OGP", "N"}, {"MDSYS", "Y"}, {"SYS", "Y"}});

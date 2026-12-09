@@ -108,6 +108,11 @@ public class OutputView extends JPanel {
         info.setText(next == null ? "Kein Worksheet aktiv" : "Ausgabe von " + title);
     }
 
+    /** Text links in der Fußzeile (die Konsole zeigt dort den Zustand der Sitzung). */
+    public void setInfoText(String text) {
+        info.setText(text);
+    }
+
     public String getText() {
         return pane.getText();
     }

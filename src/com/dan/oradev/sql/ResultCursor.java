@@ -56,7 +56,21 @@ public final class ResultCursor {
         this.columns = Collections.unmodifiableList(columns);
     }
 
+    /**
+     * Ein fertiges Ergebnis ohne Datenbank dahinter: Zeilen aus PowerShell
+     * oder aus dem Cockpit. Es verhält sich im Grid wie ein ausgelesenes Ergebnis.
+     *
+     * @param owner wem das Ergebnis gehört (nur zur Unterscheidung)
+     */
+    public static ResultCursor memory(Object owner, List<Column> columns, List<Cell[]> rows) {
+        ResultCursor c = new ResultCursor(owner, null, new ArrayList<Column>(columns));
+        c.rows.addAll(rows);
+        c.more = false;
+        return c;
+    }
+
     public Object getOwner() { return owner; }
+    /** Die Anweisung hinter dem Ergebnis; {@code null} bei Ergebnissen ohne Datenbank. */
     public SqlStatement getStatement() { return statement; }
     public List<Column> getColumns() { return columns; }
     public int getRowCount() { return rows.size(); }

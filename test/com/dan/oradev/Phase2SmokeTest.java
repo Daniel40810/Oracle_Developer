@@ -61,6 +61,18 @@ public final class Phase2SmokeTest {
 
     private Phase2SmokeTest() { }
 
+    /** Ob eine ausgeführte Anweisung so beginnt und so endet (die Kennung des Plans dazwischen wechselt). */
+    private static boolean executedLike(FakeDb db, String start, String end) {
+        synchronized (db.executed) {
+            for (String s : db.executed) {
+                if (s.startsWith(start) && s.endsWith(end)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private static void check(String what, boolean ok) {
         if (ok) {
             passed++;
@@ -423,7 +435,7 @@ public final class Phase2SmokeTest {
                 return plan.finished;
             }
         }, 4000);
-        check("Plan: EXPLAIN PLAN FOR, Ausgabe von DBMS_XPLAN", db.executed.contains("EXPLAIN PLAN FOR SELECT * FROM network_edges")
+        check("Plan: EXPLAIN PLAN FOR, Ausgabe von DBMS_XPLAN", executedLike(db, "EXPLAIN PLAN SET STATEMENT_ID = 'ORADEV_", "' FOR SELECT * FROM network_edges")
                 && plan.all().contains("TABLE ACCESS FULL"));
 
         File csv = new File(home, "e.csv");
