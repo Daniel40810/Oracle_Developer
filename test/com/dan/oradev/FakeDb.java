@@ -1,0 +1,438 @@
+package com.dan.oradev;
+
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.math.BigDecimal;
+import java.sql.CallableStatement;
+import java.sql.Clob;
+import java.sql.Connection;
+import java.sql.DatabaseMetaData;
+import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
+import java.sql.SQLException;
+import java.sql.SQLWarning;
+import java.sql.Statement;
+import java.sql.Struct;
+import java.sql.Timestamp;
+import java.sql.Types;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Stellvertreter-Datenbank für die Tests: eine JDBC-Verbindung, die nach
+ * einfachen Regeln antwortet. Sie prüft die Abläufe des Werkzeugs (Seiten
+ * laden, Abbruch, DBMS-Output, Fehlerwege), nicht das Verhalten von Oracle.
+ *
+ * <ul>
+ *   <li>{@code SELECT … FROM gen_250} liefert 250 Zeilen, {@code FROM dual} eine, sonst drei</li>
+ *   <li>{@code SELECT … fehler} wirft ORA-00942 mit Fehlerstelle 14</li>
+ *   <li>{@code … sleep …} hängt, bis {@code cancel()} kommt, und wirft dann ORA-01013</li>
+ *   <li>{@code INSERT}/{@code UPDATE}/{@code DELETE} melden 3/2/1 Zeilen</li>
+ *   <li>{@code put_line('x')} in PL/SQL landet im DBMS-Output</li>
+ * </ul>
+ */
+public final class FakeDb {
+
+    public final List<String> executed = new ArrayList<String>();
+    public int commits;
+    public int rollbacks;
+    public int openStatements;
+    public boolean closed;
+    public boolean autoCommit = true;
+
+    private final Deque<String> dbmsLines = new ArrayDeque<String>();
+    private String lastCreate;
+    private static final Pattern GEN = Pattern.compile("(?i)\\bgen_(\\d+)\\b");
+    private static final Pattern PUT = Pattern.compile("(?i)put_line\\s*\\(\\s*'([^']*)'");
+
+    private static final String[] COLS = {"ID", "STREET_NAME", "LENGTH_METERS", "ANGELEGT", "BEMERKUNG", "GEOMETRY"};
+    private static final int[] TYPES = {Types.NUMERIC, Types.VARCHAR, Types.NUMERIC, Types.TIMESTAMP, Types.CLOB, Types.STRUCT};
+    private static final String[] TYPE_NAMES = {"NUMBER", "VARCHAR2", "NUMBER", "DATE", "CLOB", "MDSYS.SDO_GEOMETRY"};
+    private static final String[] STREETS = {"Strandallee", "Kurpromenade", "Poststraße", "Wohldstraße",
+        "Bergstraße", "Am Kurpark", "Wiesenweg", "Hafenstraße"};
+
+    @SuppressWarnings("unchecked")
+    private static <T> T proxy(Class<T> type, InvocationHandler h) {
+        return (T) Proxy.newProxyInstance(FakeDb.class.getClassLoader(), new Class<?>[] {type}, h);
+    }
+
+    private static Object fallback(Method m) {
+        Class<?> r = m.getReturnType();
+        if (r == boolean.class) {
+            return Boolean.FALSE;
+        }
+        if (r == int.class) {
+            return Integer.valueOf(0);
+        }
+        if (r == long.class) {
+            return Long.valueOf(0);
+        }
+        return null;
+    }
+
+    public Connection connection() {
+        return proxy(Connection.class, new InvocationHandler() {
+            @Override
+            public Object invoke(Object p, Method m, Object[] a) throws Throwable {
+                String n = m.getName();
+                if (n.equals("createStatement")) {
+                    return statement();
+                }
+                if (n.equals("prepareCall")) {
+                    return call((String) a[0]);
+                }
+                if (n.equals("commit")) {
+                    commits++;
+                    return null;
+                }
+                if (n.equals("rollback")) {
+                    rollbacks++;
+                    return null;
+                }
+                if (n.equals("setAutoCommit")) {
+                    autoCommit = (Boolean) a[0];
+                    return null;
+                }
+                if (n.equals("isClosed")) {
+                    return closed;
+                }
+                if (n.equals("isValid")) {
+                    return !closed;
+                }
+                if (n.equals("close")) {
+                    closed = true;
+                    return null;
+                }
+                if (n.equals("getMetaData")) {
+                    return proxy(DatabaseMetaData.class, new InvocationHandler() {
+                        @Override
+                        public Object invoke(Object p2, Method m2, Object[] a2) {
+                            if (m2.getName().equals("getDatabaseMajorVersion")) {
+                                return 21;
+                            }
+                            if (m2.getName().equals("getDatabaseMinorVersion")) {
+                                return 3;
+                            }
+                            return fallback(m2);
+                        }
+                    });
+                }
+                return fallback(m);
+            }
+        });
+    }
+
+    private Statement statement() {
+        openStatements++;
+        final CountDownLatch cancelled = new CountDownLatch(1);
+        final Object[] state = new Object[2];   // 0: ResultSet, 1: Update-Zahl
+        final boolean[] open = {true};
+        final SQLWarning[] warning = new SQLWarning[1];
+        return proxy(Statement.class, new InvocationHandler() {
+            @Override
+            public Object invoke(Object p, Method m, Object[] a) throws Throwable {
+                String n = m.getName();
+                if (!open[0] && !n.equals("close") && !n.equals("isClosed") && !n.equals("cancel")
+                        && m.getDeclaringClass() != Object.class) {
+                    // Wie der Oracle-Treiber: eine geschlossene Anweisung beantwortet nichts mehr.
+                    throw new SQLException("Geschlossene Anweisung", "99999", 17009);
+                }
+                if (n.equals("execute") || n.equals("executeQuery")) {
+                    String sql = (String) a[0];
+                    synchronized (executed) {
+                        executed.add(sql);
+                    }
+                    String u = sql.trim().toUpperCase(Locale.ROOT);
+                    state[0] = null;
+                    state[1] = Integer.valueOf(-1);
+                    ResultSet dict = dictionary(sql, u);
+                    if (dict != null) {
+                        state[0] = dict;
+                        return n.equals("executeQuery") ? state[0] : Boolean.TRUE;
+                    }
+                    if (u.startsWith("CREATE")) {
+                        lastCreate = sql;
+                    }
+                    if (u.contains("SLEEP")) {
+                        cancelled.await(10, TimeUnit.SECONDS);
+                        throw new SQLException("ORA-01013: Abbruch der aktuellen Operation durch Benutzer angefordert", "72000", 1013);
+                    }
+                    if (u.contains("FEHLER") && (u.startsWith("SELECT") || u.startsWith("WITH"))) {
+                        SQLException ex = new SQLException("ORA-00942: Tabelle oder View nicht vorhanden\n", "42000", 942);
+                        ex.initCause(new oracle.jdbc.OracleDatabaseException(14, 942,
+                                "ORA-00942: Tabelle oder View nicht vorhanden", sql, sql));
+                        throw ex;
+                    }
+                    if (u.contains("SYS_CONTEXT")) {
+                        state[0] = rows(new String[][] {{"DEMO", "PDBORCL", "orcl"}});
+                    } else if (u.contains("DBMS_XPLAN")) {
+                        state[0] = rows(new String[][] {{"Plan hash value: 4711"}, {""},
+                            {"| Id | Operation         | Name          | Rows |"},
+                            {"|  0 | SELECT STATEMENT  |               |   42 |"},
+                            {"|  1 |  TABLE ACCESS FULL| NETWORK_EDGES |   42 |"}});
+                    } else if (u.startsWith("SELECT") || u.startsWith("WITH")) {
+                        Matcher g = GEN.matcher(sql);
+                        state[0] = data(g.find() ? Integer.parseInt(g.group(1)) : u.contains("DUAL") ? 1 : 3);
+                    } else {
+                        Matcher put = PUT.matcher(sql);
+                        while (put.find()) {
+                            dbmsLines.add(put.group(1));
+                        }
+                        state[1] = Integer.valueOf(u.startsWith("INSERT") ? 3 : u.startsWith("UPDATE") ? 2
+                                : u.startsWith("DELETE") ? 1 : 0);
+                        if (u.contains("WARNUNG")) {
+                            warning[0] = new SQLWarning("ORA-24344: Erfolg mit Kompilierungsfehler", "99999", 24344);
+                        }
+                    }
+                    return n.equals("executeQuery") ? state[0] : Boolean.valueOf(state[0] != null);
+                }
+                if (n.equals("getResultSet")) {
+                    return state[0];
+                }
+                if (n.equals("getUpdateCount")) {
+                    return state[1];
+                }
+                if (n.equals("getWarnings")) {
+                    return warning[0];
+                }
+                if (n.equals("cancel")) {
+                    cancelled.countDown();
+                    return null;
+                }
+                if (n.equals("close")) {
+                    if (open[0]) {
+                        open[0] = false;
+                        openStatements--;
+                    }
+                    return null;
+                }
+                return fallback(m);
+            }
+        });
+    }
+
+    /** Antworten auf die Katalogabfragen des Werkzeugs; {@code null}, wenn die Abfrage keine ist. */
+    private ResultSet dictionary(String sql, String u) {
+        if (u.contains("ALL_USERS")) {
+            return named(new String[] {"USERNAME", "ORACLE_MAINTAINED"}, new String[][] {
+                {"COLOR_ADMIN", "N"}, {"DEMO", "N"}, {"OGP", "N"}, {"MDSYS", "Y"}, {"SYS", "Y"}});
+        }
+        if (u.contains("ALL_ERRORS")) {
+            if (lastCreate != null && lastCreate.toUpperCase(Locale.ROOT).contains("FEHLER")) {
+                return named(new String[] {"LINE", "POSITION", "TEXT"}, new String[][] {
+                    {"3", "5", "PLS-00201: Bezeichner 'FEHLER' muss deklariert werden"},
+                    {"3", "5", "PL/SQL: Statement ignored"}});
+            }
+            return named(new String[] {"LINE", "POSITION", "TEXT"}, new String[0][]);
+        }
+        if (u.contains("ALL_SOURCE")) {
+            if (u.contains("'PACKAGE BODY'") && u.contains("'ALT_PKG'")) {
+                return named(new String[] {"TEXT"}, new String[0][]);
+            }
+            if (u.contains("'PACKAGE BODY'")) {
+                return named(new String[] {"TEXT"}, new String[][] {{"PACKAGE BODY ogp_api AS\n"},
+                    {"  PROCEDURE sync IS\n"}, {"  BEGIN\n"}, {"    NULL;\n"}, {"  END sync;\n"}, {"END ogp_api;\n"}});
+            }
+            if (u.contains("'PACKAGE'")) {
+                return named(new String[] {"TEXT"}, new String[][] {{"PACKAGE ogp_api AS\n"},
+                    {"  PROCEDURE sync;\n"}, {"END ogp_api;\n"}});
+            }
+            return named(new String[] {"TEXT"}, new String[][] {{"PROCEDURE p_sync IS\n"}, {"BEGIN\n"},
+                {"  NULL;\n"}, {"END p_sync;\n"}});
+        }
+        if (u.contains("DBMS_METADATA")) {
+            return named(new String[] {"DDL"}, new String[][] {{"\n  CREATE TABLE \"OGP\".\"NETWORK_EDGES\"\n"
+                + "   (\"EDGE_ID\" NUMBER NOT NULL ENABLE,\n    \"STREET_NAME\" VARCHAR2(120),\n"
+                + "    \"GEOMETRY\" \"MDSYS\".\"SDO_GEOMETRY\")"}});
+        }
+        if (u.contains("ALL_TAB_COLUMNS") && u.contains("ALL_COL_COMMENTS")) {
+            return named(new String[] {"Nr", "Spalte", "Typ", "NULL erlaubt", "Kommentar", "Vorgabe"}, new String[][] {
+                {"1", "EDGE_ID", "NUMBER", "nein", "Schlüssel der Kante", null},
+                {"2", "STREET_NAME", "VARCHAR2(120)", "ja", null, null},
+                {"3", "LENGTH_METERS", "NUMBER(10,2)", "ja", null, "0"},
+                {"4", "GEOMETRY", "SDO_GEOMETRY", "ja", "Linie in SRID 8307", null}});
+        }
+        if (u.contains("ALL_CONSTRAINTS")) {
+            return named(new String[] {"Constraint", "Art", "Spalten", "Verweist auf", "Status", "Bedingung"},
+                    new String[][] {{"PK_NETWORK_EDGES", "Primärschlüssel", "EDGE_ID", null, "ENABLED", null}});
+        }
+        if (u.contains("ALL_INDEXES")) {
+            return named(new String[] {"Index", "Art", "Eindeutig", "Spalten", "Indextyp", "Status", "Domain-Status"},
+                    new String[][] {{"PK_NETWORK_EDGES", "NORMAL", "UNIQUE", "EDGE_ID", null, "VALID", null},
+                        {"SX_NETWORK_EDGES", "DOMAIN", "NONUNIQUE", "GEOMETRY", "MDSYS.SPATIAL_INDEX_V2", "VALID", "VALID"}});
+        }
+        if (u.contains("ALL_OBJECTS")) {
+            if (u.contains("IN ('TABLE','VIEW')")) {
+                return named(new String[] {"OBJECT_NAME"}, new String[][] {{"NETWORK_EDGES"}, {"NETWORK_NODES"},
+                    {"FAHRPLAN"}, {"V_TEMPO30"}});
+            }
+            String[] cols = {"OBJECT_NAME", "STATUS", "SPATIAL"};
+            if (u.contains("= 'TABLE'")) {
+                return named(cols, new String[][] {{"FAHRPLAN", "VALID", "N"}, {"NETWORK_EDGES", "VALID", "J"},
+                    {"NETWORK_NODES", "VALID", "J"}});
+            }
+            if (u.contains("= 'VIEW'")) {
+                return named(cols, new String[][] {{"V_TEMPO30", "VALID", "N"}});
+            }
+            if (u.contains("= 'PACKAGE'")) {
+                return named(cols, new String[][] {{"ALT_PKG", "INVALID", "N"}, {"OGP_API", "VALID", "N"}});
+            }
+            if (u.contains("= 'PROCEDURE'")) {
+                return named(cols, new String[][] {{"P_SYNC", "VALID", "N"}});
+            }
+            return named(cols, new String[0][]);
+        }
+        return null;
+    }
+
+    /** Ergebnis mit n Zeilen der Demo-Spalten. */
+    private ResultSet data(final int n) {
+        final int[] row = {0};
+        return proxy(ResultSet.class, new InvocationHandler() {
+            @Override
+            public Object invoke(Object p, Method m, Object[] a) {
+                String name = m.getName();
+                int r = row[0];
+                if (name.equals("next")) {
+                    if (row[0] >= n) {
+                        return Boolean.FALSE;
+                    }
+                    row[0]++;
+                    return Boolean.TRUE;
+                }
+                if (name.equals("getMetaData")) {
+                    return meta(COLS, TYPES, TYPE_NAMES);
+                }
+                if (name.equals("getBigDecimal")) {
+                    int c = (Integer) a[0];
+                    return c == 1 ? new BigDecimal(r) : new BigDecimal((r * 137 % 1900) + 60).movePointLeft(1);
+                }
+                if (name.equals("getString")) {
+                    return STREETS[(r - 1) % STREETS.length];
+                }
+                if (name.equals("getTimestamp")) {
+                    return Timestamp.valueOf("2026-07-" + String.format("%02d", 1 + (r % 28)) + " 00:00:00");
+                }
+                if (name.equals("getClob")) {
+                    if (r % 3 == 0) {
+                        return null;
+                    }
+                    final String text = "Abschnitt " + r + ", Tempo 30";
+                    return proxy(Clob.class, new InvocationHandler() {
+                        @Override
+                        public Object invoke(Object p2, Method m2, Object[] a2) {
+                            if (m2.getName().equals("length")) {
+                                return Long.valueOf(text.length());
+                            }
+                            if (m2.getName().equals("getSubString")) {
+                                return text;
+                            }
+                            return fallback(m2);
+                        }
+                    });
+                }
+                if (name.equals("getObject")) {
+                    return proxy(Struct.class, new InvocationHandler() {
+                        @Override
+                        public Object invoke(Object p2, Method m2, Object[] a2) {
+                            return fallback(m2);
+                        }
+                    });
+                }
+                return fallback(m);
+            }
+        });
+    }
+
+    /** Ergebnis aus festen Textzeilen (Umgebung, Plan). */
+    private ResultSet rows(final String[][] rows) {
+        String[] names = new String[rows[0].length];
+        for (int i = 0; i < names.length; i++) {
+            names[i] = "C" + (i + 1);
+        }
+        return named(names, rows);
+    }
+
+    /** Ergebnis aus festen Textzeilen mit Spaltennamen. */
+    private ResultSet named(final String[] names, final String[][] rows) {
+        final int[] row = {-1};
+        final int cols = names.length;
+        final int[] types = new int[cols];
+        final String[] typeNames = new String[cols];
+        for (int i = 0; i < cols; i++) {
+            types[i] = Types.VARCHAR;
+            typeNames[i] = "VARCHAR2";
+        }
+        return proxy(ResultSet.class, new InvocationHandler() {
+            @Override
+            public Object invoke(Object p, Method m, Object[] a) {
+                if (m.getName().equals("next")) {
+                    return Boolean.valueOf(++row[0] < rows.length);
+                }
+                if (m.getName().equals("getString")) {
+                    return rows[row[0]][(Integer) a[0] - 1];
+                }
+                if (m.getName().equals("getMetaData")) {
+                    return meta(names, types, typeNames);
+                }
+                return fallback(m);
+            }
+        });
+    }
+
+    private static ResultSetMetaData meta(final String[] names, final int[] types, final String[] typeNames) {
+        return proxy(ResultSetMetaData.class, new InvocationHandler() {
+            @Override
+            public Object invoke(Object p, Method m, Object[] a) {
+                String n = m.getName();
+                if (n.equals("getColumnCount")) {
+                    return Integer.valueOf(names.length);
+                }
+                if (n.equals("getColumnLabel") || n.equals("getColumnName")) {
+                    return names[(Integer) a[0] - 1];
+                }
+                if (n.equals("getColumnType")) {
+                    return Integer.valueOf(types[(Integer) a[0] - 1]);
+                }
+                if (n.equals("getColumnTypeName")) {
+                    return typeNames[(Integer) a[0] - 1];
+                }
+                return fallback(m);
+            }
+        });
+    }
+
+    /** DBMS_OUTPUT.ENABLE und GET_LINE. */
+    private CallableStatement call(final String sql) {
+        final String[] line = new String[1];
+        final int[] status = {1};
+        return proxy(CallableStatement.class, new InvocationHandler() {
+            @Override
+            public Object invoke(Object p, Method m, Object[] a) {
+                String n = m.getName();
+                if (n.equals("execute")) {
+                    if (sql.contains("GET_LINE")) {
+                        line[0] = dbmsLines.poll();
+                        status[0] = line[0] == null ? 1 : 0;
+                    }
+                    return Boolean.FALSE;
+                }
+                if (n.equals("getString")) {
+                    return line[0];
+                }
+                if (n.equals("getInt")) {
+                    return Integer.valueOf(status[0]);
+                }
+                return fallback(m);
+            }
+        });
+    }
+}
