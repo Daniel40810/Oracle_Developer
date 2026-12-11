@@ -95,6 +95,9 @@ public final class FakeDb {
                 if (n.equals("prepareCall")) {
                     return call((String) a[0]);
                 }
+                if (n.equals("createBlob")) {
+                    return tempBlob();
+                }
                 if (n.equals("prepareStatement")) {
                     return prepared((String) a[0]);
                 }
@@ -197,6 +200,7 @@ public final class FakeDb {
                     }
                     if (u.startsWith("CREATE")) {
                         lastCreate = sql;
+                        noteRasterTable(u);
                     }
                     if (u.startsWith("EXPLAIN PLAN") && u.contains("USER_TABLES")) {
                         // wie Oracle: Dictionary-Sichten lassen sich ohne Rechte auf ihre Basistabellen nicht erklären
@@ -262,6 +266,10 @@ public final class FakeDb {
 
     /** Antworten auf die Katalogabfragen des Werkzeugs; {@code null}, wenn die Abfrage keine ist. */
     private ResultSet dictionary(String sql, String u) throws SQLException {
+        ResultSet raster = rasterDictionary(u);
+        if (raster != null) {
+            return raster;
+        }
         if (!dba && (u.contains("V$") || u.contains("DBA_"))) {
             throw new SQLException("ORA-00942: Tabelle oder View nicht vorhanden", "42000", 942);
         }
@@ -614,8 +622,192 @@ public final class FakeDb {
         });
     }
 
+    // ------------------------------------------------------------------ GeoRaster (Phase 8)
+
+    /** Tabellen mit GeoRaster-Spalte, wie der Katalog sie meldet: Tabelle, Spalte, Zahl der Raster, RDT. */
+    public final List<String[]> rasterTables = new ArrayList<String[]>(java.util.Arrays.asList(
+            new String[][] {{"GR_SIMPLE", "RASTER", "7", "GR_SIMPLE_RDT"}}));
+    /** Bytes, die der letzte Ladeblock als BLOB bekam; -1, solange keiner lief. */
+    public volatile long lastBlobBytes = -1;
+    /** Der Text des letzten Ladeblocks. */
+    public volatile String lastImportBlock;
+    /** Schlüssel, den der Ladeblock für die neue Zeile zurückgibt. */
+    public int nextRasterId = 42;
+
+    private String[] rasterTable(String name) {
+        synchronized (rasterTables) {
+            for (String[] t : rasterTables) {
+                if (t[0].equals(name)) {
+                    return t;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String quoted(String u, String before) {
+        int i = u.indexOf(before);
+        if (i < 0) {
+            return "";
+        }
+        int a = u.indexOf('\'', i + before.length());
+        int b = a < 0 ? -1 : u.indexOf('\'', a + 1);
+        return b < 0 ? "" : u.substring(a + 1, b);
+    }
+
+    /** Antworten auf die Abfragen des Raster-Werkzeugs; {@code null}, wenn die Abfrage keine davon ist. */
+    private ResultSet rasterDictionary(String u) throws SQLException {
+        if (u.contains("FROM USER_TAB_COLUMNS C") && u.contains("USER_SDO_GEOR_SYSDATA")) {
+            synchronized (rasterTables) {
+                if (rasterTables.isEmpty()) {
+                    return named(new String[] {"TABLE_NAME", "COLUMN_NAME", "RASTER", "RDT"}, new String[0][]);
+                }
+                return named(new String[] {"TABLE_NAME", "COLUMN_NAME", "RASTER", "RDT"},
+                        rasterTables.toArray(new String[0][]));
+            }
+        }
+        if (u.startsWith("SELECT 'C' AS ART")) {
+            String table = quoted(u, "WHERE TABLE_NAME =");
+            List<String[]> rows = new ArrayList<String[]>();
+            String[] known = rasterTable(table);
+            if ("GR_SIMPLE".equals(table)) {
+                rows.add(new String[] {"C", "RID", "NUMBER", "1"});
+                rows.add(new String[] {"C", "RASTER", "SDO_GEORASTER", "2"});
+                rows.add(new String[] {"N", known == null ? "0" : known[2], null, "0"});
+                rows.add(new String[] {"P", "RID", null, "1"});
+                rows.add(new String[] {"R", "GR_SIMPLE_RDT", null, "0"});
+            } else if ("OHNE_RASTER".equals(table)) {
+                rows.add(new String[] {"C", "ID", "NUMBER", "1"});
+                rows.add(new String[] {"N", "0", null, "0"});
+            } else if (known != null) {
+                rows.add(new String[] {"C", "ID", "NUMBER", "1"});
+                rows.add(new String[] {"C", "NAME", "VARCHAR2", "2"});
+                rows.add(new String[] {"C", "QUELLE", "VARCHAR2", "3"});
+                rows.add(new String[] {"C", "GELADEN", "DATE", "4"});
+                rows.add(new String[] {"C", "RASTER", "SDO_GEORASTER", "5"});
+                rows.add(new String[] {"N", known[2], null, "0"});
+                rows.add(new String[] {"O", table + "_RDT", null, "0"});
+                rows.add(new String[] {"P", "ID", null, "1"});
+                if (!"0".equals(known[2])) {
+                    rows.add(new String[] {"R", table + "_RDT", null, "0"});
+                }
+                rows.add(new String[] {"T", table + "_BI", null, "0"});
+            } else {
+                rows.add(new String[] {"N", "0", null, "0"});
+            }
+            return named(new String[] {"ART", "A", "B", "ORD"}, rows.toArray(new String[0][]));
+        }
+        if (u.startsWith("SELECT NVL(MAX(")) {
+            return rows(new String[][] {{"8"}});
+        }
+        if (u.startsWith("SELECT MAX(")) {
+            return rows(new String[][] {{String.valueOf(nextRasterId)}});
+        }
+        return rasterReading(u);
+    }
+
+    /** Ein Skript hat eine Rastertabelle angelegt: Der Katalog kennt sie ab jetzt. */
+    private void noteRasterTable(String u) {
+        java.util.regex.Matcher m = Pattern.compile("^CREATE TABLE (\\w+) \\(").matcher(u);
+        if (m.find() && u.contains("SDO_GEORASTER") && rasterTable(m.group(1)) == null) {
+            synchronized (rasterTables) {
+                rasterTables.add(new String[] {m.group(1), "RASTER", "0", null});
+            }
+        }
+    }
+
+    /** Temporäre BLOBs, die angelegt und noch nicht wieder freigegeben sind. */
+    public volatile int openBlobs;
+
+    /** Ein temporärer BLOB: zählt, was hineingeschrieben wird. */
+    private java.sql.Blob tempBlob() {
+        final java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        openBlobs++;
+        return proxy(java.sql.Blob.class, new InvocationHandler() {
+            @Override
+            public Object invoke(Object p, Method m, Object[] a) {
+                String n = m.getName();
+                if (n.equals("setBinaryStream")) {
+                    return bytes;
+                }
+                if (n.equals("length")) {
+                    return Long.valueOf(bytes.size());
+                }
+                if (n.equals("free")) {
+                    openBlobs--;
+                    return null;
+                }
+                return fallback(m);
+            }
+        });
+    }
+
+    /** Der Ladeblock des Raster-Werkzeugs: nimmt die Datei als BLOB und gibt den Schlüssel zurück. */
+    private CallableStatement rasterCall(final String sql) {
+        final boolean[] cancelled = new boolean[1];
+        return proxy(CallableStatement.class, new InvocationHandler() {
+            @Override
+            public Object invoke(Object p, Method m, Object[] a) throws Throwable {
+                String n = m.getName();
+                if (n.equals("setBlob")) {
+                    lastBlobBytes = ((java.sql.Blob) a[1]).length();
+                    return null;
+                }
+                if (n.equals("cancel")) {
+                    cancelled[0] = true;
+                    return null;
+                }
+                if (n.equals("execute")) {
+                    synchronized (executed) {
+                        executed.add(sql);
+                    }
+                    lastImportBlock = sql;
+                    String u = sql.toUpperCase(Locale.ROOT);
+                    if (u.contains("'LANGSAM'")) {
+                        for (int i = 0; i < 200 && !cancelled[0]; i++) {
+                            Thread.sleep(25);
+                        }
+                        if (cancelled[0]) {
+                            throw new SQLException("ORA-01013: Benutzer hat Abbruch des aktuellen Vorgangs angefordert", "72000", 1013);
+                        }
+                    }
+                    if (u.contains("'GEPACKT'")) {
+                        throw new SQLException("ORA-13464: Fehler beim Laden von GeoRaster-Daten: IMG-00705: Unsupported compression.\n"
+                                + "ORA-06512: in \"MDSYS.SDO_GEOR\", Zeile 9320", "99999", 13464);
+                    }
+                    if (u.contains("'KAPUTT'")) {
+                        throw new SQLException("ORA-13464: Fehler beim Laden von GeoRaster-Daten: Format nicht unterstützt", "99999", 13464);
+                    }
+                    java.util.regex.Matcher im = Pattern.compile("INSERT INTO (\\w+)").matcher(u);
+                    String table = im.find() ? im.group(1) : "";
+                    String[] known = rasterTable(table);
+                    if (known != null) {
+                        known[2] = String.valueOf(Integer.parseInt(known[2]) + 1);
+                        if (known[3] == null) {
+                            known[3] = table + "_RDT";
+                        }
+                    }
+                    return Boolean.FALSE;
+                }
+                if (n.equals("getBigDecimal")) {
+                    return new java.math.BigDecimal(nextRasterId);
+                }
+                return fallback(m);
+            }
+        });
+    }
+
     /** DBMS_OUTPUT.ENABLE und GET_LINE. */
     private CallableStatement call(final String sql) {
+        if (sql.toUpperCase(Locale.ROOT).contains("SDO_GEOR.IMPORTFROM")) {
+            return rasterCall(sql);
+        }
+        if (sql.toUpperCase(Locale.ROOT).contains("SDO_GEOR.GETRASTERSUBSET")) {
+            return subsetCall(sql);
+        }
+        if (sql.contains("g MDSYS.SDO_GEORASTER;") && sql.contains("g.rasterDataTable")) {
+            return rasterRefCall(sql);
+        }
         final String[] line = new String[1];
         final int[] status = {1};
         return proxy(CallableStatement.class, new InvocationHandler() {
@@ -634,6 +826,381 @@ public final class FakeDb {
                 }
                 if (n.equals("getInt")) {
                     return Integer.valueOf(status[0]);
+                }
+                return fallback(m);
+            }
+        });
+    }
+    // ------------------------------------------------------------------ GeoRaster lesen (Phase 9)
+
+    /** Ein GeoRaster der Stellvertreter-Datenbank: Größe, Lage und eine Regel für die Zellwerte. */
+    public static final class FakeRaster {
+        public String table = "GR_SIMPLE";
+        public String rdt = "GR_SIMPLE_RDT";
+        public long id;
+        public int rows;
+        public int cols;
+        public int bands = 1;
+        /** Zelltyp, wie Oracle ihn nennt. */
+        public String depth = "32BIT_REAL";
+        public int srid;
+        /** minX, minY, maxX, maxY; {@code null}: ohne Georeferenz. */
+        public double[] extent;
+        public int maxLevel;
+        public Double noData;
+
+        /** Der Wert einer Zelle der vollen Auflösung: ein Hügel in der Mitte, bei Farbbildern ein Verlauf je Band. */
+        public double value(int row, int col, int band) {
+            if (bands >= 3) {
+                return band == 0 ? col * 255 / Math.max(1, cols - 1) : band == 1 ? row * 255 / Math.max(1, rows - 1) : 128;
+            }
+            if (noData != null && row < 8 && col < 8) {
+                return noData.doubleValue();
+            }
+            double dx = (col + 0.5) / cols - 0.5;
+            double dy = (row + 0.5) / rows - 0.5;
+            double hill = 120 * Math.exp(-6 * (dx * dx + dy * dy));
+            if (depth.endsWith("REAL")) {
+                // Rücken und Täler über dem Hügel, damit die Schummerung etwas zu zeigen hat
+                return (float) (hill + 9 * Math.sin(col * 0.013) * Math.cos(row * 0.017) + 2.5 * Math.sin(col * 0.019 - row * 0.023));
+            }
+            return Math.round(hill * 10);
+        }
+
+        String xml() {
+            StringBuilder sb = new StringBuilder("<georasterMetadata xmlns=\"http://xmlns.oracle.com/spatial/georaster\">");
+            sb.append("<objectInfo><rasterType>").append(bands > 1 ? 21001 : 20001).append("</rasterType></objectInfo>");
+            sb.append("<rasterInfo><cellRepresentation>UNDEFINED</cellRepresentation><cellDepth>").append(depth).append("</cellDepth>");
+            if (noData != null) {
+                sb.append("<NODATA><value>").append(noData.doubleValue() == Math.rint(noData) ? String.valueOf(noData.longValue())
+                        : noData.toString()).append("</value></NODATA>");
+            }
+            sb.append("<totalDimensions>").append(bands > 1 ? 3 : 2).append("</totalDimensions>");
+            sb.append("<dimensionSize type=\"ROW\"><size>").append(rows).append("</size></dimensionSize>");
+            sb.append("<dimensionSize type=\"COLUMN\"><size>").append(cols).append("</size></dimensionSize>");
+            if (bands > 1) {
+                sb.append("<dimensionSize type=\"BAND\"><size>").append(bands).append("</size></dimensionSize>");
+            }
+            sb.append("<ULTCoordinate><row>0</row><column>0</column></ULTCoordinate>");
+            sb.append("<blocking><type>REGULAR</type><totalRowBlocks>1</totalRowBlocks></blocking>");
+            sb.append("<interleaving>BIP</interleaving><pyramid><type>").append(maxLevel > 0 ? "DECREASE" : "NONE").append("</type>");
+            if (maxLevel > 0) {
+                sb.append("<resampling>BILINEAR</resampling><maxLevel>").append(maxLevel).append("</maxLevel>");
+            }
+            sb.append("</pyramid><compression><type>DEFLATE</type></compression></rasterInfo></georasterMetadata>");
+            return sb.toString();
+        }
+    }
+
+    /** Die GeoRaster, die sich lesen lassen, nach ihrer Nummer. */
+    public final java.util.Map<Long, FakeRaster> rasters = new java.util.LinkedHashMap<Long, FakeRaster>();
+    /**
+     * Wie die Datenbank das Zellfenster einer Pyramidenstufe meldet: „Stufe"
+     * (im Zellraum der Stufe) oder „Stufe 0". Die Dokumentation von Oracle
+     * lässt das offen; das Werkzeug muss mit beidem zurechtkommen.
+     */
+    public volatile String rasterWindowMode = "Stufe";
+    /** Die Ausschnitte, die gelesen wurden: „Nummer Stufe x0 y0 x1 y1 → Zeilen x Spalten". */
+    public final List<String> rasterReads = new ArrayList<String>();
+    /** Text, mit dem das nächste Lesen eines Ausschnitts scheitert; danach wieder leer. */
+    public volatile String rasterReadError;
+    /** Millisekunden, die jedes Lesen eines Ausschnitts dauert. */
+    public volatile int rasterReadMillis;
+
+    {
+        FakeRaster a = new FakeRaster();
+        a.id = 1;
+        a.rows = 1600;
+        a.cols = 2400;
+        a.srid = 25832;
+        a.extent = new double[] {620000, 5986000, 626000, 5990000};
+        a.maxLevel = 2;
+        a.noData = Double.valueOf(-9999);
+        rasters.put(1L, a);
+        FakeRaster b = new FakeRaster();
+        b.id = 4;
+        b.rows = 400;
+        b.cols = 800;
+        b.depth = "16BIT_U";
+        b.srid = 4326;
+        b.extent = new double[] {10.70, 53.95, 10.90, 54.05};
+        rasters.put(4L, b);
+        FakeRaster c = new FakeRaster();
+        c.id = 5;
+        c.rows = 200;
+        c.cols = 300;
+        c.bands = 3;
+        c.depth = "8BIT_U";
+        c.srid = 25832;
+        c.extent = new double[] {621000, 5987000, 624000, 5989000};
+        rasters.put(5L, c);
+        FakeRaster d = new FakeRaster();
+        d.id = 6;
+        d.rows = 100;
+        d.cols = 100;
+        d.depth = "16BIT_U";
+        rasters.put(6L, d);
+    }
+
+    private FakeRaster rasterIn(String u) {
+        java.util.regex.Matcher m = Pattern.compile("RASTER_?ID = (\\d+)").matcher(u);
+        return m.find() ? rasters.get(Long.valueOf(m.group(1))) : null;
+    }
+
+    /** Antworten auf die Abfragen, mit denen die Karte ein GeoRaster öffnet. */
+    private ResultSet rasterReading(String u) {
+        if (u.startsWith("SELECT TABLE_NAME, COLUMN_NAME FROM USER_SDO_GEOR_SYSDATA WHERE RDT_TABLE_NAME")) {
+            FakeRaster r = rasterIn(u);
+            boolean known = r != null && u.contains("'" + r.rdt + "'");
+            return named(new String[] {"TABLE_NAME", "COLUMN_NAME"},
+                    known ? new String[][] {{r.table, "RASTER"}} : new String[0][]);
+        }
+        if (u.startsWith("SELECT SDO_GEOR.GETMODELSRID(")) {
+            FakeRaster r = rasterIn(u);
+            if (r == null) {
+                return named(new String[] {"A", "B", "C", "D"}, new String[0][]);
+            }
+            return named(new String[] {"A", "B", "C", "D"}, new String[][] {{r.srid == 0 ? null : String.valueOf(r.srid),
+                r.extent == null ? "FALSE" : "TRUE", r.extent == null ? "FALSE" : "TRUE", r.xml()}});
+        }
+        if (u.startsWith("SELECT SDO_GEOM.SDO_MIN_MBR_ORDINATE(X.G, 1)")) {
+            FakeRaster r = rasterIn(u);
+            if (r == null || r.extent == null) {
+                return named(new String[] {"A", "B", "C", "D"}, new String[][] {{null, null, null, null}});
+            }
+            return named(new String[] {"A", "B", "C", "D"}, new String[][] {{String.valueOf(r.extent[0]),
+                String.valueOf(r.extent[1]), String.valueOf(r.extent[2]), String.valueOf(r.extent[3])}});
+        }
+        if (u.contains(".RASTERDATATABLE, T.") && u.contains(".RASTERID FROM")) {
+            // der Verweis einer gerade geladenen Zeile
+            return named(new String[] {"A", "B"}, new String[][] {{"GR_SIMPLE_RDT", "1"}});
+        }
+        if (u.contains(".RASTERDATATABLE AS RDT")) {
+            // die Einzelheiten aus dem Katalog: je Raster eine Zeile mit RDT und RASTER_ID
+            List<String[]> out = new ArrayList<String[]>();
+            for (FakeRaster r : rasters.values()) {
+                out.add(new String[] {String.valueOf(r.id), r.rdt, String.valueOf(r.id), r.srid == 0 ? null : String.valueOf(r.srid),
+                    r.extent == null ? "FALSE" : "TRUE", r.rows + " x " + r.cols, String.valueOf(r.bands), r.depth,
+                    String.valueOf(r.maxLevel), "DEFLATE"});
+            }
+            return named(new String[] {"RID", "RDT", "RASTER_ID", "SRID", "GEOREF", "ZEILEN_X_SPALTEN", "BAENDER", "ZELLTIEFE",
+                "PYRAMIDEN", "KOMPRESSION"}, out.toArray(new String[0][]));
+        }
+        if (u.startsWith("SELECT") && u.contains("FROM GR_SIMPLE") && !u.contains("SDO_GEOR.")) {
+            return rasterRows();
+        }
+        return null;
+    }
+
+    /** Ein SDO_GEORASTER, wie JDBC es liefert: Typ, Ausdehnung, Rasterdatentabelle, Nummer, Metadaten. */
+    public static Struct georaster(String rdt, long id) {
+        return struct("MDSYS.SDO_GEORASTER", new Object[] {BigDecimal.valueOf(20001), null, rdt, BigDecimal.valueOf(id), null});
+    }
+
+    /**
+     * Wie der echte Treiber ohne xdb6.jar: Das Objekt kommt an, aber seine
+     * Attribute lassen sich nicht lesen, weil die XML-Metadaten dabei wären.
+     * 0: Attribute lesbar; 1: nicht lesbar, die Datenbank antwortet auf die
+     * Rückfrage; 2: auch die Rückfrage scheitert.
+     */
+    public volatile int rasterStructMode;
+    /** Wie oft die Rückfrage nach dem Verweis eines GeoRaster kam. */
+    public volatile int rasterRefCalls;
+
+    /** Ein SDO_GEORASTER, dessen Attribute sich nicht lesen lassen; es verrät sich nur der Datenbank. */
+    private static Struct sealedRaster(final String rdt, final long id) {
+        return proxy(Struct.class, new InvocationHandler() {
+            @Override
+            public Object invoke(Object p, Method m, Object[] a) throws Throwable {
+                if (m.getName().equals("getSQLTypeName")) {
+                    return "MDSYS.SDO_GEORASTER";
+                }
+                if (m.getName().equals("getAttributes")) {
+                    throw new SQLException("java.lang.ClassNotFoundException: oracle.xdb.XMLType", "99999", 17001);
+                }
+                if (m.getName().equals("toString")) {
+                    return rdt + "/" + id;
+                }
+                return fallback(m);
+            }
+        });
+    }
+
+    /** Die Rückfrage: nimmt das Objekt als Bindewert und gibt Rasterdatentabelle und Nummer zurück. */
+    private CallableStatement rasterRefCall(final String sql) {
+        final String[] ref = new String[1];
+        return proxy(CallableStatement.class, new InvocationHandler() {
+            @Override
+            public Object invoke(Object p, Method m, Object[] a) throws Throwable {
+                String n = m.getName();
+                if (n.equals("setObject")) {
+                    ref[0] = String.valueOf(a[1]);
+                    return null;
+                }
+                if (n.equals("execute")) {
+                    rasterRefCalls++;
+                    if (rasterStructMode == 2) {
+                        throw new SQLException("ORA-06550: Zeile 4, Spalte 8:\nPLS-00382: Ausdruck hat falschen Typ", "65000", 6550);
+                    }
+                    return Boolean.FALSE;
+                }
+                if (n.equals("getString")) {
+                    return ref[0].substring(0, ref[0].indexOf('/'));
+                }
+                if (n.equals("getBigDecimal")) {
+                    return new BigDecimal(ref[0].substring(ref[0].indexOf('/') + 1));
+                }
+                return fallback(m);
+            }
+        });
+    }
+
+    /** {@code SELECT rid, raster FROM gr_simple}: je Raster eine Zeile; eine weitere mit leerem Raster. */
+    private ResultSet rasterRows() {
+        final List<FakeRaster> list = new ArrayList<FakeRaster>(rasters.values());
+        final int[] row = {-1};
+        return proxy(ResultSet.class, new InvocationHandler() {
+            @Override
+            public Object invoke(Object p, Method m, Object[] a) {
+                String n = m.getName();
+                if (n.equals("next")) {
+                    return Boolean.valueOf(++row[0] <= list.size());
+                }
+                if (n.equals("getMetaData")) {
+                    return meta(new String[] {"RID", "RASTER"}, new int[] {Types.NUMERIC, Types.STRUCT},
+                            new String[] {"NUMBER", "MDSYS.SDO_GEORASTER"});
+                }
+                boolean empty = row[0] >= list.size();
+                if (n.equals("getBigDecimal")) {
+                    return empty ? new BigDecimal(99) : new BigDecimal(list.get(row[0]).id);
+                }
+                if (n.equals("getObject")) {
+                    return empty ? null : rasterStructMode == 0 ? georaster(list.get(row[0]).rdt, list.get(row[0]).id)
+                            : sealedRaster(list.get(row[0]).rdt, list.get(row[0]).id);
+                }
+                if (n.equals("getStatement")) {
+                    return proxy(Statement.class, new InvocationHandler() {
+                        @Override
+                        public Object invoke(Object p2, Method m2, Object[] a2) {
+                            return m2.getName().equals("getConnection") ? connection() : fallback(m2);
+                        }
+                    });
+                }
+                return fallback(m);
+            }
+        });
+    }
+
+    private static void put(java.io.ByteArrayOutputStream out, double v, String depth) {
+        java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(8);
+        if (depth.equals("32BIT_REAL")) {
+            b.putFloat((float) v);
+        } else if (depth.equals("64BIT_REAL")) {
+            b.putDouble(v);
+        } else if (depth.startsWith("8BIT")) {
+            b.put((byte) (long) v);
+        } else if (depth.startsWith("16BIT")) {
+            b.putShort((short) (long) v);
+        } else {
+            b.putInt((int) (long) v);
+        }
+        out.write(b.array(), 0, b.position());
+    }
+
+    /** Der Block der Karte: Stufe und Fenster hinein, die Zellen als BLOB und das Zellfenster heraus. */
+    private CallableStatement subsetCall(final String sql) {
+        final double[] in = new double[6];
+        final long[] win = new long[4];
+        final byte[][] data = new byte[1][];
+        final boolean[] wasNull = new boolean[1];
+        return proxy(CallableStatement.class, new InvocationHandler() {
+            @Override
+            public Object invoke(Object p, Method m, Object[] a) throws Throwable {
+                String n = m.getName();
+                if (n.equals("setInt") || n.equals("setDouble")) {
+                    in[(Integer) a[0]] = ((Number) a[1]).doubleValue();
+                    return null;
+                }
+                if (n.equals("execute")) {
+                    synchronized (executed) {
+                        executed.add(sql);
+                    }
+                    if (rasterReadMillis > 0) {
+                        Thread.sleep(rasterReadMillis);
+                    }
+                    String err = rasterReadError;
+                    if (err != null) {
+                        rasterReadError = null;
+                        throw new SQLException(err, "99999", 13464);
+                    }
+                    FakeRaster r = rasterIn(sql.toUpperCase(Locale.ROOT));
+                    if (r == null || r.extent == null) {
+                        throw new SQLException("ORA-13484: Dateiformat und/oder Komprimierungstyp werden nicht unterstützt", "99999", 13484);
+                    }
+                    int level = (int) in[1];
+                    if (level > r.maxLevel) {
+                        throw new SQLException("ORA-13415: ungültiger oder nicht berücksichtigter Punkt-Parameter (Pyramidenstufe)", "99999", 13415);
+                    }
+                    int rows = Math.max(1, r.rows >> level);
+                    int cols = Math.max(1, r.cols >> level);
+                    double cw = (r.extent[2] - r.extent[0]) / r.cols * (1 << level);
+                    double ch = (r.extent[3] - r.extent[1]) / r.rows * (1 << level);
+                    int c1 = Math.max(0, Math.min(cols - 1, (int) Math.floor((in[2] - r.extent[0]) / cw)));
+                    int c2 = Math.max(0, Math.min(cols - 1, (int) Math.floor((in[4] - r.extent[0]) / cw)));
+                    int r1 = Math.max(0, Math.min(rows - 1, (int) Math.floor((r.extent[3] - in[5]) / ch)));
+                    int r2 = Math.max(0, Math.min(rows - 1, (int) Math.floor((r.extent[3] - in[3]) / ch)));
+                    int nb = sql.contains("'1-3'") ? 3 : 1;
+                    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream((r2 - r1 + 1) * (c2 - c1 + 1) * nb * 4);
+                    for (int row = r1; row <= r2; row++) {
+                        for (int col = c1; col <= c2; col++) {
+                            for (int b = 0; b < nb; b++) {
+                                put(out, r.value(row << level, col << level, b), r.depth);
+                            }
+                        }
+                    }
+                    data[0] = out.toByteArray();
+                    if ("Stufe 0".equals(rasterWindowMode)) {
+                        win[0] = (long) r1 << level;
+                        win[1] = (long) c1 << level;
+                        win[2] = ((long) (r2 + 1) << level) - 1;
+                        win[3] = ((long) (c2 + 1) << level) - 1;
+                    } else {
+                        win[0] = r1;
+                        win[1] = c1;
+                        win[2] = r2;
+                        win[3] = c2;
+                    }
+                    synchronized (rasterReads) {
+                        rasterReads.add(r.id + " " + level + " " + in[2] + " " + in[3] + " " + in[4] + " " + in[5] + " → "
+                                + (r2 - r1 + 1) + " x " + (c2 - c1 + 1));
+                    }
+                    return Boolean.FALSE;
+                }
+                if (n.equals("getBlob")) {
+                    openBlobs++;
+                    return proxy(java.sql.Blob.class, new InvocationHandler() {
+                        @Override
+                        public Object invoke(Object p2, Method m2, Object[] a2) {
+                            if (m2.getName().equals("length")) {
+                                return Long.valueOf(data[0].length);
+                            }
+                            if (m2.getName().equals("getBinaryStream")) {
+                                return new java.io.ByteArrayInputStream(data[0]);
+                            }
+                            if (m2.getName().equals("free")) {
+                                openBlobs--;
+                                return null;
+                            }
+                            return fallback(m2);
+                        }
+                    });
+                }
+                if (n.equals("getLong")) {
+                    wasNull[0] = false;
+                    return Long.valueOf(win[(Integer) a[0] - 7]);
+                }
+                if (n.equals("wasNull")) {
+                    return Boolean.valueOf(wasNull[0]);
                 }
                 return fallback(m);
             }

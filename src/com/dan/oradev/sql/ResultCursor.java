@@ -46,6 +46,9 @@ public final class ResultCursor {
     private boolean loading;
     private final List<Listener> listeners = new ArrayList<Listener>();
 
+    /** Warum die Verweise der GeoRaster-Zellen fehlen; vom Ausführungs-Thread gesetzt. */
+    volatile String rasterProblem;
+
     // nur für den Ausführungs-Thread
     Statement jdbcStatement;
     ResultSet resultSet;
@@ -100,6 +103,69 @@ public final class ResultCursor {
             }
         }
         return -1;
+    }
+
+    /** {@code true}, wenn der Typname ein GeoRaster meint. */
+    public static boolean isRasterType(String typeName) {
+        String t = typeName == null ? "" : typeName.toUpperCase(java.util.Locale.ROOT);
+        return t.equals("SDO_GEORASTER") || t.endsWith(".SDO_GEORASTER");
+    }
+
+    /** Index der ersten GeoRaster-Spalte oder -1. */
+    public int rasterColumn() {
+        for (int i = 0; i < columns.size(); i++) {
+            if (isRasterType(columns.get(i).getTypeName())) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * Warum die GeoRaster-Zellen dieses Ergebnisses nicht sagen, wo ihr
+     * Raster liegt; {@code null}, wenn sie es sagen.
+     */
+    public String getRasterProblem() { return rasterProblem; }
+
+    /** Index der Spalte mit diesem Namen (ohne Groß-/Kleinschreibung) oder -1. */
+    public int columnNamed(String name) {
+        for (int i = 0; i < columns.size(); i++) {
+            if (columns.get(i).getName().equalsIgnoreCase(name)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * {@code true}, wenn die Zeilen auf GeoRaster verweisen: über eine
+     * GeoRaster-Spalte oder über die Spalten RDT und RASTER_ID, wie die
+     * Einzelheiten aus dem Rasterkatalog sie tragen.
+     */
+    public boolean hasRasters() {
+        return rasterColumn() >= 0 || (columnNamed("RDT") >= 0 && columnNamed("RASTER_ID") >= 0);
+    }
+
+    /**
+     * Der Verweis einer Zeile auf ihr GeoRaster.
+     *
+     * @return Rasterdatentabelle und Nummer oder {@code null}, wenn die Zeile keins trägt
+     */
+    public String[] rasterOf(int row) {
+        if (row < 0 || row >= rows.size()) {
+            return null;
+        }
+        Cell[] cells = rows.get(row);
+        int col = rasterColumn();
+        if (col >= 0 && col < cells.length && cells[col].isRaster()) {
+            return new String[] {cells[col].getRasterTable(), String.valueOf(cells[col].getRasterId())};
+        }
+        int rdt = columnNamed("RDT");
+        int id = columnNamed("RASTER_ID");
+        if (rdt >= 0 && id >= 0 && rdt < cells.length && id < cells.length && !cells[rdt].isNull() && !cells[id].isNull()) {
+            return new String[] {cells[rdt].getText().trim(), cells[id].getText().trim()};
+        }
+        return null;
     }
 
     // ---- EDT-seitige Änderungen, gerufen vom SqlRunner

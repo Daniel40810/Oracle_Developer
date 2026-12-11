@@ -3,6 +3,7 @@ package com.dan.oradev.map;
 import com.dan.fstyle.FColors;
 import com.dan.fstyle.FFontRole;
 import com.dan.oradev.app.OraLook;
+import com.dan.oradev.raster.RasterStyle;
 
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -19,11 +20,13 @@ import java.util.List;
 import java.util.function.Consumer;
 
 import javax.swing.JComponent;
+import javax.swing.JPopupMenu;
 
 /**
- * Ebenenliste unter der Karte, oberste Ebene zuerst. Das Kästchen links
- * blendet ein und aus, das Kreuz rechts entfernt, ein Doppelklick zoomt auf
- * die Ebene.
+ * Ebenenliste unter der Karte, oberste Ebene zuerst: erst die Geometrien,
+ * darunter die Raster. Das Kästchen links blendet ein und aus, das Kreuz
+ * rechts entfernt, ein Doppelklick zoomt auf die Ebene. Rasterebenen haben
+ * ein Menü (Rechtsklick) für Farbverlauf, Schummerung und Deckkraft.
  */
 public final class LayerList extends JComponent implements MapModel.Listener {
 
@@ -35,6 +38,8 @@ public final class LayerList extends JComponent implements MapModel.Listener {
     private final transient MapModel model;
     private transient Consumer<MapLayer> zoom;
     private transient Consumer<MapLayer> fix;
+    private transient Consumer<RasterLayer> rasterZoom;
+    private transient Consumer<String> scriptTarget;
     private int hoverRow = -1;
 
     public LayerList(MapModel model) {
@@ -43,7 +48,18 @@ public final class LayerList extends JComponent implements MapModel.Listener {
         MouseAdapter mouse = new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
-                press(e.getX(), e.getY(), e.getClickCount());
+                if (e.isPopupTrigger()) {
+                    menu(e.getX(), e.getY());
+                } else if (e.getButton() == MouseEvent.BUTTON1) {
+                    press(e.getX(), e.getY(), e.getClickCount());
+                }
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                if (e.isPopupTrigger()) {
+                    menu(e.getX(), e.getY());
+                }
             }
 
             @Override
@@ -75,27 +91,101 @@ public final class LayerList extends JComponent implements MapModel.Listener {
         this.fix = fix;
     }
 
-    /** Umrechnen geht nur mit SRID auf beiden Seiten. */
-    private boolean canFix(MapLayer l) {
-        MapLayer lead = model.getLeader();
-        return !model.fits(l) && l.getSrid() != 0 && lead != null && lead.getSrid() != 0;
+    /** Was beim Doppelklick auf eine Rasterebene geschieht (Zoom der Karte). */
+    public void setRasterZoom(Consumer<RasterLayer> zoom) {
+        this.rasterZoom = zoom;
     }
 
-    /** Die Ebenen in Anzeigereihenfolge, oberste zuerst. */
-    private List<MapLayer> rows() {
-        List<MapLayer> out = new ArrayList<MapLayer>(model.getLayers());
+    /** Wohin das Pyramiden-Skript einer Rasterebene geht (ins Worksheet). */
+    public void setScriptTarget(Consumer<String> target) {
+        this.scriptTarget = target;
+    }
+
+    /** Umrechnen geht nur mit SRID auf beiden Seiten. */
+    private boolean canFix(MapLayer l) {
+        return !model.fits(l) && l.getSrid() != 0 && model.hasSpace() && model.getSrid() != 0;
+    }
+
+    /** Die Ebenen in Anzeigereihenfolge, oberste zuerst: Geometrien, dann Raster. */
+    private List<Object> rows() {
+        List<Object> out = new ArrayList<Object>(model.getLayers());
         Collections.reverse(out);
+        List<RasterLayer> rasters = new ArrayList<RasterLayer>(model.getRasters());
+        Collections.reverse(rasters);
+        out.addAll(rasters);
         return out;
+    }
+
+    /** Zeile einer Rasterebene in der Liste oder -1 (für Tests). */
+    public int rowOf(RasterLayer layer) {
+        return rows().indexOf(layer);
+    }
+
+    /** Die Einträge des Menüs einer Rasterebene, als Beschriftung und Aktion; {@code null} trennt Gruppen. */
+    public List<Object[]> rasterActions(final RasterLayer r) {
+        List<Object[]> out = new ArrayList<Object[]>();
+        if (!r.isColorImage()) {
+            for (final RasterStyle.Palette p : RasterStyle.Palette.values()) {
+                out.add(new Object[] {(r.getStyle().getPalette() == p ? "● " : "○ ") + "Farbverlauf " + p.label(),
+                    (Runnable) () -> r.setPalette(p)});
+            }
+            out.add(null);
+            out.add(new Object[] {r.getStyle().isHillshade() ? "Schummerung aus" : "Schummerung ein",
+                (Runnable) () -> r.setHillshade(!r.getStyle().isHillshade())});
+        }
+        for (final int percent : new int[] {100, 75, 50, 25}) {
+            boolean on = Math.round(r.getStyle().getOpacity() * 100) == percent;
+            out.add(new Object[] {(on ? "● " : "○ ") + "Deckkraft " + percent + " %", (Runnable) () -> r.setOpacity(percent / 100f)});
+        }
+        out.add(null);
+        if (rasterZoom != null) {
+            out.add(new Object[] {"Auf das Raster zoomen", (Runnable) () -> rasterZoom.accept(r)});
+        }
+        final String script = r.getSource().pyramidScript();
+        if (script != null && scriptTarget != null) {
+            out.add(new Object[] {r.getMeta().getMaxLevel() == 0 ? "Pyramiden anlegen: Skript ins Worksheet"
+                    : "Pyramiden neu anlegen: Skript ins Worksheet", (Runnable) () -> scriptTarget.accept(script)});
+        }
+        out.add(new Object[] {"Entfernen", (Runnable) () -> model.remove(r)});
+        return out;
+    }
+
+    private void menu(int x, int y) {
+        List<Object> rows = rows();
+        int r = y / ROW;
+        if (y < 0 || r >= rows.size() || !(rows.get(r) instanceof RasterLayer)) {
+            return;
+        }
+        JPopupMenu menu = OraLook.popup();
+        for (Object[] a : rasterActions((RasterLayer) rows.get(r))) {
+            if (a == null) {
+                menu.addSeparator();
+            } else {
+                menu.add(OraLook.menuItem((String) a[0], (Runnable) a[1]));
+            }
+        }
+        menu.show(this, x, y);
     }
 
     /** Mausdruck an einer Stelle der Liste; auch von Tests benutzt. */
     public void press(int x, int y, int clicks) {
-        List<MapLayer> rows = rows();
+        List<Object> rows = rows();
         int r = y / ROW;
         if (y < 0 || r >= rows.size()) {
             return;
         }
-        MapLayer l = rows.get(r);
+        if (rows.get(r) instanceof RasterLayer) {
+            RasterLayer raster = (RasterLayer) rows.get(r);
+            if (x < LEFT) {
+                model.setVisible(raster, !raster.isVisible());
+            } else if (x >= getWidth() - RIGHT) {
+                model.remove(raster);
+            } else if (clicks >= 2 && rasterZoom != null) {
+                rasterZoom.accept(raster);
+            }
+            return;
+        }
+        MapLayer l = (MapLayer) rows.get(r);
         if (x < LEFT) {
             model.setVisible(l, !l.isVisible());
         } else if (x >= getWidth() - RIGHT) {
@@ -110,8 +200,7 @@ public final class LayerList extends JComponent implements MapModel.Listener {
     /** Text rechts in der Zeile einer Ebene: Anzahl oder der Grund, warum sie nicht gezeichnet wird. */
     public String stateText(MapLayer l) {
         if (!model.fits(l)) {
-            MapLayer lead = model.getLeader();
-            return "nicht dargestellt: " + space(l) + ", Karte ist " + space(lead)
+            return "nicht dargestellt: " + space(l) + ", Karte ist " + model.spaceText()
                     + (fix != null && canFix(l) ? " · Doppelklick rechnet um" : "");
         }
         if (l.getFeatureCount() == 0) {
@@ -129,20 +218,42 @@ public final class LayerList extends JComponent implements MapModel.Listener {
         return sb.toString();
     }
 
+    /** Text rechts in der Zeile einer Rasterebene: was geladen ist oder warum nichts zu sehen ist. */
+    public String stateText(RasterLayer r) {
+        if (!r.getMeta().isGeoreferenced()) {
+            return "nicht dargestellt: ohne Georeferenz";
+        }
+        if (!model.fits(r)) {
+            return "nicht dargestellt: " + space(r) + ", Karte ist " + model.spaceText();
+        }
+        if (!r.getProblem().isEmpty()) {
+            return r.getProblem();
+        }
+        if (r.getOverview() == null) {
+            return "lädt …";
+        }
+        return r.getMeta().summary() + (r.isLoading() ? " · lädt …" : "");
+    }
+
     /** Koordinatensystem einer Ebene in Worten. */
     public static String space(MapLayer l) {
         if (l == null || !l.isSpaceKnown()) {
             return "unbestimmt";
         }
-        if (l.isGeodetic()) {
-            return "Länge/Breite (SRID " + l.getSrid() + ")";
+        return MapModel.spaceText(l.isGeodetic(), l.getSrid());
+    }
+
+    /** Koordinatensystem einer Rasterebene in Worten. */
+    public static String space(RasterLayer r) {
+        if (r == null || !r.getMeta().isGeoreferenced()) {
+            return "unbestimmt";
         }
-        return l.getSrid() == 0 ? "eben, ohne SRID" : "eben (SRID " + l.getSrid() + ")";
+        return MapModel.spaceText(r.isGeodetic(), r.getSrid());
     }
 
     @Override
     public Dimension getPreferredSize() {
-        return new Dimension(200, model.getLayers().size() * ROW);
+        return new Dimension(200, (model.getLayers().size() + model.getRasters().size()) * ROW);
     }
 
     @Override
@@ -164,36 +275,51 @@ public final class LayerList extends JComponent implements MapModel.Listener {
             int w = getWidth();
             g2.setColor(OraLook.surface());
             g2.fillRect(0, 0, w, getHeight());
-            List<MapLayer> rows = rows();
+            List<Object> rows = rows();
             for (int r = 0; r < rows.size(); r++) {
-                MapLayer l = rows.get(r);
                 int y = r * ROW;
-                boolean fits = model.fits(l);
+                final RasterLayer raster = rows.get(r) instanceof RasterLayer ? (RasterLayer) rows.get(r) : null;
+                final MapLayer l = raster == null ? (MapLayer) rows.get(r) : null;
+                boolean fits = raster != null ? model.fits(raster) && raster.getProblem().isEmpty() : model.fits(l);
+                boolean shown = raster != null ? raster.isVisible() : l.isVisible();
+                String name = raster != null ? raster.getName() : l.getName();
                 if (r == hoverRow) {
                     g2.setColor(FColors.withAlpha(OraLook.primary(), 26));
                     g2.fillRect(0, y, w, ROW);
                 }
                 g2.setColor(OraLook.hairline());
                 g2.drawLine(0, y, w, y);
-                // Kästchen: gefüllt = sichtbar
-                Color c = l.getColor();
                 g2.setStroke(new BasicStroke(1.4f));
-                if (l.isVisible() && fits) {
-                    g2.setColor(c);
-                    g2.fillRoundRect(12, y + 8, 12, 12, 4, 4);
-                } else {
-                    g2.setColor(FColors.withAlpha(c, 170));
+                if (raster != null) {
+                    // Kästchen des Rasters: sein Farbverlauf, bei Farbbildern drei Streifen
+                    for (int i = 0; i < 12; i++) {
+                        Color c = raster.isColorImage() ? new Color[] {new Color(0xE0605E), new Color(0x6CBF6A), new Color(0x5B8DEF)}[i / 4]
+                                : raster.getStyle().getPalette().color(i / 11.0);
+                        g2.setColor(shown && fits ? c : FColors.withAlpha(c, 90));
+                        g2.fillRect(12 + i, y + 8, 1, 12);
+                    }
+                    g2.setColor(FColors.withAlpha(OraLook.muted(), shown && fits ? 160 : 90));
                     g2.drawRoundRect(12, y + 8, 12, 12, 4, 4);
+                } else {
+                    // Kästchen: gefüllt = sichtbar
+                    Color c = l.getColor();
+                    if (shown && fits) {
+                        g2.setColor(c);
+                        g2.fillRoundRect(12, y + 8, 12, 12, 4, 4);
+                    } else {
+                        g2.setColor(FColors.withAlpha(c, 170));
+                        g2.drawRoundRect(12, y + 8, 12, 12, 4, 4);
+                    }
                 }
                 g2.setFont(OraLook.font(FFontRole.BODY));
                 FontMetrics fm = g2.getFontMetrics();
                 int base = y + (ROW + fm.getAscent() - fm.getDescent()) / 2;
-                g2.setColor(l.isVisible() ? OraLook.text() : OraLook.muted());
-                g2.drawString(l.getName(), LEFT, base);
-                int nameEnd = LEFT + fm.stringWidth(l.getName()) + 12;
+                g2.setColor(shown ? OraLook.text() : OraLook.muted());
+                g2.drawString(name, LEFT, base);
+                int nameEnd = LEFT + fm.stringWidth(name) + 12;
                 g2.setFont(OraLook.font(FFontRole.CAPTION));
                 FontMetrics cf = g2.getFontMetrics();
-                String state = stateText(l);
+                String state = raster != null ? stateText(raster) : stateText(l);
                 int avail = w - RIGHT - nameEnd - 4;
                 while (state.length() > 4 && cf.stringWidth(state) > avail) {
                     state = state.substring(0, state.length() - 2) + "…";

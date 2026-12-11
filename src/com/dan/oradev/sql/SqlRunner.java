@@ -212,6 +212,78 @@ public final class SqlRunner {
         });
     }
 
+    /** Eine eigene Arbeit auf der Verbindung der Sitzung, etwa das Laden einer Datei als BLOB. */
+    public interface Work<T> {
+        /**
+         * Läuft auf dem Ausführungs-Thread der Sitzung.
+         *
+         * @param watch hier meldet die Arbeit ihre laufende Anweisung an, damit {@link #cancel()} sie abbrechen kann
+         */
+        T run(Connection con, Watch watch) throws Exception;
+    }
+
+    /** Nimmt die gerade laufende Anweisung einer {@link Work} entgegen. */
+    public interface Watch {
+        void statement(Statement st);
+    }
+
+    /** Ausgang einer {@link Work}; beide Aufrufe kommen auf dem EDT an. */
+    public interface WorkCallback<T> {
+        void done(T value);
+
+        void failed(OraError error);
+    }
+
+    /**
+     * Reiht eine eigene Arbeit hinter dem ein, was auf der Sitzung gerade
+     * läuft: dieselbe Verbindung, dieselbe Transaktion wie die Worksheets.
+     *
+     * @param changes {@code true}: Die Arbeit ändert Daten; die Sitzung gilt danach als offene Transaktion
+     */
+    public <T> void work(final Work<T> work, final boolean changes, final WorkCallback<T> callback) {
+        if (executor.isShutdown()) {
+            callback.failed(new OraError(0, "Sitzung ist geschlossen", -1));
+            return;
+        }
+        submit(new Runnable() {
+            @Override
+            public void run() {
+                cancelRequested = false;
+                try {
+                    final T value = work.run(session.getConnection(), new Watch() {
+                        @Override
+                        public void statement(Statement st) {
+                            current = st;
+                        }
+                    });
+                    if (changes) {
+                        openTransaction = true;
+                    }
+                    edt(new Runnable() {
+                        @Override
+                        public void run() {
+                            callback.done(value);
+                        }
+                    });
+                } catch (Exception ex) {
+                    if (changes) {
+                        // was vor dem Fehler geschah, kann schon in der Transaktion stehen
+                        openTransaction = true;
+                    }
+                    final OraError err = OraError.of(ex);
+                    edt(new Runnable() {
+                        @Override
+                        public void run() {
+                            callback.failed(err);
+                        }
+                    });
+                } finally {
+                    current = null;
+                }
+            }
+        });
+    }
+
     private static List<String[]> readAll(Connection con, String sql, int maxRows) throws SQLException {
         List<String[]> out = new ArrayList<String[]>();
         try (Statement st = con.createStatement(); ResultSet rs = st.executeQuery(sql)) {
@@ -913,16 +985,21 @@ public final class SqlRunner {
         }
         int n = cursor.getColumns().size();
         boolean exhausted = false;
-        while (page.size() < max) {
-            if (!rs.next()) {
-                exhausted = true;
-                break;
+        try (RasterRefs refs = cursor.rasterColumn() >= 0 ? new RasterRefs(rs) : null) {
+            while (page.size() < max) {
+                if (!rs.next()) {
+                    exhausted = true;
+                    break;
+                }
+                Cell[] row = new Cell[n];
+                for (int c = 0; c < n; c++) {
+                    row[c] = readCell(rs, c + 1, cursor.getColumns().get(c), refs);
+                }
+                page.add(row);
             }
-            Cell[] row = new Cell[n];
-            for (int c = 0; c < n; c++) {
-                row[c] = readCell(rs, c + 1, cursor.getColumns().get(c));
+            if (refs != null && refs.getProblem() != null) {
+                cursor.rasterProblem = refs.getProblem();
             }
-            page.add(row);
         }
         if (exhausted) {
             releaseJdbc(cursor);
@@ -993,6 +1070,13 @@ public final class SqlRunner {
 
     /** Wandelt einen Spaltenwert in eine Zelle; LOBs und Objekte nur als Vorschau bzw. Etikett. */
     static Cell readCell(ResultSet rs, int col, ResultCursor.Column meta) throws SQLException {
+        return readCell(rs, col, meta, null);
+    }
+
+    /**
+     * @param refs löst die Verweise von GeoRaster-Zellen auf, wenn der Treiber die Attribute nicht hergibt; {@code null}: ohne
+     */
+    static Cell readCell(ResultSet rs, int col, ResultCursor.Column meta, RasterRefs refs) throws SQLException {
         switch (meta.getSqlType()) {
             case Types.NUMERIC:
             case Types.DECIMAL:
@@ -1067,12 +1151,186 @@ public final class SqlRunner {
                         // unlesbare Geometrie: die Zeile bleibt sichtbar, die Zelle zeigt nur den Typ
                     }
                 }
+                if (ResultCursor.isRasterType(meta.getTypeName())) {
+                    Cell raster = rasterCell(v);
+                    if (raster == null && refs != null) {
+                        raster = refs.ask(v);
+                    }
+                    if (raster != null) {
+                        return raster;
+                    }
+                }
                 return new Cell("[" + meta.getTypeName() + "]", Cell.Kind.OBJECT);
             }
             default: {
                 String v = rs.getString(col);
                 return v == null ? Cell.NULL : new Cell(v, Cell.Kind.TEXT);
             }
+        }
+    }
+
+    /**
+     * {@code true}, sobald feststeht, dass der Treiber die Attribute eines
+     * SDO_GEORASTER nicht hergibt: Er wandelt dabei auch die XML-Metadaten um
+     * und verlangt dafür die Klasse oracle.xdb.XMLType aus xdb6.jar, die das
+     * Programm nicht mitbringt. Dann fragt {@link RasterRefs} die Datenbank.
+     */
+    private static volatile boolean rasterAttributesBlocked;
+
+    /**
+     * Liest aus einem SDO_GEORASTER, wo seine Zellen liegen: Attribut 3 ist
+     * die Rasterdatentabelle, Attribut 4 die Nummer.
+     *
+     * @return die Zelle oder {@code null}, wenn sich der Verweis so nicht lesen lässt
+     */
+    static Cell rasterCell(Object value) {
+        if (rasterAttributesBlocked) {
+            return null;
+        }
+        Object[] a = null;
+        Throwable problem = null;
+        try {
+            Object raw = value.getClass().getMethod("getOracleAttributes").invoke(value);
+            if (raw instanceof Object[]) {
+                a = (Object[]) raw;
+            }
+        } catch (java.lang.reflect.InvocationTargetException ex) {
+            problem = ex.getCause();
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ex) {
+            a = null;
+        }
+        if (a == null && value instanceof java.sql.Struct) {
+            try {
+                a = ((java.sql.Struct) value).getAttributes();
+            } catch (SQLException | RuntimeException | LinkageError ex) {
+                problem = ex;
+            }
+        }
+        if (a == null && problem != null && String.valueOf(problem).contains("oracle.xdb.XMLType")) {
+            rasterAttributesBlocked = true;
+        }
+        if (a == null || a.length < 4 || a[2] == null || a[3] == null) {
+            return null;
+        }
+        return rasterCell(plainValue(a[2]), plainValue(a[3]));
+    }
+
+    private static Cell rasterCell(String table, String id) {
+        try {
+            return table == null || table.trim().isEmpty() || id == null ? null
+                    : Cell.raster(table.trim(), new BigDecimal(id.trim()).longValueExact());
+        } catch (NumberFormatException | ArithmeticException ex) {
+            return null;
+        }
+    }
+
+    /**
+     * Fragt die Datenbank, wo die Zellen eines GeoRaster liegen. Das Objekt
+     * aus dem Ergebnis geht dazu unverändert als Bindewert zurück, und die
+     * Datenbank liest seine beiden Attribute: zuerst mit einem kleinen
+     * Block, wenn der nicht geht mit einer Abfrage. Das kostet je Zeile
+     * einen Weg zur Datenbank, braucht aber keine weitere Bibliothek.
+     * Scheitert beides, bleibt es für diese Seite dabei: Die Zellen zeigen
+     * dann nur den Typ.
+     */
+    static final class RasterRefs implements AutoCloseable {
+
+        static final String BLOCK = "DECLARE\n"
+                + "  g MDSYS.SDO_GEORASTER;\n"
+                + "BEGIN\n"
+                + "  g := ?;\n"
+                + "  ? := g.rasterDataTable;\n"
+                + "  ? := g.rasterID;\n"
+                + "END;";
+        static final String QUERY = "SELECT g.r.rasterDataTable, g.r.rasterID\n"
+                + "FROM (SELECT CAST(? AS MDSYS.SDO_GEORASTER) AS r FROM dual) g";
+
+        /** Welcher der beiden Wege zuletzt ging: 0 der Block, 1 die Abfrage. */
+        private static volatile int way;
+
+        private final ResultSet rs;
+        private CallableStatement call;
+        private PreparedStatement query;
+        private boolean failed;
+        private String problem;
+
+        RasterRefs(ResultSet rs) {
+            this.rs = rs;
+        }
+
+        /** Warum die Datenbank den Verweis nicht geliefert hat; {@code null}, wenn alles ging. */
+        String getProblem() { return failed ? problem : null; }
+
+        Cell ask(Object struct) {
+            for (int attempt = 0; attempt < 2 && !failed; attempt++) {
+                try {
+                    return way == 0 ? byBlock(struct) : byQuery(struct);
+                } catch (SQLException | RuntimeException | LinkageError ex) {
+                    if (problem == null) {
+                        problem = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage().trim();
+                    }
+                    close();
+                    way = 1 - way;
+                    failed = attempt == 1;
+                }
+            }
+            return null;
+        }
+
+        private Cell byBlock(Object struct) throws SQLException {
+            if (call == null) {
+                call = rs.getStatement().getConnection().prepareCall(BLOCK);
+                call.registerOutParameter(2, Types.VARCHAR);
+                call.registerOutParameter(3, Types.NUMERIC);
+            }
+            call.setObject(1, struct);
+            call.execute();
+            String table = call.getString(2);
+            BigDecimal id = call.getBigDecimal(3);
+            return rasterCell(table, id == null ? null : id.toPlainString());
+        }
+
+        private Cell byQuery(Object struct) throws SQLException {
+            if (query == null) {
+                query = rs.getStatement().getConnection().prepareStatement(QUERY);
+            }
+            query.setObject(1, struct);
+            try (ResultSet r = query.executeQuery()) {
+                if (!r.next()) {
+                    return null;
+                }
+                String table = r.getString(1);
+                BigDecimal id = r.getBigDecimal(2);
+                return rasterCell(table, id == null ? null : id.toPlainString());
+            }
+        }
+
+        @Override
+        public void close() {
+            for (Statement st : new Statement[] {call, query}) {
+                if (st != null) {
+                    try {
+                        st.close();
+                    } catch (SQLException | RuntimeException ex) {
+                        // die Anweisung endet spätestens mit der Verbindung
+                    }
+                }
+            }
+            call = null;
+            query = null;
+        }
+    }
+
+    /** Der Wert eines Attributs als Text: JDBC-Werte direkt, die Werte des Oracle-Treibers über {@code stringValue()}. */
+    private static String plainValue(Object o) {
+        if (o instanceof String || o instanceof Number) {
+            return o.toString();
+        }
+        try {
+            Object s = o.getClass().getMethod("stringValue").invoke(o);
+            return s == null ? null : s.toString();
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ex) {
+            return null;
         }
     }
 

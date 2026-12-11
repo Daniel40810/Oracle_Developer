@@ -68,6 +68,8 @@ public final class MapCanvas extends JComponent implements MapModel.Listener {
     private final transient List<double[]> measure = new ArrayList<double[]>();
     private Point measureMouse;
     private final Timer pingTimer;
+    /** Wartet nach dem letzten Schieben oder Zoomen kurz, bevor die Rasterebenen nachladen. */
+    private final Timer rasterTimer;
 
     public MapCanvas(MapModel model) {
         this.model = model;
@@ -80,6 +82,8 @@ public final class MapCanvas extends JComponent implements MapModel.Listener {
             }
             repaint();
         });
+        rasterTimer = new Timer(180, e -> refreshRasters());
+        rasterTimer.setRepeats(false);
         MouseAdapter mouse = new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
@@ -161,6 +165,9 @@ public final class MapCanvas extends JComponent implements MapModel.Listener {
     }
 
     private void viewMoved() {
+        if (!model.getRasters().isEmpty()) {
+            rasterTimer.restart();
+        }
         if (viewListener != null) {
             viewListener.run();
         }
@@ -188,7 +195,7 @@ public final class MapCanvas extends JComponent implements MapModel.Listener {
      * Daten (bei Grad: Länge und Breite), oder {@code null} ohne Ebene.
      */
     public double[] getWindow() {
-        if (getWidth() <= 0 || getHeight() <= 0 || model.getLeader() == null) {
+        if (getWidth() <= 0 || getHeight() <= 0 || !model.hasSpace()) {
             return null;
         }
         double x0 = wx(0);
@@ -206,7 +213,7 @@ public final class MapCanvas extends JComponent implements MapModel.Listener {
 
     /** Mitte des Ausschnitts in Datenkoordinaten oder {@code null} ohne Ebene. */
     public double[] getCenterPoint() {
-        if (model.getLeader() == null) {
+        if (!model.hasSpace()) {
             return null;
         }
         return new double[] {cx, model.isGeodetic() ? MapLayer.inverseMercator(cy) : cy};
@@ -371,6 +378,14 @@ public final class MapCanvas extends JComponent implements MapModel.Listener {
                 maxY = Math.max(maxY, l.getMaxY());
             }
         }
+        for (RasterLayer r : model.getRasters()) {
+            if (r.isVisible() && model.fits(r)) {
+                minX = Math.min(minX, r.getMinX());
+                minY = Math.min(minY, r.getMinY());
+                maxX = Math.max(maxX, r.getMaxX());
+                maxY = Math.max(maxY, r.getMaxY());
+            }
+        }
         if (minX > maxX || getWidth() <= 0 || getHeight() <= 0) {
             return false;
         }
@@ -420,6 +435,39 @@ public final class MapCanvas extends JComponent implements MapModel.Listener {
             show(l.getMinX(), l.getMinY(), l.getMaxX(), l.getMaxY());
             viewMoved();
             repaint();
+        }
+    }
+
+    /** Zoomt auf eine Rasterebene. */
+    public void zoomTo(RasterLayer r) {
+        if (r != null && r.getMeta().isGeoreferenced() && model.fits(r) && getWidth() > 0) {
+            fitPending = false;
+            show(r.getMinX(), r.getMinY(), r.getMaxX(), r.getMaxY());
+            viewMoved();
+            repaint();
+        }
+    }
+
+    // ------------------------------------------------------------------ Raster
+
+    /**
+     * Fordert für jede sichtbare Rasterebene den Ausschnitt an, den die Karte
+     * gerade zeigt. Läuft verzögert nach jedem Schieben und Zoomen; Tests
+     * rufen es direkt.
+     */
+    public void refreshRasters() {
+        rasterTimer.stop();
+        if (getWidth() <= 0 || getHeight() <= 0 || fitPending) {
+            return;
+        }
+        double[] w = getWindow();
+        if (w == null) {
+            return;
+        }
+        for (RasterLayer r : model.getRasters()) {
+            if (r.isVisible() && model.fits(r)) {
+                r.ensure(w[0], w[1], w[2], w[3], 1 / scale);
+            }
         }
     }
 
@@ -518,15 +566,48 @@ public final class MapCanvas extends JComponent implements MapModel.Listener {
 
     /** Koordinaten eines Kartenpunkts als Text. */
     String describe(double x, double y) {
-        if (model.getLeader() == null) {
+        if (!model.hasSpace()) {
             return "";
         }
         if (model.isGeodetic()) {
             double lat = MapLayer.inverseMercator(y);
             return String.format(Locale.ROOT, "%.5f° %s, %.5f° %s", Math.abs(x), x < 0 ? "W" : "O", Math.abs(lat),
-                    lat < 0 ? "S" : "N");
+                    lat < 0 ? "S" : "N") + valueText(x, lat);
         }
-        return String.format(Locale.ROOT, "x %.2f, y %.2f", x, y);
+        return String.format(Locale.ROOT, "x %.2f, y %.2f", x, y) + valueText(x, y);
+    }
+
+    /** Zellwert der obersten sichtbaren Rasterebene an einer Stelle, als Anhang für die Koordinatenanzeige. */
+    private String valueText(double x, double y) {
+        List<RasterLayer> rasters = model.getRasters();
+        for (int i = rasters.size() - 1; i >= 0; i--) {
+            RasterLayer r = rasters.get(i);
+            float[] v = r.isVisible() && model.fits(r) ? r.valueAt(x, y) : null;
+            if (v == null) {
+                continue;
+            }
+            StringBuilder sb = new StringBuilder(" · ");
+            if (v.length == 1) {
+                sb.append("Wert ").append(number(v[0]));
+            } else {
+                sb.append("Werte");
+                for (int b = 0; b < v.length; b++) {
+                    sb.append(b == 0 ? " " : " / ").append(number(v[b]));
+                }
+            }
+            return sb.toString();
+        }
+        return "";
+    }
+
+    private static String number(float v) {
+        if (Float.isNaN(v)) {
+            return "–";
+        }
+        if (v == Math.rint(v) && Math.abs(v) < 1e9) {
+            return String.valueOf((long) v);
+        }
+        return String.format(Locale.GERMANY, "%.2f", v);
     }
 
     /** Ein Bildpunkt, der sicher auf der Geometrie einer Zeile liegt (für Tests und die Auswahl). */
@@ -552,6 +633,15 @@ public final class MapCanvas extends JComponent implements MapModel.Listener {
         if (hoverLayer != null && !model.getLayers().contains(hoverLayer)) {
             hoverLayer = null;
             hoverRow = -1;
+        }
+        // Eine Rasterebene, die gerade ihre Übersicht bekommen hat, braucht jetzt den Ausschnitt dazu
+        for (RasterLayer r : model.getRasters()) {
+            if (r.isVisible() && !r.isLoading() && r.getDetail() == null && (r.getOverview() != null) == r.getProblem().isEmpty()) {
+                if (!rasterTimer.isRunning()) {
+                    rasterTimer.restart();
+                }
+                break;
+            }
         }
         repaint();
     }
@@ -619,7 +709,7 @@ public final class MapCanvas extends JComponent implements MapModel.Listener {
                 fitPending = false;
                 viewMoved();
             }
-            if (model.getLeader() == null) {
+            if (!model.hasSpace()) {
                 paintHint(g2, w, h);
                 return;
             }
@@ -636,6 +726,11 @@ public final class MapCanvas extends JComponent implements MapModel.Listener {
                 g2.setStroke(new BasicStroke(1f));
                 g2.setColor(FColors.withAlpha(OraLook.muted(), Math.round(70 * coastAlpha)));
                 g2.draw(land);
+            }
+            for (RasterLayer r : model.getRasters()) {
+                if (r.isVisible() && model.fits(r)) {
+                    r.paint(g2, this);
+                }
             }
             paintGrid(g2, w, h);
             for (MapLayer l : model.getLayers()) {
@@ -668,7 +763,10 @@ public final class MapCanvas extends JComponent implements MapModel.Listener {
     private void paintHint(Graphics2D g2, int w, int h) {
         g2.setFont(OraLook.font(FFontRole.BODY));
         g2.setColor(OraLook.muted());
-        String[] lines = {"Noch keine Ebene.", "Ein Ergebnis mit Geometriespalte kommt mit F7 oder „Karte“ unter dem Grid hierher."};
+        boolean waiting = !model.getRasters().isEmpty();
+        String[] lines = waiting ? new String[] {"Das Raster hat keine Georeferenz.", "Ohne Lage lässt es sich nicht auf die Karte legen."}
+                : new String[] {"Noch keine Ebene.", "Ein Ergebnis mit Geometriespalte kommt mit F7 oder „Karte“ unter dem Grid hierher,",
+                    "ein GeoRaster mit „Raster“ unter dem Grid oder aus der Rasteransicht."};
         FontMetrics fm = g2.getFontMetrics();
         int y = h / 2 - fm.getHeight() / 2;
         for (String s : lines) {

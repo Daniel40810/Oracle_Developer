@@ -32,6 +32,7 @@ public final class MapView extends JPanel implements MapModel.Listener {
         canvas = new MapCanvas(model);
         layers = new LayerList(model);
         layers.setZoom(canvas::zoomTo);
+        layers.setRasterZoom(canvas::zoomTo);
         canvas.setInfo(text -> {
             mouseText = text;
             updateInfo();
@@ -70,8 +71,7 @@ public final class MapView extends JPanel implements MapModel.Listener {
     private void updateInfo() {
         String text = mouseText;
         if (text == null || text.isEmpty()) {
-            MapLayer lead = model.getLeader();
-            text = lead == null ? " " : LayerList.space(lead) + (lead.isGeodetic() ? ", Mercator" : "");
+            text = !model.hasSpace() ? " " : model.spaceText() + (model.isGeodetic() ? ", Mercator" : "");
         }
         infoText = text;
         canvas.setCornerText(text);

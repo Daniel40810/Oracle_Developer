@@ -149,14 +149,19 @@ public final class MapLayer implements ResultCursor.Listener {
     }
 
     private static boolean looksGeodetic(Geometry g) {
-        if (g.getSrid() == 0) {
+        return isGeodetic(g.getSrid(), g.getMinX(), g.getMinY(), g.getMaxX(), g.getMaxY());
+    }
+
+    /** {@code true}, wenn ein SRID Länge/Breite in Grad meint; bei unbekannter Nummer entscheidet die Ausdehnung. */
+    static boolean isGeodetic(int srid, double minX, double minY, double maxX, double maxY) {
+        if (srid == 0) {
             return false;
         }
-        if (GEODETIC.contains(g.getSrid())) {
+        if (GEODETIC.contains(srid)) {
             return true;
         }
         // Unbekanntes SRID: Grad, wenn die Werte in den Gradbereich passen
-        return g.getMinX() >= -180 && g.getMaxX() <= 180 && g.getMinY() >= -90 && g.getMaxY() <= 90;
+        return minX >= -180 && maxX <= 180 && minY >= -90 && maxY <= 90;
     }
 
     private void sync() {

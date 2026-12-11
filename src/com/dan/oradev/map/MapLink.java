@@ -1,9 +1,17 @@
 package com.dan.oradev.map;
 
 import com.dan.fbutton.FButton;
+import com.dan.oradev.gdal.GdalSetup;
 import com.dan.oradev.grid.ResultGrid;
+import com.dan.oradev.raster.FileRasterSource;
+import com.dan.oradev.raster.GeoRasterSource;
+import com.dan.oradev.raster.RasterFile;
+import com.dan.oradev.raster.RasterRef;
+import com.dan.oradev.raster.RasterSource;
 import com.dan.oradev.sql.ResultCursor;
+import com.dan.oradev.sql.SqlRunner;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -19,6 +27,8 @@ import javax.swing.event.ListSelectionListener;
  * Koppelt Ergebnis-Grids und Karte. Ein Grid mit Geometriespalte bekommt den
  * Knopf „Karte"; liegt sein Ergebnis als Ebene auf der Karte, wählt eine
  * Zeile im Grid die Geometrie und ein Klick auf die Geometrie die Zeile.
+ * Ein Grid mit GeoRaster-Spalte bekommt den Knopf „Raster": Er legt das
+ * Raster der gewählten Zeile als Ebene auf die Karte.
  */
 public final class MapLink implements MapModel.Listener {
 
@@ -28,6 +38,16 @@ public final class MapLink implements MapModel.Listener {
         void showMap();
 
         void status(String text);
+
+        /** Runner der aktiven Verbindung oder {@code null}; über ihn liest die Karte GeoRaster. */
+        default SqlRunner runner() {
+            return null;
+        }
+
+        /** Die GDAL-Installationen oder {@code null}; mit ihnen kommen auch Dateien auf die Karte, die kein schlichtes TIFF sind. */
+        default GdalSetup gdal() {
+            return null;
+        }
     }
 
     private final MapModel model;
@@ -36,6 +56,7 @@ public final class MapLink implements MapModel.Listener {
     private final List<ResultGrid> grids = new ArrayList<ResultGrid>();
     private final Map<ResultGrid, ListSelectionListener> selectionListeners =
             new IdentityHashMap<ResultGrid, ListSelectionListener>();
+    private final Map<ResultGrid, FButton> rasterButtons = new IdentityHashMap<ResultGrid, FButton>();
     private final Set<String> pending = new HashSet<String>();
     private boolean syncing;
 
@@ -55,9 +76,14 @@ public final class MapLink implements MapModel.Listener {
     public FButton attach(final ResultGrid grid, final Supplier<String> name) {
         final FButton button = grid.addFooterButton("Karte", () -> show(grid.getResult(), name.get()));
         button.setVisible(grid.getResult() != null && grid.getResult().geometryColumn() >= 0);
+        final FButton raster = grid.addFooterButton("Raster", () -> showRasterOf(grid));
+        raster.setToolTipText("Legt das GeoRaster der gewählten Zeile auf die Karte");
+        raster.setVisible(grid.getResult() != null && grid.getResult().hasRasters());
+        rasterButtons.put(grid, raster);
         grid.setResultListener(cursor -> {
             boolean geo = cursor != null && cursor.geometryColumn() >= 0;
             button.setVisible(geo);
+            raster.setVisible(cursor != null && cursor.hasRasters());
             if (!geo) {
                 return;
             }
@@ -86,9 +112,15 @@ public final class MapLink implements MapModel.Listener {
         return button;
     }
 
+    /** Der Knopf „Raster" eines angemeldeten Grids oder {@code null}. */
+    public FButton getRasterButton(ResultGrid grid) {
+        return rasterButtons.get(grid);
+    }
+
     /** Meldet ein Grid ab (geschlossene Objektansicht). Seine Ebene bleibt auf der Karte. */
     public void detach(ResultGrid grid) {
         grids.remove(grid);
+        rasterButtons.remove(grid);
         ListSelectionListener l = selectionListeners.remove(grid);
         if (l != null) {
             grid.getTable().getSelectionModel().removeListSelectionListener(l);
@@ -121,10 +153,136 @@ public final class MapLink implements MapModel.Listener {
         view.getCanvas().fit();
         if (!model.fits(layer)) {
             host.status(name + " wird nicht dargestellt: " + LayerList.space(layer) + ", die Karte ist "
-                    + LayerList.space(model.getLeader()) + ". In SQL mit SDO_CS.TRANSFORM umrechnen.");
+                    + model.spaceText() + ". In SQL mit SDO_CS.TRANSFORM umrechnen.");
         } else {
             host.status(name + " auf der Karte: " + view.getLayerList().stateText(layer));
         }
+        return layer;
+    }
+
+    // ------------------------------------------------------------------ Raster
+
+    private static String firstLine(String text) {
+        String t = text == null ? "" : text.trim();
+        int nl = t.indexOf('\n');
+        t = nl < 0 ? t : t.substring(0, nl).trim();
+        return t.length() <= 110 ? t : t.substring(0, 109) + "…";
+    }
+
+    /** Legt das GeoRaster der gewählten Zeile eines Grids auf die Karte; bei genau einer Zeile braucht es keine Auswahl. */
+    public void showRasterOf(ResultGrid grid) {
+        ResultCursor cursor = grid.getResult();
+        if (cursor == null || !cursor.hasRasters()) {
+            host.status("Dieses Ergebnis hat keine GeoRaster-Spalte");
+            return;
+        }
+        int row = grid.getSelectedRow();
+        if (row < 0 && cursor.getRowCount() == 1) {
+            row = 0;
+        }
+        if (row < 0) {
+            host.status("Erst eine Zeile wählen: Jede Zeile ist ein eigenes Raster");
+            return;
+        }
+        String[] ref = cursor.rasterOf(row);
+        long id;
+        try {
+            id = ref == null ? -1 : Long.parseLong(ref[1]);
+        } catch (NumberFormatException ex) {
+            id = -1;
+        }
+        if (id < 0) {
+            int col = cursor.rasterColumn();
+            if (col >= 0 && !cursor.getRow(row)[col].isNull() && cursor.getRasterProblem() != null) {
+                // das Raster ist da, aber weder Treiber noch Datenbank haben verraten, wo seine Zellen liegen
+                String name = cursor.getColumns().get(col).getName();
+                host.status("Der Verweis des GeoRaster ließ sich nicht lesen (" + firstLine(cursor.getRasterProblem())
+                        + "). Abhilfe: in der Abfrage t." + name + ".rasterDataTable AS rdt und t." + name
+                        + ".rasterID AS raster_id mit ausgeben");
+            } else {
+                host.status("Die Zeile " + (row + 1) + " trägt kein GeoRaster");
+            }
+            return;
+        }
+        showRaster(new RasterRef(ref[0], id), null);
+    }
+
+    /**
+     * Öffnet ein GeoRaster über die aktive Verbindung und legt es als Ebene auf die Karte.
+     *
+     * @param label Name der Ebene; {@code null}: Tabelle und Nummer des Rasters
+     */
+    public void showRaster(final RasterRef ref, String label) {
+        SqlRunner runner = host.runner();
+        if (runner == null) {
+            host.status("Nicht verbunden: Ein GeoRaster liest die Karte über die Verbindung");
+            return;
+        }
+        host.status("Raster " + ref + " wird geöffnet …");
+        GeoRasterSource.open(runner, ref, label, new GeoRasterSource.OpenCallback() {
+            @Override
+            public void opened(GeoRasterSource source) {
+                add("raster:" + ref.getRdt().toUpperCase(java.util.Locale.ROOT) + ":" + ref.getRasterId(), source);
+            }
+
+            @Override
+            public void failed(String problem) {
+                host.status("Raster nicht geöffnet: " + problem);
+            }
+        });
+    }
+
+    /**
+     * Legt eine Rasterdatei als Ebene auf die Karte. Hat die Karte schon ein
+     * anderes Koordinatensystem, rechnet GDAL die Datei dafür um.
+     */
+    public void showFile(final File file, RasterFile info) {
+        int target = 0;
+        if (info != null && info.getEpsg() > 0 && info.getExtent() != null && model.hasSpace()) {
+            double[] e = info.getExtent();
+            boolean fileGeodetic = MapLayer.isGeodetic(info.getEpsg(), e[0], e[1], e[2], e[3]);
+            if (model.isGeodetic()) {
+                target = fileGeodetic ? 0 : 4326;
+            } else if (model.getSrid() > 0 && model.getSrid() != info.getEpsg()) {
+                target = model.getSrid();
+            }
+        }
+        host.status(file.getName() + " wird für die Karte geöffnet" + (target > 0 ? " und nach EPSG:" + target + " umgerechnet" : "") + " …");
+        FileRasterSource.open(file, info, host.gdal(), target, new FileRasterSource.OpenCallback() {
+            @Override
+            public void opened(FileRasterSource source) {
+                add("datei:" + file.getAbsolutePath(), source);
+            }
+
+            @Override
+            public void failed(String problem) {
+                host.status(file.getName() + " nicht auf der Karte: " + problem);
+            }
+        });
+    }
+
+    private RasterLayer add(String id, RasterSource source) {
+        String name = source.getMeta().getLabel();
+        if (!source.getMeta().isGeoreferenced()) {
+            host.status(name + " hat keine Georeferenz und kann nicht auf die Karte. "
+                    + "SDO_GEOR.georeference gibt einem GeoRaster seine Lage");
+            source.dispose();
+            return null;
+        }
+        RasterLayer layer = model.showRaster(id, name, source);
+        host.showMap();
+        if (!model.fits(layer)) {
+            host.status(name + " wird nicht dargestellt: " + LayerList.space(layer) + ", die Karte ist " + model.spaceText());
+            return layer;
+        }
+        if (view.getCanvas().getWidth() > 0) {
+            view.getCanvas().zoomTo(layer);
+        } else {
+            view.getCanvas().fit();
+        }
+        String note = source instanceof FileRasterSource && !((FileRasterSource) source).getNote().isEmpty()
+                ? " (" + ((FileRasterSource) source).getNote() + ")" : "";
+        host.status(name + " auf der Karte: " + source.getMeta().summary() + note);
         return layer;
     }
 

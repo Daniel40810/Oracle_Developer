@@ -12,6 +12,7 @@ import com.dan.ficons.custom.FIconCustomPlan;
 import com.dan.ficons.custom.FIconCustomPlay;
 import com.dan.ficons.custom.FIconCustomPlug;
 import com.dan.ficons.custom.FIconCustomPrompt;
+import com.dan.ficons.custom.FIconCustomRaster;
 import com.dan.ficons.custom.FIconCustomScript;
 import com.dan.ficons.custom.FIconCustomSheet;
 import com.dan.ficons.custom.FIconCustomStop;
@@ -40,6 +41,7 @@ import com.dan.oradev.meta.CatalogNode;
 import com.dan.oradev.meta.ObjectView;
 import com.dan.oradev.meta.ObjectViews;
 import com.dan.oradev.grid.ResultGrid;
+import com.dan.oradev.gdal.GdalSetup;
 import com.dan.oradev.geo.Geometry;
 import com.dan.oradev.map.MapLayer;
 import com.dan.oradev.map.MapLink;
@@ -58,6 +60,11 @@ import com.dan.oradev.ps.PsConsoleView;
 import com.dan.oradev.ps.PsManager;
 import com.dan.oradev.ps.PsScript;
 import com.dan.oradev.ps.PsSession;
+import com.dan.oradev.raster.RasterFile;
+import com.dan.oradev.raster.RasterRef;
+import com.dan.oradev.raster.RasterSql;
+import com.dan.oradev.raster.RasterTarget;
+import com.dan.oradev.raster.RasterView;
 import com.dan.oradev.sheet.Worksheet;
 import com.dan.oradev.snip.Snippet;
 import com.dan.oradev.snip.SnippetInsert;
@@ -117,6 +124,7 @@ public final class MainWindow implements ConnectionsView.Actions {
     public static final String VIEW_SNIPPETS = "snippets";
     public static final String VIEW_PLAN = "plan";
     public static final String VIEW_COCKPIT = "cockpit";
+    public static final String VIEW_RASTER = "raster";
 
     /** „SELECT * FROM tabelle": eine solche Ebene gilt den Werkzeugen als Tabelle, alles andere als Abfrage. */
     private static final Pattern PLAIN_TABLE = Pattern.compile("(?is)^\\s*select\\s+\\*\\s+from\\s+([\\w$#.\"]+)\\s*;?\\s*$");
@@ -150,6 +158,8 @@ public final class MainWindow implements ConnectionsView.Actions {
     private final PsBridge psBridge;
     private final PlanView planView = new PlanView();
     private final CockpitView cockpitView;
+    private final GdalSetup gdalSetup;
+    private final RasterView rasterView;
     private final SnippetStore snippetStore = new SnippetStore();
     private final SnippetView snippetView;
     private SnippetPopup snippetPopup;
@@ -221,6 +231,18 @@ public final class MainWindow implements ConnectionsView.Actions {
             @Override
             public void status(String text) {
                 status.setMessage(text);
+            }
+
+            @Override
+            public SqlRunner runner() {
+                OraSession s = manager.getActive();
+                return s == null ? null : sheets.runner(s.getProfile().getId());
+            }
+
+            @Override
+            public GdalSetup gdal() {
+                // dieselben Installationen, die die Rasteransicht zeigt
+                return rasterView.getSetup();
             }
         });
         mapLink.attach(sheets.getResultView(),
@@ -303,6 +325,8 @@ public final class MainWindow implements ConnectionsView.Actions {
                 addPowerShellButton(grid);
             }
         });
+        this.gdalSetup = new GdalSetup(settings);
+        this.rasterView = new RasterView(new RasterHost(), gdalSetup);
         addPowerShellButton(sheets.getResultView());
         psSession.addListener(new PsSession.Listener() {
             @Override
@@ -339,6 +363,11 @@ public final class MainWindow implements ConnectionsView.Actions {
         mapView.getCanvas().setViewListener(spatialView::viewChanged);
         mapView.getCanvas().setContextHandler(this::mapMenu);
         mapView.getLayerList().setFix(this::offerTransform);
+        mapView.getLayerList().setScriptTarget(sql -> {
+            Worksheet ws = sheets.newWorksheet(null);
+            ws.getEditor().insert(sql);
+            status.setMessage("Pyramiden: Das Skript steht in " + ws.getName() + ". Es läuft erst, wenn du es ausführst.");
+        });
         this.objects = new ObjectViews(dock, manager, sheets::runner, new ObjectView.Host() {
             @Override
             public void status(String text) {
@@ -569,6 +598,14 @@ public final class MainWindow implements ConnectionsView.Actions {
             toPowerShell(ov != null && ov.getCurrentGrid() != null && ov.getCurrentResult() != null
                     ? ov.getCurrentGrid() : sheets.getResultView());
         }).hilfe("Legt das sichtbare Ergebnis als $ergebnis in die PowerShell-Sitzung, eine Eigenschaft je Spalte");
+        neu("view.raster", "Ansicht", "Raster-Werkzeuge", "ctrl shift R", () -> openRaster(RasterView.PILL_IMPORT))
+                .hilfe("Rasterdateien als GeoRaster laden, über die Sitzung oder mit GDAL; Katalog und GDAL-Installationen");
+        neu("raster.import", "Raster", "Rasterdatei laden …", null, () -> openRaster(RasterView.PILL_IMPORT))
+                .hilfe("Datei wählen, Plan lesen, laden: Jeder GDAL-Aufruf und das SQL stehen vorher da");
+        neu("raster.catalog", "Raster", "GeoRaster-Katalog", null, () -> openRaster(RasterView.PILL_CATALOG))
+                .hilfe("Die Tabellen des Schemas mit GeoRaster-Spalte; Einzelheiten und Prüfung als Abfrage im Worksheet");
+        neu("raster.gdal", "Raster", "GDAL-Installationen", null, () -> openRaster(RasterView.PILL_GDAL))
+                .hilfe("Welche GDAL-Stände der Rechner hat und welcher wofür genommen wird");
         for (final SpatialTool tool : SpatialTool.values()) {
             neu("spatial." + tool.name().toLowerCase(java.util.Locale.ROOT), "Spatial", tool.getTitle(), null,
                     () -> openTool(tool)).hilfe(tool.getHint());
@@ -739,6 +776,130 @@ public final class MainWindow implements ConnectionsView.Actions {
         return gone;
     }
 
+    // ------------------------------------------------------------------ Raster
+
+    /** Öffnet den Werkzeugkasten für Raster mit einem seiner Abschnitte. */
+    public void openRaster(int pill) {
+        boolean wasOpen = dock.isOpen(VIEW_RASTER);
+        openView(VIEW_RASTER);
+        rasterView.getPills().select(pill);
+        if (!wasOpen) {
+            rasterView.connectionChanged();
+        }
+    }
+
+    /** Was der Werkzeugkasten für Raster von Verbindung und Worksheets braucht. */
+    private final class RasterHost implements RasterView.Host {
+        @Override
+        public SqlRunner runner() {
+            OraSession s = manager.getActive();
+            return s == null ? null : sheets.runner(s.getProfile().getId());
+        }
+
+        @Override
+        public String user() {
+            OraSession s = manager.getActive();
+            return s == null ? "" : s.getProfile().getUser();
+        }
+
+        @Override
+        public String gdalDatabase() {
+            OraSession s = manager.getActive();
+            if (s == null) {
+                return null;
+            }
+            ConnectionProfile p = s.getProfile();
+            // rechner:port/dienst braucht keine tnsnames.ora; eine SID lässt sich so nicht nennen, dann bleibt ihr Name als Alias
+            return p.isSid() || p.getHost().isEmpty() ? p.getService() : p.getHost() + ":" + p.getPort() + "/" + p.getService();
+        }
+
+        @Override
+        public char[] password() {
+            OraSession s = manager.getActive();
+            if (s == null) {
+                return null;
+            }
+            ConnectionProfile p = s.getProfile();
+            if (p.isSavePassword()) {
+                try {
+                    char[] pw = vault.load(p.getId());
+                    if (pw != null && pw.length > 0) {
+                        return pw;
+                    }
+                } catch (Exception ex) {
+                    AppLog.warn("Gemerktes Passwort nicht lesbar: " + ConnectionManager.describeError(ex));
+                }
+            }
+            // nicht gemerkt: einmal fragen, nichts ablegen
+            return PasswordPrompt.ask(frame, p);
+        }
+
+        @Override
+        public void toWorksheet(String title, String sql, boolean run) {
+            Worksheet ws = sheets.newWorksheet(null);
+            ws.getEditor().insert(sql);
+            if (run) {
+                sheets.run(ws);
+            } else {
+                status.setMessage(title + ": steht in " + ws.getName() + ". Es läuft erst, wenn du es ausführst.");
+            }
+        }
+
+        @Override
+        public void status(String text) {
+            status.setMessage(text);
+        }
+
+        @Override
+        public void hint(String text) {
+            MainWindow.this.hint(text);
+        }
+
+        @Override
+        public Window window() {
+            return frame;
+        }
+
+        @Override
+        public void changed() {
+            sheets.refreshTransactionState();
+        }
+
+        @Override
+        public void toMap(File file, RasterFile info) {
+            mapLink.showFile(file, info);
+        }
+
+        @Override
+        public void loadedToMap(final RasterTarget target, final String id) {
+            SqlRunner r = runner();
+            if (r == null) {
+                status.setMessage("Nicht verbunden");
+                return;
+            }
+            r.query(RasterSql.refOf(target, id), 2, new SqlRunner.RowsCallback() {
+                @Override
+                public void rows(List<String[]> rows) {
+                    try {
+                        if (rows.isEmpty() || rows.get(0)[0] == null) {
+                            status.setMessage("In " + target.getTable() + " gibt es kein Raster mit " + target.getIdColumn() + " = " + id);
+                            return;
+                        }
+                        mapLink.showRaster(new RasterRef(rows.get(0)[0], Long.parseLong(rows.get(0)[1].trim())),
+                                target.getTable() + " · " + id);
+                    } catch (NumberFormatException ex) {
+                        status.setMessage("Der Verweis auf das Raster ließ sich nicht lesen");
+                    }
+                }
+
+                @Override
+                public void failed(OraError error) {
+                    status.setMessage("Raster nicht gefunden: " + error.firstLine());
+                }
+            });
+        }
+    }
+
     // ------------------------------------------------------------------ Spatial-Werkzeuge
 
     /** Öffnet den Werkzeugkasten mit einem Werkzeug. */
@@ -798,8 +959,7 @@ public final class MainWindow implements ConnectionsView.Actions {
 
         @Override
         public int mapSrid() {
-            MapLayer lead = mapView.getModel().getLeader();
-            return lead == null ? 0 : lead.getSrid();
+            return mapView.getModel().getSrid();
         }
 
         @Override
@@ -822,14 +982,14 @@ public final class MainWindow implements ConnectionsView.Actions {
 
     /** Doppelklick auf eine nicht dargestellte Ebene: Umrechnen ins System der Karte anbieten. */
     private void offerTransform(MapLayer layer) {
-        MapLayer lead = mapView.getModel().getLeader();
-        if (lead == null) {
+        if (!mapView.getModel().hasSpace()) {
             return;
         }
+        int srid = mapView.getModel().getSrid();
         openTool(SpatialTool.TRANSFORM);
         spatialView.setSource(layer.getName());
-        spatialView.setTargetSrid(String.valueOf(lead.getSrid()));
-        status.setMessage(layer.getName() + " lässt sich nach SRID " + lead.getSrid() + " umrechnen: „Ausführen“ im Werkzeug");
+        spatialView.setTargetSrid(String.valueOf(srid));
+        status.setMessage(layer.getName() + " lässt sich nach SRID " + srid + " umrechnen: „Ausführen“ im Werkzeug");
     }
 
     /** Rechtsklick auf die Karte. */
@@ -944,6 +1104,7 @@ public final class MainWindow implements ConnectionsView.Actions {
         bar("tx.rollback", new FIconCustomUndo(), "Rollback");
         commandBar.addDivider();
         bar("map.add", new FIconCustomMap(), "Karte");
+        bar("view.raster", new FIconCustomRaster(), "Raster");
         bar("view.cockpit", new FIconCustomGauge(), "Cockpit");
 
         if (settings.getInt("view." + VIEW_CONNECTIONS + ".open", 1) == 1) {
@@ -961,7 +1122,7 @@ public final class MainWindow implements ConnectionsView.Actions {
         if (settings.getInt("view." + VIEW_MAP + ".open", 0) == 1) {
             openView(VIEW_MAP);
         }
-        for (String id : new String[] {VIEW_SPATIAL, VIEW_CONSOLE, VIEW_SNIPPETS, VIEW_PLAN, VIEW_COCKPIT}) {
+        for (String id : new String[] {VIEW_SPATIAL, VIEW_CONSOLE, VIEW_SNIPPETS, VIEW_PLAN, VIEW_COCKPIT, VIEW_RASTER}) {
             if (settings.getInt("view." + id + ".open", 0) == 1) {
                 openView(id);
             }
@@ -1031,6 +1192,9 @@ public final class MainWindow implements ConnectionsView.Actions {
             @Override
             public void activeSessionChanged(OraSession session) {
                 status.setSession(session);
+                if (dock.isOpen(VIEW_RASTER)) {
+                    rasterView.connectionChanged();
+                }
             }
         });
         dock.addDockListener(new DockListener() {
@@ -1127,6 +1291,9 @@ public final class MainWindow implements ConnectionsView.Actions {
                     DockPane.storedZone(settings, id, DockZone.RIGHT));
         } else if (VIEW_COCKPIT.equals(id)) {
             dock.addView(new DockView(id, "Cockpit", cockpitView, new FIconCustomGauge(), true),
+                    DockPane.storedZone(settings, id, DockZone.CENTER));
+        } else if (VIEW_RASTER.equals(id)) {
+            dock.addView(new DockView(id, "Raster", rasterView, new FIconCustomRaster(), true),
                     DockPane.storedZone(settings, id, DockZone.CENTER));
         } else if (VIEW_SPATIAL.equals(id)) {
             dock.addView(new DockView(id, "Spatial", spatialView, new FIconCustomMap(), true),
@@ -1404,7 +1571,7 @@ public final class MainWindow implements ConnectionsView.Actions {
             settings.putInt("window.height", frame.getHeight());
             for (String id : new String[] {VIEW_START, VIEW_CONNECTIONS, VIEW_LOG, WorksheetManager.VIEW_RESULT,
                 WorksheetManager.VIEW_OUTPUT, WorksheetManager.VIEW_HISTORY, VIEW_MAP, VIEW_SPATIAL, VIEW_CONSOLE,
-                VIEW_SNIPPETS, VIEW_PLAN, VIEW_COCKPIT}) {
+                VIEW_SNIPPETS, VIEW_PLAN, VIEW_COCKPIT, VIEW_RASTER}) {
                 settings.putInt("view." + id + ".open", dock.isOpen(id) ? 1 : 0);
             }
             sheets.saveSession(settings);
@@ -1449,4 +1616,6 @@ public final class MainWindow implements ConnectionsView.Actions {
     public PsBridge getPsBridge() { return psBridge; }
     public PlanView getPlanView() { return planView; }
     public CockpitView getCockpitView() { return cockpitView; }
+    public RasterView getRasterView() { return rasterView; }
+    public GdalSetup getGdalSetup() { return gdalSetup; }
 }

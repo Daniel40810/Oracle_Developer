@@ -1,5 +1,6 @@
 package com.dan.oradev.map;
 
+import com.dan.oradev.raster.RasterSource;
 import com.dan.oradev.sql.ResultCursor;
 
 import java.awt.Color;
@@ -26,6 +27,7 @@ public final class MapModel {
         0xFB923C};
 
     private final List<MapLayer> layers = new ArrayList<MapLayer>();
+    private final List<RasterLayer> rasters = new ArrayList<RasterLayer>();
     private final List<Listener> listeners = new ArrayList<Listener>();
     private MapLayer selectedLayer;
     private int selectedRow = -1;
@@ -108,6 +110,123 @@ public final class MapModel {
         for (MapLayer l : new ArrayList<MapLayer>(layers)) {
             remove(l);
         }
+        for (RasterLayer r : new ArrayList<RasterLayer>(rasters)) {
+            remove(r);
+        }
+    }
+
+    // ------------------------------------------------------------------ Raster
+
+    /** Die Rasterebenen von unten nach oben; sie liegen alle unter den Geometrien. */
+    public List<RasterLayer> getRasters() {
+        return Collections.unmodifiableList(rasters);
+    }
+
+    public RasterLayer findRaster(String id) {
+        for (RasterLayer r : rasters) {
+            if (r.getId().equals(id)) {
+                return r;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Legt eine Rasterebene an und lädt ihre Übersicht. Gibt es schon eine
+     * Ebene derselben Quelle, tritt die neue an ihre Stelle und übernimmt
+     * Darstellung und Sichtbarkeit.
+     */
+    public RasterLayer showRaster(String id, String name, RasterSource source) {
+        final RasterLayer layer = new RasterLayer(id, name, source);
+        layer.setChangeListener(this::fireLayers);
+        RasterLayer old = findRaster(id);
+        if (old != null) {
+            layer.setVisible(old.isVisible());
+            layer.getStyle().setPalette(old.getStyle().getPalette());
+            layer.getStyle().setHillshade(old.getStyle().isHillshade());
+            layer.getStyle().setOpacity(old.getStyle().getOpacity());
+            rasters.set(rasters.indexOf(old), layer);
+            old.dispose();
+        } else {
+            rasters.add(layer);
+        }
+        layer.start();
+        fireLayers();
+        return layer;
+    }
+
+    public void remove(RasterLayer layer) {
+        if (rasters.remove(layer)) {
+            layer.dispose();
+            fireLayers();
+        }
+    }
+
+    public void setVisible(RasterLayer layer, boolean visible) {
+        if (layer.isVisible() != visible) {
+            layer.setVisible(visible);
+            fireLayers();
+        }
+    }
+
+    /** Die Rasterebene, die das Koordinatensystem der Karte bestimmt: die unterste mit Georeferenz. */
+    public RasterLayer getRasterLeader() {
+        for (RasterLayer r : rasters) {
+            if (r.getMeta().isGeoreferenced()) {
+                return r;
+            }
+        }
+        return null;
+    }
+
+    /** {@code true}, wenn die Rasterebene ins Koordinatensystem der Karte passt. */
+    public boolean fits(RasterLayer layer) {
+        if (!layer.getMeta().isGeoreferenced()) {
+            return false;
+        }
+        RasterLayer lead = getRasterLeader();
+        if (lead == null || lead == layer) {
+            return true;
+        }
+        if (lead.isGeodetic() != layer.isGeodetic()) {
+            return false;
+        }
+        return lead.isGeodetic() || lead.getSrid() == layer.getSrid();
+    }
+
+    // ------------------------------------------------------------------ Koordinatensystem
+
+    /** {@code true}, sobald eine Ebene das Koordinatensystem der Karte festlegt. */
+    public boolean hasSpace() {
+        return getRasterLeader() != null || getLeader() != null;
+    }
+
+    /**
+     * SRID der Karte. Raster gehen vor: Geometrien lassen sich in SQL
+     * umrechnen, ein Raster nicht ohne Weiteres.
+     */
+    public int getSrid() {
+        RasterLayer r = getRasterLeader();
+        if (r != null) {
+            return r.getSrid();
+        }
+        MapLayer lead = getLeader();
+        return lead == null ? 0 : lead.getSrid();
+    }
+
+    /** Das Koordinatensystem der Karte in Worten. */
+    public String spaceText() {
+        if (!hasSpace()) {
+            return "unbestimmt";
+        }
+        return spaceText(isGeodetic(), getSrid());
+    }
+
+    static String spaceText(boolean geodetic, int srid) {
+        if (geodetic) {
+            return "Länge/Breite (SRID " + srid + ")";
+        }
+        return srid == 0 ? "eben, ohne SRID" : "eben (SRID " + srid + ")";
     }
 
     public void setVisible(MapLayer layer, boolean visible) {
@@ -120,7 +239,11 @@ public final class MapModel {
         }
     }
 
-    /** Die Ebene, deren Koordinatensystem die Karte bestimmt: die unterste mit gelesener Geometrie. */
+    /**
+     * Die unterste Ebene mit gelesener Geometrie. Sie bestimmt das
+     * Koordinatensystem der Karte, solange kein Raster darauf liegt; für die
+     * Karte als Ganzes gelten {@link #hasSpace()}, {@link #getSrid()} und {@link #isGeodetic()}.
+     */
     public MapLayer getLeader() {
         for (MapLayer l : layers) {
             if (l.isSpaceKnown()) {
@@ -135,18 +258,35 @@ public final class MapModel {
      * Umgerechnet wird nicht: Grad passt zu Grad, ein ebenes System nur zu sich selbst.
      */
     public boolean fits(MapLayer layer) {
-        MapLayer lead = getLeader();
-        if (lead == null || lead == layer || !layer.isSpaceKnown()) {
+        if (!layer.isSpaceKnown()) {
             return true;
         }
-        if (lead.isGeodetic() != layer.isGeodetic()) {
+        boolean geodetic;
+        int srid;
+        RasterLayer raster = getRasterLeader();
+        if (raster != null) {
+            geodetic = raster.isGeodetic();
+            srid = raster.getSrid();
+        } else {
+            MapLayer lead = getLeader();
+            if (lead == null || lead == layer) {
+                return true;
+            }
+            geodetic = lead.isGeodetic();
+            srid = lead.getSrid();
+        }
+        if (geodetic != layer.isGeodetic()) {
             return false;
         }
-        return lead.isGeodetic() || lead.getSrid() == layer.getSrid();
+        return geodetic || srid == layer.getSrid();
     }
 
     /** {@code true}, wenn die Karte in Länge/Breite arbeitet. */
     public boolean isGeodetic() {
+        RasterLayer raster = getRasterLeader();
+        if (raster != null) {
+            return raster.isGeodetic();
+        }
         MapLayer lead = getLeader();
         return lead != null && lead.isGeodetic();
     }

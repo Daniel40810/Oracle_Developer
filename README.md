@@ -34,6 +34,7 @@ Geschrieben in Java 21 mit Swing, auf den eigenen Bibliotheken [**FStyle**](http
 |---|---|
 | **SQL** | Worksheet mit Hervorhebung, Skriptlauf, Ergebnis seitenweise, Historie, Schemabaum, Objektansichten, PL/SQL mit Fehlerliste |
 | **Spatial** | Geometrien im Ergebnis erkannt, Karte mit Ebenen, Auswahl zwischen Tabelle und Karte gekoppelt, zehn Werkzeuge, die SQL erzeugen |
+| **Raster** | Rasterdateien als GeoRaster laden, über die Sitzung oder mit GDAL; GeoRaster und Rasterdateien als Ebene auf der Karte, mit Farbverlauf und Schummerung; Katalog der GeoRaster, GDAL-Installationen des Rechners |
 | **PowerShell** | Skripte und Konsole in einer bleibenden Sitzung; `sql '…'` fragt die offene Verbindung ab, `Out-OraGrid` füllt die Ergebnisfläche |
 | **Dazu** | 225 Schnipsel mit Standardanweisungen, Plan-Graph, DBA-Cockpit, Befehlspalette, zwei Themen, Paketierung als `.exe` |
 
@@ -85,6 +86,36 @@ eigene Ebene mit eigener Farbe.
   dem Klassenpfad.
 - Im Baum bringt „Auf Karte zeigen" eine Tabelle direkt auf die Karte.
 
+**Raster auf der Karte**
+
+<p align="center">
+  <img src="docs/bilder/karte_raster.png" width="920" alt="Ein GeoRaster aus dem Ergebnis als Ebene auf der Karte">
+</p>
+
+Enthält ein Ergebnis eine Spalte vom Typ `SDO_GEORASTER`, steht unter dem Grid der Knopf „Raster". Er legt das
+Raster der gewählten Zeile als Ebene auf die Karte, unter die Geometrien. Dasselbe geht aus den „Einzelheiten" des
+Rasterkatalogs (Spalten `RDT` und `RASTER_ID`) und für Dateien mit „Datei auf Karte" in der Rasteransicht.
+
+| | |
+|---|---|
+| Woher die Zellen kommen | `SDO_GEOR.getRasterSubset` über die offene Sitzung: je Blick ein Fenster in Koordinaten des Rasters, auf der Pyramidenstufe, die zum Zoom passt. Ohne GDAL, ohne zweite Verbindung |
+| Was geladen wird | zuerst eine Übersicht des ganzen Rasters, beim Hineinzoomen der sichtbare Ausschnitt mit etwas Rand. Schieben im Rand lädt nichts nach |
+| Ein Band | Farbverlauf (Höhe, Grau, Spektrum, Labor) über den Wertebereich der Übersicht, dazu Schummerung mit Licht von Nordwesten |
+| Drei und mehr Bänder | die ersten drei als Rot, Grün, Blau |
+| Ebenenliste | Rechtsklick auf die Zeile des Rasters: Farbverlauf, Schummerung, Deckkraft, Zoom, Entfernen |
+| Unter der Maus | Koordinaten und der Zellwert |
+
+- **Koordinatensystem:** Liegt ein Raster auf der Karte, bestimmt es ihr Koordinatensystem. Geometrien in einem
+  anderen System meldet die Ebenenliste mit „Doppelklick rechnet um" (Werkzeug „Umrechnen" mit dem SRID des
+  Rasters). Raster in Länge/Breite zeichnet die Karte in Mercator.
+- **Pyramiden:** Ohne Pyramiden muss die Datenbank für jede Übersicht das ganze Raster liefern; ab etwa 380 MB
+  lehnt das Programm ab und nennt den Grund. Das Menü der Ebene legt das Skript für
+  `SDO_GEOR.generatePyramid` ins Worksheet.
+- **Dateien:** Ein unkomprimiertes TIFF in Streifen liest das Programm selbst. Alles andere wandelt GDAL vorher
+  in eine Zwischendatei um; hat die Karte schon ein anderes Koordinatensystem, rechnet GDAL die Datei dafür um.
+- **Nach dem Laden** zeigt „Geladenes auf Karte" in der Rasteransicht das eben geladene GeoRaster.
+- **Ohne Georeferenz** kommt ein Raster nicht auf die Karte; die Meldung nennt `SDO_GEOR.georeference`.
+
 ### Spatial-Werkzeuge
 
 <p align="center">
@@ -109,6 +140,48 @@ der Karte oder eine Tabelle; Bezug ist die gewählte Geometrie, die Kartenmitte 
 
 Die beiden letzten verändern die Datenbank. Sie gehen deshalb immer als Skript ins Worksheet und laufen erst,
 wenn du sie dort ausführst.
+
+### Raster und GDAL
+
+<p align="center">
+  <img src="docs/bilder/raster.png" width="920" alt="Werkzeugkasten Raster mit dem Plan eines Imports">
+</p>
+
+Strg+Umschalt+R öffnet den Werkzeugkasten für Raster. Er lädt eine Rasterdatei als `SDO_GEORASTER` und zeigt vorher
+den ganzen Plan: jeden GDAL-Aufruf und das SQL.
+
+| Abschnitt | Inhalt |
+|---|---|
+| Import | Datei wählen, Auskunft lesen (Größe, Bänder, Zelltyp, EPSG-Nummer, NODATA), Ziel und Weg wählen, laden |
+| Verlauf | Was die Läufe gemeldet haben, mit den Ausgaben von GDAL |
+| Katalog | Tabellen des Schemas mit GeoRaster-Spalte; „Einzelheiten" und „Prüfen" legen ihre Abfrage ins Worksheet |
+| GDAL | Die Installationen des Rechners: Version, Treiber, Aufgabe |
+
+**Zwei Wege in die Datenbank:**
+
+| | Über die Sitzung | Über den GDAL-Treiber |
+|---|---|---|
+| Wie | Die Datei geht als BLOB über die offene Verbindung; `SDO_GEOR.importFrom` liest sie in der Datenbank | `gdal_translate -of GeoRaster` schreibt über eine eigene Verbindung |
+| Braucht | nur die Verbindung | ein GDAL mit GeoRaster-Treiber und das Passwort der Verbindung |
+| Transaktion | die der Worksheets: F11 schreibt fest, F12 nimmt zurück | GDAL schreibt selbst fest |
+| Liest | TIFF, PNG, BMP, GIF; alles andere wandelt die Vorstufe | alles, was GDAL liest |
+| Gedacht für | kleine und mittlere Raster | große Raster |
+
+- **Georeferenz und NODATA:** Lage, SRID und der Wert für „keine Daten" kommen aus der Datei-Auskunft. Der Weg
+  über die Sitzung setzt sie mit `SDO_GEOR.georeference` und `SDO_GEOR.addNODATA`; die Zahlen stehen im Plan.
+- **Vorstufe:** GDAL wandelt eine Datei vorher in ein unkomprimiertes GeoTIFF in Streifen und rechnet sie auf
+  Wunsch in ein anderes Koordinatensystem um („Umrechnen nach EPSG"). Komprimierte TIFF lehnt Oracle beim Import
+  über die Sitzung ab (IMG-00705); für sie ist die Vorstufe vorbelegt.
+- **Neue Tabelle:** „Tabelle anlegen" legt das Skript ins Worksheet: Tabelle mit Sequence und Trigger,
+  Rasterdatentabelle. Geladen wird erst, wenn es die Tabelle gibt.
+- **Passwort:** Der GeoRaster-Treiber verlangt es im Verbindungsstring. In Vorschau und Verlauf steht `***`. Es
+  kommt aus dem Tresor oder wird einmal erfragt.
+- **Mehrere GDAL nebeneinander:** Jeder Lauf bekommt die Umgebung seiner Installation (Suchpfad,
+  `GDAL_DRIVER_PATH`, `GDAL_DATA`, `PROJ_LIB`). Systemweit gesetzte Variablen einer anderen Installation stören so
+  nicht. Für Auskunft und Vorstufe nimmt das Programm die neueste Installation, fürs Laden eine mit
+  GeoRaster-Treiber. Dazu setzt es `NLS_LANG` auf Punkt als Dezimalzeichen und UTF-8: Mit deutschem Gebiet
+  scheitert der GeoRaster-Treiber sonst am NODATA-Wert (ORA-06502), und Umlaute kämen verstümmelt an.
+- **Ohne GDAL** bleibt der Weg über die Sitzung für TIFF: Die Auskunft kommt dann aus dem Kopf der Datei.
 
 ### PowerShell und die Brücke zur Datenbank
 
@@ -199,6 +272,7 @@ jeden Befehl über seinen Namen.
 | F8 | Historie | | Strg+Umschalt+P | Neues PowerShell-Skript |
 | Strg+N / O / S | Neu, Öffnen, Speichern | | Strg+Umschalt+N | Neue Verbindung |
 | Strg+K | Befehlspalette | | Strg+T | Thema wechseln |
+| Strg+Umschalt+R | Raster-Werkzeuge | | | |
 
 Ansichten: Alt+0 Start · Alt+1 Verbindungen · Alt+2 Protokoll · Alt+3 Ergebnis · Alt+4 Ausgabe · Alt+5 Karte ·
 Alt+6 Spatial · Alt+7 PowerShell-Konsole · Alt+8 Plan-Graph · Alt+9 Cockpit
@@ -247,7 +321,7 @@ Alles liegt lokal unter `%APPDATA%\OracleDeveloper`, damit das Programm auch ohn
 |---|---|
 | `connections.properties` | Verbindungsprofile, ohne Passwörter |
 | `vault.properties` | Passwörter, nur bei „Passwort merken", verschlüsselt über Windows DPAPI für den angemeldeten Benutzer |
-| `settings.properties` | Fenster, Zonen, Thema, offene Ansichten |
+| `settings.properties` | Fenster, Zonen, Thema, offene Ansichten, von Hand genannte GDAL-Ordner (`gdal.dirs`) |
 | `history.log` | Historie der Anweisungen |
 | `sheets`, `scripts` | ungespeicherte Worksheets und Skripte der letzten Sitzung |
 | `snippets` | eigene Schnipsel |
@@ -260,7 +334,7 @@ Die System-Property `oradev.home` lenkt den Ordner um, `oradev.powershell` legt 
 
 Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 fehlgeschlagen".
 
-**Ohne Datenbank und ohne PowerShell** – Stellvertreter antworten an ihrer Stelle:
+**Ohne Datenbank, ohne PowerShell und ohne GDAL** – Stellvertreter antworten an ihrer Stelle:
 
 | Klasse | Prüft | Prüfungen |
 |---|---|---|
@@ -271,6 +345,8 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase5SmokeTest` | Spatial-Werkzeuge | 79 |
 | `Phase6SmokeTest` | PowerShell-Sitzung, Skripte, Konsole | 85 |
 | `Phase7SmokeTest` | Brücke, Plan-Graph, Cockpit | 76 |
+| `Phase8SmokeTest` | GDAL-Unterbau, Datei-Auskunft, Importwege, Werkzeugkasten Raster | 120 |
+| `Phase9SmokeTest` | Zellen lesen, Darstellung, GeoRaster und Datei als Quelle, Rasterebene, Karte, Kopplung ans Grid | 127 |
 | `SnippetSmokeTest` | Schnipsel und Programmsymbol | 36 |
 
 **Gegen die echte Umgebung** – das Passwort wird abgefragt, Profile mit SYSDBA-Rolle werden abgelehnt:
@@ -283,6 +359,8 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase5DbCheck` | das SQL der Spatial-Werkzeuge | legt `ORADEV_CHECK_S5` mit Metadaten und Index an und räumt sie wieder ab |
 | `Phase6PsCheck` | die Sitzung gegen das echte PowerShell | nichts |
 | `Phase7Check` | Brücke, Plan-Graph und Cockpit gegen PowerShell und Datenbank | nichts |
+| `Phase8Check` | GDAL-Installationen, Datei-Auskunft, Vorstufe; Katalog; beide Importwege | fragt vor dem Schreiben; legt dann `ORADEV_P8_CHECK` mit Rasterdatentabelle, Sequence und Trigger an, lädt zwei kleine Raster und räumt alles wieder ab |
+| `Phase9Check` | Dateien als Quelle der Karte; die vorhandenen GeoRaster, gelesen wie von der Karte; Zellwerte und Lage gegen Raster mit bekanntem Inhalt, auf Stufe 0 und in den Pyramiden | fragt vor dem Schreiben; legt dann `ORADEV_P9_CHECK` mit Rasterdatentabelle, Sequence und Trigger an, lädt vier kleine Raster und räumt alles wieder ab |
 
 ---
 
@@ -298,7 +376,9 @@ Alles liegt unter `com.dan.oradev`; Bezeichner sind englisch, Kommentare und Obe
 | `sql` | Ausführung auf einem Faden je Sitzung, Skriptzerlegung, Ergebnis, Fehler, Bindevariablen |
 | `editor`, `grid`, `sheet` | Editor mit Hervorhebung, Ergebnis-Grid, Worksheets, Ausgabe, Historie |
 | `meta` | Katalogabfragen und Objektansichten |
-| `geo`, `map`, `spatial` | Lesen von `SDO_GEOMETRY`, Karte mit Ebenen, Werkzeuge |
+| `geo`, `map`, `spatial` | Lesen von `SDO_GEOMETRY`, Karte mit Ebenen für Geometrien und Raster, Werkzeuge |
+| `gdal` | GDAL-Installationen finden und prüfen, Umgebung je Lauf, Prozesslauf mit Fortschritt, JSON-Leser |
+| `raster` | Datei-Auskunft, TIFF-Kopf, SQL für GeoRaster, Plan und Ausführung eines Imports, Werkzeugkasten; Zellen lesen aus GeoRaster und TIFF, Farbverlauf und Schummerung |
 | `ps` | PowerShell-Prozess, Sitzung, Konsole, Skripte, Brücke |
 | `snip` | Schnipsel: Bibliothek, Ansicht, Auswahl an der Schreibmarke |
 | `plan`, `dba` | Plan-Graph, Cockpit |
@@ -308,6 +388,10 @@ Alles liegt unter `com.dan.oradev`; Bezeichner sind englisch, Kommentare und Obe
 zeilenweise und Base64-kodiert über die Standardkanäle; die Zeichenkodierung der Konsole spielt deshalb keine Rolle.
 Ein Abbruch stoppt den laufenden Auftrag in der Sitzung; reagiert sie nach drei Sekunden nicht, wird der Prozess
 beendet und neu gestartet.
+
+**GDAL:** läuft als eigener Prozess, nie als Bibliothek im Programm. Ein Absturz von GDAL trifft nur den Lauf. Das
+Programm steuert die klassischen Programme (`gdalinfo -json`, `gdal_translate`, `gdalwarp`), die es in jedem
+Stand gibt.
 
 **Grundsatz:** Das Programm führt nichts Veränderndes aus, das du nicht selbst ausgelöst hast. Werkzeuge, Cockpit
 und Schnipsel, die etwas ändern, erzeugen Text; PowerShell-Rezepte dieser Art tragen `-WhatIf`.
@@ -319,6 +403,18 @@ und Schnipsel, die etwas ändern, erzeugen Text; PowerShell-Rezepte dieser Art t
 - **Karte:** kein Kachelhintergrund, nur eine grobe Küstenlinie zur Orientierung. Geometrien verschiedener
   Koordinatensysteme werden nicht am Bildschirm umgerechnet; dafür gibt es das Werkzeug „Umrechnen". Gemessen wird
   auf der Kugel.
+- **Raster auf der Karte:** Raster werden nicht am Bildschirm umgerechnet: Ein GeoRaster in einem anderen
+  Koordinatensystem als die Karte wird nicht dargestellt (Dateien rechnet GDAL um). Jedes Raster liegt
+  achsparallel in seiner Ausdehnung; ein gedrehtes, nicht entzerrtes läge schief. Der Farbverlauf spannt sich
+  über den Wertebereich der Übersicht, einzelne Ausreißer in voller Auflösung können darüber hinausgehen. Dateien
+  haben keine Pyramiden: Für Übersichten liest das Programm jede n-te Zelle, ohne zu mitteln. Den Verweis einer
+  GeoRaster-Zelle auf ihre Rasterdatentabelle holt das Programm mit einem kurzen Weg zur Datenbank je Zeile, weil
+  der Treiber die Attribute ohne `xdb6.jar` nicht hergibt.
+- **Raster laden:** Der Import über die Sitzung hält die
+  Datei in der Datenbank im Speicher und liest kein BigTIFF; `SDO_GEOR.importFrom` führt Oracle ab Version 23 als
+  abgekündigt. Beim Weg über den GDAL-Treiber steht das Passwort für die Dauer des Laufs in der Befehlszeile des
+  Prozesses, und ein Passwort mit `/`, `@`, Komma, Anführungszeichen oder Leerraum kann der Treiber nicht trennen.
+  Eine Tabelle, deren Raster verschiedene SRID haben, bekommt keinen räumlichen Index auf der Ausdehnung.
 - **PowerShell:** keine Rückfragen (`Read-Host` meldet einen Fehler). Es läuft der Text des Editors, nicht die
   Datei: `$PSScriptRoot` ist leer, das Profil wird nicht geladen. Programme, die auf Eingaben warten, hängen bis zum
   Abbruch; `$null |` davor hilft. Windows PowerShell 5.1 ist vorgesehen, aber nicht geprüft.
