@@ -310,8 +310,104 @@ public final class FakeDb {
         });
     }
 
+    // ------------------------------------------------------------------ Diagramm (Phase 12)
+
+    private static final Pattern CHART = Pattern.compile(
+            "(?s)^SELECT (.+?) AS K((?:, .+? AS V\\d+)+)\n  FROM \\(\n(.*)\n\\) DIAGRAMM_Q(?:\n GROUP BY (.+))?$");
+    private static final Pattern CHART_VALUE = Pattern.compile("(SUM|COUNT|AVG|MIN|MAX)\\((\\*|DIAGRAMM_Q\\.\"(\\w+)\")\\) AS V\\d+");
+
+    /** So oft hat die Diagramm-Ansicht die Datenbank verdichten lassen. */
+    public volatile int chartQueries;
+
+    private static BigDecimal demoNumber(String column, int r) {
+        return "ID".equals(column) ? new BigDecimal(r) : new BigDecimal((r * 137 % 1900) + 60).movePointLeft(1);
+    }
+
+    /**
+     * Beantwortet die verdichtende Abfrage der Diagramm-Ansicht: gruppiert die
+     * Demo-Zeilen der inneren Abfrage so, wie Oracle es täte.
+     */
+    private ResultSet chartAnswer(String sql) throws SQLException {
+        Matcher m = CHART.matcher(sql.trim());
+        if (!m.matches()) {
+            throw new SQLException("ORA-00900: Ungültige SQL-Anweisung (Diagramm): " + sql, "42000", 900);
+        }
+        chartQueries++;
+        String keyExpr = m.group(1);
+        String inner = m.group(3);
+        // wie Oracle bei zwei gleichnamigen Spalten in der Unterabfrage
+        if (inner.toUpperCase(Locale.ROOT).contains("DOPPELT")) {
+            throw new SQLException("ORA-00918: Spalte nicht eindeutig definiert", "42000", 918);
+        }
+        Matcher g = GEN.matcher(inner);
+        int n = g.find() ? Integer.parseInt(g.group(1)) : defaultRows;
+        List<String[]> values = new ArrayList<String[]>();
+        Matcher v = CHART_VALUE.matcher(m.group(2));
+        while (v.find()) {
+            values.add(new String[] {v.group(1), v.group(3)});
+        }
+        java.util.Map<String, BigDecimal[][]> groups = new java.util.LinkedHashMap<String, BigDecimal[][]>();
+        java.util.Map<String, int[]> counts = new java.util.LinkedHashMap<String, int[]>();
+        for (int r = 1; r <= n; r++) {
+            String key;
+            if (keyExpr.startsWith("'")) {
+                key = keyExpr.substring(1, keyExpr.length() - 1);
+            } else if (keyExpr.contains("\"STREET_NAME\"")) {
+                key = STREETS[(r - 1) % STREETS.length];
+            } else if (keyExpr.contains("\"ANGELEGT\"")) {
+                String day = "2026-07-" + String.format("%02d", 1 + (r % 28));
+                key = keyExpr.contains("'YYYY-MM-DD'") ? day : keyExpr.contains("'YYYY-MM'") ? day.substring(0, 7)
+                        : keyExpr.contains("'YYYY'") ? day.substring(0, 4) : day + " 00:00:00";
+            } else if (keyExpr.contains("\"ID\"")) {
+                key = String.valueOf(r);
+            } else {
+                key = demoNumber("LENGTH_METERS", r).toPlainString();
+            }
+            BigDecimal[][] acc = groups.get(key);
+            if (acc == null) {
+                acc = new BigDecimal[values.size()][3];   // Summe, Minimum, Maximum
+                groups.put(key, acc);
+                counts.put(key, new int[1]);
+            }
+            counts.get(key)[0]++;
+            for (int i = 0; i < values.size(); i++) {
+                if (values.get(i)[1] == null) {
+                    continue;
+                }
+                BigDecimal x = demoNumber(values.get(i)[1], r);
+                acc[i][0] = acc[i][0] == null ? x : acc[i][0].add(x);
+                acc[i][1] = acc[i][1] == null ? x : acc[i][1].min(x);
+                acc[i][2] = acc[i][2] == null ? x : acc[i][2].max(x);
+            }
+        }
+        String[] names = new String[1 + values.size()];
+        names[0] = "K";
+        String[][] rows = new String[groups.size()][];
+        int at = 0;
+        for (java.util.Map.Entry<String, BigDecimal[][]> e : groups.entrySet()) {
+            String[] row = new String[names.length];
+            row[0] = e.getKey();
+            int count = counts.get(e.getKey())[0];
+            for (int i = 0; i < values.size(); i++) {
+                names[1 + i] = "V" + (i + 1);
+                String f = values.get(i)[0];
+                BigDecimal[] a = e.getValue()[i];
+                BigDecimal out = "COUNT".equals(f) ? new BigDecimal(count) : "SUM".equals(f) ? a[0] : "MIN".equals(f) ? a[1]
+                        : "MAX".equals(f) ? a[2] : a[0].divide(new BigDecimal(count), 20, java.math.RoundingMode.HALF_UP);
+                // wie der Oracle-Treiber: ohne führende Null und ohne angehängte Nullen
+                String text = out.stripTrailingZeros().toPlainString();
+                row[1 + i] = text.startsWith("0.") ? text.substring(1) : text;
+            }
+            rows[at++] = row;
+        }
+        return named(names, rows);
+    }
+
     /** Antworten auf die Katalogabfragen des Werkzeugs; {@code null}, wenn die Abfrage keine ist. */
     private ResultSet dictionary(String sql, String u) throws SQLException {
+        if (u.contains(") DIAGRAMM_Q")) {
+            return chartAnswer(sql);
+        }
         ResultSet raster = rasterDictionary(u);
         if (raster != null) {
             return raster;

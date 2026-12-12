@@ -3,6 +3,7 @@ package com.dan.oradev.app;
 import com.dan.fframe.FFrame;
 import com.dan.ficons.FIcon;
 import com.dan.ficons.FIconType;
+import com.dan.ficons.custom.FIconCustomChart;
 import com.dan.ficons.custom.FIconCustomCheck;
 import com.dan.ficons.custom.FIconCustomFolder;
 import com.dan.ficons.custom.FIconCustomLog;
@@ -45,6 +46,8 @@ import com.dan.oradev.grid.ResultGrid;
 import com.dan.oradev.gdal.GdalSetup;
 import com.dan.oradev.geo.Geometry;
 import com.dan.oradev.map.MapLayer;
+import com.dan.oradev.chart.ChartLink;
+import com.dan.oradev.chart.ChartView;
 import com.dan.oradev.map.MapLink;
 import com.dan.oradev.map.MapModel;
 import com.dan.oradev.map.MapView;
@@ -129,6 +132,7 @@ public final class MainWindow implements ConnectionsView.Actions {
     public static final String VIEW_COCKPIT = "cockpit";
     public static final String VIEW_RASTER = "raster";
     public static final String VIEW_VECTOR = "vector";
+    public static final String VIEW_CHART = "chart";
 
     /** „SELECT * FROM tabelle": eine solche Ebene gilt den Werkzeugen als Tabelle, alles andere als Abfrage. */
     private static final Pattern PLAIN_TABLE = Pattern.compile("(?is)^\\s*select\\s+\\*\\s+from\\s+([\\w$#.\"]+)\\s*;?\\s*$");
@@ -155,6 +159,8 @@ public final class MainWindow implements ConnectionsView.Actions {
     private final ObjectViews objects;
     private final MapView mapView;
     private final MapLink mapLink;
+    private final ChartView chartView;
+    private final ChartLink chartLink;
     private final SpatialView spatialView;
     private final PsSession psSession;
     private final PsManager psManager;
@@ -262,6 +268,31 @@ public final class MainWindow implements ConnectionsView.Actions {
         });
         mapLink.attach(sheets.getResultView(),
                 () -> sheets.getActive() == null ? "Ergebnis" : sheets.getActive().getName());
+        this.chartView = new ChartView(new ChartView.Host() {
+            @Override
+            public SqlRunner runner() {
+                OraSession s = manager.getActive();
+                return s == null ? null : sheets.runner(s.getProfile().getId());
+            }
+
+            @Override
+            public void status(String text) {
+                status.setMessage(text);
+            }
+        });
+        this.chartLink = new ChartLink(chartView, new ChartLink.Host() {
+            @Override
+            public void showChart() {
+                openView(VIEW_CHART);
+            }
+
+            @Override
+            public void status(String text) {
+                status.setMessage(text);
+            }
+        });
+        chartLink.attach(sheets.getResultView(),
+                () -> sheets.getActive() == null ? "Ergebnis" : sheets.getActive().getName());
         this.spatialView = new SpatialView(new SpatialHost());
         this.psManager = new PsManager(dock, psSession, new PsManager.Host() {
             @Override
@@ -337,6 +368,7 @@ public final class MainWindow implements ConnectionsView.Actions {
 
             @Override
             public void gridOpened(ResultGrid grid) {
+                chartLink.attach(grid, () -> "Cockpit");
                 addPowerShellButton(grid);
             }
         });
@@ -394,12 +426,14 @@ public final class MainWindow implements ConnectionsView.Actions {
             @Override
             public void gridOpened(ResultGrid grid, String name) {
                 mapLink.attach(grid, () -> name);
+                chartLink.attach(grid, () -> name);
                 addPowerShellButton(grid);
             }
 
             @Override
             public void gridClosed(ResultGrid grid) {
                 mapLink.detach(grid);
+                chartLink.detach(grid);
             }
         });
         connectionsView.setCatalogLoader((profileId, sql, callback) -> {
@@ -589,6 +623,10 @@ public final class MainWindow implements ConnectionsView.Actions {
             openView(VIEW_MAP);
             mapView.getCanvas().setMeasuring(!mapView.getCanvas().isMeasuring());
         }).schalter(() -> mapView.getCanvas().isMeasuring());
+        neu("view.chart", "Ansicht", "Diagramm", "ctrl shift D", () -> openView(VIEW_CHART))
+                .hilfe("Die Diagramm-Ansicht. F6 legt das sichtbare Ergebnis hinein");
+        neu("chart.add", "Ansicht", "Ergebnis als Diagramm", "F6", this::resultToChart)
+                .hilfe("Zeigt das sichtbare Ergebnis als Diagramm; die Art schlägt das Programm aus den Spalten vor");
         neu("view.plan", "Ansicht", "Plan-Graph", "alt 8", () -> openView(VIEW_PLAN))
                 .hilfe("Der Ausführungsplan als Graph. F10 im Worksheet füllt ihn");
         neu("view.cockpit", "Ansicht", "DBA-Cockpit", "alt 9", () -> {
@@ -1239,6 +1277,20 @@ public final class MainWindow implements ConnectionsView.Actions {
                 });
     }
 
+    /** F6: das Ergebnis, das gerade vorn liegt (Daten einer Objektansicht, sonst das Worksheet), als Diagramm. */
+    private void resultToChart() {
+        ObjectView ov = objects.getActive();
+        ResultGrid grid = ov == null ? null : ov.getCurrentGrid();
+        if (grid == null || grid.getResult() == null) {
+            grid = sheets.getResultView();
+        }
+        if (grid.getResult() == null) {
+            hint("Kein Ergebnis da. Erst eine Abfrage ausführen.");
+        } else {
+            chartLink.show(grid);
+        }
+    }
+
     /** F7: das Ergebnis, das gerade vorn liegt (Daten einer Objektansicht, sonst das Worksheet), auf die Karte. */
     private void resultToMap() {
         ObjectView ov = objects.getActive();
@@ -1291,6 +1343,7 @@ public final class MainWindow implements ConnectionsView.Actions {
         bar("tx.rollback", new FIconCustomUndo(), "Rollback");
         commandBar.addDivider();
         bar("map.add", new FIconCustomMap(), "Karte");
+        bar("chart.add", new FIconCustomChart(), "Diagramm");
         bar("view.raster", new FIconCustomRaster(), "Raster");
         bar("view.vector", new FIconCustomVector(), "Vektor");
         bar("view.cockpit", new FIconCustomGauge(), "Cockpit");
@@ -1310,7 +1363,7 @@ public final class MainWindow implements ConnectionsView.Actions {
         if (settings.getInt("view." + VIEW_MAP + ".open", 0) == 1) {
             openView(VIEW_MAP);
         }
-        for (String id : new String[] {VIEW_SPATIAL, VIEW_CONSOLE, VIEW_SNIPPETS, VIEW_PLAN, VIEW_COCKPIT, VIEW_RASTER, VIEW_VECTOR}) {
+        for (String id : new String[] {VIEW_SPATIAL, VIEW_CONSOLE, VIEW_SNIPPETS, VIEW_PLAN, VIEW_COCKPIT, VIEW_RASTER, VIEW_VECTOR, VIEW_CHART}) {
             if (settings.getInt("view." + id + ".open", 0) == 1) {
                 openView(id);
             }
@@ -1492,6 +1545,9 @@ public final class MainWindow implements ConnectionsView.Actions {
         } else if (VIEW_SPATIAL.equals(id)) {
             dock.addView(new DockView(id, "Spatial", spatialView, new FIconCustomMap(), true),
                     DockPane.storedZone(settings, id, DockZone.LEFT));
+        } else if (VIEW_CHART.equals(id)) {
+            dock.addView(new DockView(id, "Diagramm", chartView, new FIconCustomChart(), true),
+                    DockPane.storedZone(settings, id, DockZone.RIGHT));
         }
     }
 
@@ -1765,7 +1821,7 @@ public final class MainWindow implements ConnectionsView.Actions {
             settings.putInt("window.height", frame.getHeight());
             for (String id : new String[] {VIEW_START, VIEW_CONNECTIONS, VIEW_LOG, WorksheetManager.VIEW_RESULT,
                 WorksheetManager.VIEW_OUTPUT, WorksheetManager.VIEW_HISTORY, VIEW_MAP, VIEW_SPATIAL, VIEW_CONSOLE,
-                VIEW_SNIPPETS, VIEW_PLAN, VIEW_COCKPIT, VIEW_RASTER, VIEW_VECTOR}) {
+                VIEW_SNIPPETS, VIEW_PLAN, VIEW_COCKPIT, VIEW_RASTER, VIEW_VECTOR, VIEW_CHART}) {
                 settings.putInt("view." + id + ".open", dock.isOpen(id) ? 1 : 0);
             }
             sheets.saveSession(settings);
@@ -1797,6 +1853,8 @@ public final class MainWindow implements ConnectionsView.Actions {
     public ObjectViews getObjects() { return objects; }
     public MapView getMapView() { return mapView; }
     public MapLink getMapLink() { return mapLink; }
+    public ChartView getChartView() { return chartView; }
+    public ChartLink getChartLink() { return chartLink; }
     public SpatialView getSpatialView() { return spatialView; }
     public PsManager getPsManager() { return psManager; }
     public PsSession getPsSession() { return psSession; }

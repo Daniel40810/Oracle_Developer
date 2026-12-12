@@ -64,11 +64,26 @@ public class ResultGrid extends JPanel {
     private final FScrollPane scroll;
     private final JLabel info = new JLabel(" ");
     private final FButton loadAll = new FButton("Alle laden");
-    private final JPanel footer = new JPanel(new BorderLayout());
+    private final JPanel footer = new JPanel() {
+        private static final long serialVersionUID = 1L;
+        private int laidOutFor = -1;
+
+        @Override
+        public void setBounds(int x, int y, int width, int height) {
+            super.setBounds(x, y, width, height);
+            if (width != laidOutFor) {
+                // die Höhe hängt an der Breite: nach einer Breitenänderung neu fragen lassen
+                laidOutFor = width;
+                revalidate();
+            }
+        }
+    };
     private final JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
     private final CellPainter painter = new CellPainter();
     private transient Loader loader;
     private transient java.util.function.Consumer<ResultCursor> resultListener;
+    private final transient java.util.List<java.util.function.Consumer<ResultCursor>> resultListeners =
+            new java.util.ArrayList<java.util.function.Consumer<ResultCursor>>();
     private boolean sized;
 
     private final transient FTheme.ThemeListener themeListener = new FTheme.ThemeListener() {
@@ -110,8 +125,9 @@ public class ResultGrid extends JPanel {
         buttons.add(loadAll);
         info.setBorder(BorderFactory.createEmptyBorder(0, 12, 0, 0));
         footer.setBorder(BorderFactory.createEmptyBorder(3, 0, 3, 6));
-        footer.add(info, BorderLayout.CENTER);
-        footer.add(buttons, BorderLayout.EAST);
+        footer.setLayout(new FooterLayout());
+        footer.add(info);
+        footer.add(buttons);
 
         add(scroll, BorderLayout.CENTER);
         add(footer, BorderLayout.SOUTH);
@@ -155,6 +171,21 @@ public class ResultGrid extends JPanel {
         if (resultListener != null) {
             resultListener.accept(cursor);
         }
+        for (java.util.function.Consumer<ResultCursor> l
+                : new java.util.ArrayList<java.util.function.Consumer<ResultCursor>>(resultListeners)) {
+            l.accept(cursor);
+        }
+    }
+
+    /** Ein weiterer Zuhörer für wechselnde Ergebnisse, neben dem von {@link #setResultListener}. */
+    public void addResultListener(java.util.function.Consumer<ResultCursor> listener) {
+        if (listener != null && !resultListeners.contains(listener)) {
+            resultListeners.add(listener);
+        }
+    }
+
+    public void removeResultListener(java.util.function.Consumer<ResultCursor> listener) {
+        resultListeners.remove(listener);
     }
 
     /** Wird gerufen, wenn das Grid ein anderes Ergebnis zeigt (auch {@code null}). */
@@ -173,6 +204,58 @@ public class ResultGrid extends JPanel {
         r.x = table.getVisibleRect().x;
         r.width = 1;
         table.scrollRectToVisible(r);
+    }
+
+    /**
+     * Wählt mehrere Zeilen ganz aus und rollt die erste ins Bild; sie gilt
+     * danach als die zuletzt angefasste. Ohne Zeilen wird die Auswahl aufgehoben.
+     */
+    public void selectRows(int[] rows) {
+        ListSelectionModel sm = table.getSelectionModel();
+        int first = -1;
+        sm.setValueIsAdjusting(true);
+        try {
+            sm.clearSelection();
+            if (rows != null && table.getColumnCount() > 0) {
+                for (int r : rows) {
+                    if (r >= 0 && r < table.getRowCount()) {
+                        if (first < 0) {
+                            first = r;
+                        } else {
+                            sm.addSelectionInterval(r, r);
+                        }
+                    }
+                }
+                if (first >= 0) {
+                    // zuletzt hinzugefügt: Sie ist damit die Zeile, an der Karte und Diagramm sich ausrichten
+                    sm.addSelectionInterval(first, first);
+                }
+            }
+        } finally {
+            sm.setValueIsAdjusting(false);
+        }
+        if (first < 0) {
+            return;
+        }
+        table.setColumnSelectionInterval(0, table.getColumnCount() - 1);
+        Rectangle r = table.getCellRect(first, 0, true);
+        r.x = table.getVisibleRect().x;
+        r.width = 1;
+        table.scrollRectToVisible(r);
+    }
+
+    /** Alle gewählten Zeilen, aufsteigend; die zuletzt angefasste steht vorn. */
+    public int[] getSelectedRows() {
+        int[] rows = table.getSelectedRows();
+        int lead = getSelectedRow();
+        for (int i = 1; i < rows.length; i++) {
+            if (rows[i] == lead) {
+                System.arraycopy(rows, 0, rows, 1, i);
+                rows[0] = lead;
+                break;
+            }
+        }
+        return rows;
     }
 
     /** Die gewählte Zeile (bei mehreren die zuletzt angefasste) oder -1. */
@@ -360,6 +443,58 @@ public class ResultGrid extends JPanel {
             return s;
         }
         return "\"" + s.replace("\"", "\"\"") + "\"";
+    }
+
+    /**
+     * Fußzeile: links die Auskunft, rechts die Knöpfe. Reicht die Breite nicht
+     * für beides, rückt die Auskunft in eine eigene Zeile über die Knöpfe,
+     * statt bis zur Unkenntlichkeit gekürzt zu werden.
+     */
+    private final class FooterLayout implements java.awt.LayoutManager {
+
+        private boolean stacked(java.awt.Container parent) {
+            java.awt.Insets in = parent.getInsets();
+            int w = parent.getWidth() - in.left - in.right;
+            return w > 0 && info.getPreferredSize().width + buttons.getPreferredSize().width > w;
+        }
+
+        @Override
+        public void addLayoutComponent(String name, Component comp) { }
+
+        @Override
+        public void removeLayoutComponent(Component comp) { }
+
+        @Override
+        public Dimension preferredLayoutSize(java.awt.Container parent) {
+            java.awt.Insets in = parent.getInsets();
+            Dimension di = info.getPreferredSize();
+            Dimension db = buttons.getPreferredSize();
+            int h = stacked(parent) ? di.height + 4 + db.height : Math.max(di.height, db.height);
+            return new Dimension(di.width + db.width + in.left + in.right, h + in.top + in.bottom);
+        }
+
+        @Override
+        public Dimension minimumLayoutSize(java.awt.Container parent) {
+            return new Dimension(10, preferredLayoutSize(parent).height);
+        }
+
+        @Override
+        public void layoutContainer(java.awt.Container parent) {
+            java.awt.Insets in = parent.getInsets();
+            int w = parent.getWidth() - in.left - in.right;
+            int h = parent.getHeight() - in.top - in.bottom;
+            Dimension di = info.getPreferredSize();
+            Dimension db = buttons.getPreferredSize();
+            if (stacked(parent)) {
+                info.setBounds(in.left, in.top, w, di.height);
+                int bw = Math.min(w, db.width);
+                buttons.setBounds(in.left + w - bw, in.top + di.height + 4, bw, db.height);
+            } else {
+                int bw = Math.min(w, db.width);
+                buttons.setBounds(in.left + w - bw, in.top + (h - db.height) / 2, bw, db.height);
+                info.setBounds(in.left, in.top, Math.max(0, w - bw), h);
+            }
+        }
     }
 
     // ------------------------------------------------------------------ Tabelle und Zellen

@@ -34,6 +34,7 @@ Geschrieben in Java 21 mit Swing, auf den eigenen Bibliotheken [**FStyle**](http
 |---|---|
 | **SQL** | Worksheet mit Hervorhebung, Skriptlauf, Ergebnis seitenweise, Historie, Schemabaum, Objektansichten, PL/SQL mit Fehlerliste |
 | **Spatial** | Geometrien im Ergebnis erkannt, Karte mit Ebenen, Auswahl zwischen Tabelle und Karte gekoppelt, zehn Werkzeuge, die SQL erzeugen |
+| **Diagramm** | Jedes Ergebnis als Balken, Kurve, Prisma, Kreis oder Eisberg; die Art schlägt das Programm aus den Spalten vor, die Datenbank verdichtet, Auswahl zwischen Tabelle, Diagramm und Karte gekoppelt |
 | **Raster** | Rasterdateien als GeoRaster laden, über die Sitzung oder mit GDAL; GeoRaster und Rasterdateien als Ebene auf der Karte, mit Farbverlauf und Schummerung; Katalog der GeoRaster, GDAL-Installationen des Rechners |
 | **Vektor** | Vektordateien (GeoPackage, Shapefile, GeoJSON …) als Tabelle mit `SDO_GEOMETRY` laden, über die Sitzung oder mit GDAL; Dateien ohne Laden auf Karte und im Grid ansehen; Tabellen, Abfragen und Auswahlen als GeoPackage, Shapefile, GeoJSON, KML, GPX oder CSV mit WKT exportieren |
 | **PowerShell** | Skripte und Konsole in einer bleibenden Sitzung; `sql '…'` fragt die offene Verbindung ab, `Out-OraGrid` füllt die Ergebnisfläche |
@@ -116,6 +117,40 @@ Rasterkatalogs (Spalten `RDT` und `RASTER_ID`) und für Dateien mit „Datei auf
   in eine Zwischendatei um; hat die Karte schon ein anderes Koordinatensystem, rechnet GDAL die Datei dafür um.
 - **Nach dem Laden** zeigt „Geladenes auf Karte" in der Rasteransicht das eben geladene GeoRaster.
 - **Ohne Georeferenz** kommt ein Raster nicht auf die Karte; die Meldung nennt `SDO_GEOR.georeference`.
+
+### Diagramm
+
+<p align="center">
+  <img src="docs/bilder/diagramm.png" width="920" alt="Ein Ergebnis als Balkendiagramm; die gewählte Straße ist im Grid und im Diagramm hervorgehoben">
+</p>
+
+Unter jedem Ergebnis steht der Knopf „Diagramm" (F6 für das Ergebnis, das gerade vorn liegt). Er legt das Ergebnis
+in die Diagramm-Ansicht und schlägt aus den Spalten eine Darstellung vor:
+
+| Ergebnis | Vorschlag |
+|---|---|
+| Text und Zahlen | Balken je Wert der Textspalte; bei höchstens neun Werten und einer Zahl das Prisma |
+| Datum und Zahlen, Text wie `2026-07` | Kurve über die Zeit, mit dem Zeitraster, das lesbar viele Punkte ergibt |
+| kein Messwert | Zeilen zählen je Wert der Textspalte |
+| Schlüssel (`ID`, `…_ID`, `JAHR` …) | gelten nicht als Messwert, können aber Kategorie sein |
+
+<p align="center">
+  <img src="docs/bilder/diagramm_arten.png" width="920" alt="Dasselbe Ergebnis als Prisma, Kreis, Eisberg und Kurve">
+</p>
+
+- **Arten:** Balken, Kurve, Prisma, Kreis und Eisberg aus FStyle. Beim Eisberg liegt die erste Zahlenspalte über,
+  die zweite unter der Wasserlinie.
+- **Vorgaben:** Kategorie, Verdichtung (Zeilen einzeln, Summe, Anzahl, Mittelwert, Minimum, Maximum) und, bei einem
+  Datum, das Zeitraster (genau, je Tag, Monat, Jahr). Die Reihenliste unter dem Diagramm nimmt Zahlenspalten dazu
+  oder heraus. „Vorschlag" stellt den Vorschlag wieder her.
+- **Woher die Zahlen kommen:** Ist das Ergebnis ganz geladen, rechnet das Programm. Fehlen noch Zeilen, verdichtet
+  die Datenbank: Die Abfrage des Ergebnisses läuft noch einmal, umhüllt von `GROUP BY`. Die Zeile unter dem
+  Diagramm sagt, was gilt. „Geladene Zeilen" und „Nur die Auswahl" bleiben beim Grid.
+- **Viele Kategorien:** Jede Art zeigt nur so viele, wie lesbar sind (Balken 24, Prisma, Kreis und Eisberg 9,
+  Kurve 366). Bei Summe und Anzahl fasst die letzte Kategorie den Rest zusammen.
+- **Gekoppelt:** Ein Klick auf eine Kategorie wählt ihre Zeilen im Grid, eine Zeile im Grid hebt ihre Kategorie
+  hervor. Liegt das Ergebnis auch auf der Karte, folgt sie: Balken anklicken, Geometrie leuchtet.
+- Läuft die Abfrage neu, tritt ihr Ergebnis im Diagramm an die Stelle des alten; die Vorgaben bleiben.
 
 ### Spatial-Werkzeuge
 
@@ -357,6 +392,7 @@ jeden Befehl über seinen Namen.
 | Strg+N / O / S | Neu, Öffnen, Speichern | | Strg+Umschalt+N | Neue Verbindung |
 | Strg+K | Befehlspalette | | Strg+T | Thema wechseln |
 | Strg+Umschalt+R | Raster-Werkzeuge | | Strg+Umschalt+G | Vektor-Werkzeuge |
+| F6 | Ergebnis als Diagramm | | Strg+Umschalt+D | Diagramm-Ansicht |
 
 Ansichten: Alt+0 Start · Alt+1 Verbindungen · Alt+2 Protokoll · Alt+3 Ergebnis · Alt+4 Ausgabe · Alt+5 Karte ·
 Alt+6 Spatial · Alt+7 PowerShell-Konsole · Alt+8 Plan-Graph · Alt+9 Cockpit
@@ -433,6 +469,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase9SmokeTest` | Zellen lesen, Darstellung, GeoRaster und Datei als Quelle, Rasterebene, Karte, Kopplung ans Grid | 127 |
 | `Phase10SmokeTest` | Geometrien für Oracle, GeoJSON lesen, Felder und Spalten, Datei-Auskunft, Plan, Import auf beiden Wegen, Datei ansehen, Werkzeugkasten Vektor | 106 |
 | `Phase11SmokeTest` | Höhen im Geometrie-Leser, GeoJSON und CSV schreiben, Formate, Quellen, Plan, Export aus Abfrage und Speicher, Abschnitt Export | 88 |
+| `Phase12SmokeTest` | Vorschlag aus den Spalten, Rechenkern, die verdichtende Abfrage, Speicher oder Datenbank, Auswahl und Klick in den FStyle-Diagrammen, Diagramm-Ansicht, Kopplung an Grid und Karte | 70 |
 | `SnippetSmokeTest` | Schnipsel und Programmsymbol | 36 |
 
 **Gegen die echte Umgebung** – das Passwort wird abgefragt, Profile mit SYSDBA-Rolle werden abgelehnt:
@@ -449,6 +486,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase9Check` | Dateien als Quelle der Karte; die vorhandenen GeoRaster, gelesen wie von der Karte; Zellwerte und Lage gegen Raster mit bekanntem Inhalt, auf Stufe 0 und in den Pyramiden | fragt vor dem Schreiben; legt dann `ORADEV_P9_CHECK` mit Rasterdatentabelle, Sequence und Trigger an, lädt vier kleine Raster und räumt alles wieder ab |
 | `Phase10Check` | Vektordateien gegen das echte GDAL (GeoPackage, Shapefile, Auskunft, Zwischendatei); Import über die Sitzung und über GDAL: Werte, Umlaute, Koordinaten, Umrechnen, Gültigkeit der Geometrien laut Oracle, Metadaten, Index, Schlüssel | fragt vor dem Schreiben; legt dann Tabellen `ORADEV_P10_…` mit Sequence, Trigger, Metadaten und Index an, lädt kleine Dateien und räumt alles wieder ab |
 | `Phase11Check` | Export aus dem Speicher in jedes Format, mit GDAL zurückgelesen: Anzahl, Koordinatensystem, Felder, Werte, Koordinaten, Höhen, Umrechnen; Export aus Tabelle und Abfrage, auch nicht Festgeschriebenes; Kreis und Rechteck; dass der Export nichts festschreibt | fragt vor dem Schreiben; legt dann `ORADEV_P11_ORTE` und `ORADEV_P11_HOEHEN` mit Sequence und Trigger an, lädt kleine Dateien ohne festzuschreiben und räumt alles wieder ab |
+| `Phase12Check` | Diagramm: Die Datenbank verdichtet 18 Vorgaben über 1000 erzeugte Zeilen (NULL, Dezimalstellen, Minus, Datum, Zeitpunkt, `BINARY_DOUBLE`), das Programm rechnet dieselben ganz geladen nach; Formen der Abfrage (Kommentar am Ende, `WITH`, Namen in Anführungszeichen, Spalten ohne Alias, gleichnamige Spalten); `ALL_OBJECTS` | nichts; ohne Angabe nimmt der Lauf das Profil `DB02` |
 
 ---
 
@@ -465,6 +503,7 @@ Alles liegt unter `com.dan.oradev`; Bezeichner sind englisch, Kommentare und Obe
 | `editor`, `grid`, `sheet` | Editor mit Hervorhebung, Ergebnis-Grid, Worksheets, Ausgabe, Historie |
 | `meta` | Katalogabfragen und Objektansichten |
 | `geo`, `map`, `spatial` | Lesen von `SDO_GEOMETRY`, Karte mit Ebenen für Geometrien und Raster, Werkzeuge |
+| `chart` | Vorschlag aus den Spalten, Rechenkern, verdichtende Abfrage, die fünf Darstellungen um FStyle-Komponenten, Diagramm-Ansicht, Kopplung an die Grids |
 | `gdal` | GDAL-Installationen finden und prüfen, Umgebung je Lauf, Prozesslauf mit Fortschritt, JSON-Leser |
 | `raster` | Datei-Auskunft, TIFF-Kopf, SQL für GeoRaster, Plan und Ausführung eines Imports, Werkzeugkasten; Zellen lesen aus GeoRaster und TIFF, Farbverlauf und Schummerung |
 | `vector` | Datei-Auskunft für Vektordateien, GeoJSON-Leser, Geometrien als `SDO_GEOMETRY`, Felder und Zieltabelle, SQL, Plan und Ausführung eines Imports; GeoJSON- und CSV-Schreiber, Formate, Quellen, Plan und Ausführung eines Exports; Werkzeugkasten |
@@ -519,6 +558,11 @@ und Schnipsel, die etwas ändern, erzeugen Text; PowerShell-Rezepte dieser Art t
   vorhandene Datei ersetzt wird. Wie KML und GPX die Felder benennen, bestimmt GDAL (`NAME` wird der Name des
   Objekts, übrige Felder stehen bei GPX als Erweiterung). Ein SRID, das keine EPSG-Nummer ist, kennt GDAL nicht;
   nur 8307 übersetzt das Programm (nach 4326).
+- **Diagramm:** Die Ansicht zeigt ein Ergebnis zur Zeit. Keine der Darstellungen hat einen Bereich unter null:
+  Negative Werte stehen bei 0, die Zeile unter dem Diagramm sagt es. Streudiagramm und Histogramm fehlen noch.
+  Verdichtet die Datenbank, läuft die Abfrage des Ergebnisses ein zweites Mal; lehnt Oracle die umhüllte Abfrage
+  ab (etwa bei zwei Spalten gleichen Namens), gelten die geladenen Zeilen. Zum Verdichten dient die aktive
+  Verbindung. Ein Klick auf eine Kategorie wählt nur Zeilen, die das Grid schon geladen hat.
 - **PowerShell:** keine Rückfragen (`Read-Host` meldet einen Fehler). Es läuft der Text des Editors, nicht die
   Datei: `$PSScriptRoot` ist leer, das Profil wird nicht geladen. Programme, die auf Eingaben warten, hängen bis zum
   Abbruch; `$null |` davor hilft. Windows PowerShell 5.1 ist vorgesehen, aber nicht geprüft.
