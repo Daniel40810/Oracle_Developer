@@ -42,6 +42,8 @@ import com.dan.oradev.meta.Catalog;
 import com.dan.oradev.meta.CatalogNode;
 import com.dan.oradev.meta.ObjectView;
 import com.dan.oradev.meta.ObjectViews;
+import com.dan.oradev.profile.SchemaProfileView;
+import com.dan.oradev.profile.SchemaProfiles;
 import com.dan.oradev.grid.DataBars;
 import com.dan.oradev.grid.ResultGrid;
 import com.dan.oradev.gdal.GdalSetup;
@@ -158,6 +160,7 @@ public final class MainWindow implements ConnectionsView.Actions {
     private final SqlHistory history = new SqlHistory();
     private final WorksheetManager sheets;
     private final ObjectViews objects;
+    private final SchemaProfiles schemaProfiles;
     private final MapView mapView;
     private final MapLink mapLink;
     private final ChartView chartView;
@@ -439,6 +442,34 @@ public final class MainWindow implements ConnectionsView.Actions {
                 chartLink.detach(grid);
             }
         });
+        SchemaProfileView.setPictureDefault(settings.getInt("schema.bild", 1) == 1);
+        this.schemaProfiles = new SchemaProfiles(dock, manager, sheets::runner, new SchemaProfileView.Host() {
+            @Override
+            public void status(String text) {
+                status.setMessage(text);
+            }
+
+            @Override
+            public void toWorksheet(String profileId, String title, String sql) {
+                Worksheet ws = sheets.newWorksheet(profileId);
+                ws.getEditor().insert(sql);
+                status.setMessage(title + ": Das Skript steht in " + ws.getName() + ". Es läuft erst, wenn du es ausführst.");
+            }
+
+            @Override
+            public void openTable(String profileId, String owner, String table) {
+                ObjectView ov = objects.open(new CatalogNode(CatalogNode.Kind.OBJECT, profileId, owner, "TABLE", table));
+                if (ov != null) {
+                    ov.select("Profil");
+                }
+            }
+
+            @Override
+            public void gridOpened(ResultGrid grid) {
+                chartLink.attach(grid, () -> "Schema-Profil");
+                addPowerShellButton(grid);
+            }
+        });
         connectionsView.setCatalogLoader((profileId, sql, callback) -> {
             SqlRunner r = sheets.runner(profileId);
             if (r == null) {
@@ -594,13 +625,25 @@ public final class MainWindow implements ConnectionsView.Actions {
         neu("view.output", "Ansicht", "Ausgabe", "alt 4", () -> openView(WorksheetManager.VIEW_OUTPUT));
         neu("view.history", "Ansicht", "Historie", "F8", () -> openView(WorksheetManager.VIEW_HISTORY));
         neu("obj.refresh", "Ansicht", "Objekt neu laden", null, () -> {
+            SchemaProfileView sp = schemaProfiles.getActive();
             ObjectView ov = objects.getActive();
-            if (ov == null) {
+            if (sp != null) {
+                sp.load();
+            } else if (ov == null) {
                 hint("Keine Objektansicht vorn");
             } else {
                 ov.refresh();
             }
         });
+        neu("view.schemaprofile", "Ansicht", "Schema-Profil", null, () -> {
+            OraSession s = manager.getActive();
+            if (s == null) {
+                hint("Nicht verbunden: Erst eine Verbindung öffnen");
+                return;
+            }
+            String schema = s.getCurrentSchema().isEmpty() ? s.getProfile().getUser().toUpperCase() : s.getCurrentSchema();
+            schemaProfiles.open(s.getProfile().getId(), schema);
+        }).hilfe("Alle Tabellen des eigenen Schemas auf einen Blick: Zeilen, NULL-Anteile, Zustand der Statistik; im Baum auch für andere Schemata");
         neu("view.map", "Ansicht", "Karte", "alt 5", () -> openView(VIEW_MAP));
         neu("theme.labor", "Ansicht/Thema", "Labor", null, () -> setTheme(Thema.LABOR))
                 .schalter(() -> Thema.aktuell() == Thema.LABOR);
@@ -1737,6 +1780,11 @@ public final class MainWindow implements ConnectionsView.Actions {
     }
 
     @Override
+    public void schemaProfile(String profileId, String owner) {
+        schemaProfiles.open(profileId, owner);
+    }
+
+    @Override
     public void insertText(String text) {
         sheets.insertText(text);
     }
@@ -1826,6 +1874,7 @@ public final class MainWindow implements ConnectionsView.Actions {
             dock.saveState(settings);
             cockpitView.saveState(settings);
             settings.putInt("grid.datenbalken", DataBars.isEnabled() ? 1 : 0);
+            settings.putInt("schema.bild", SchemaProfileView.isPictureDefault() ? 1 : 0);
             settings.put("theme", Thema.aktuell().schluessel());
             settings.putInt("window.width", frame.getWidth());
             settings.putInt("window.height", frame.getHeight());
@@ -1861,6 +1910,7 @@ public final class MainWindow implements ConnectionsView.Actions {
     public WorksheetManager getSheets() { return sheets; }
     public SqlHistory getHistory() { return history; }
     public ObjectViews getObjects() { return objects; }
+    public SchemaProfiles getSchemaProfiles() { return schemaProfiles; }
     public MapView getMapView() { return mapView; }
     public MapLink getMapLink() { return mapLink; }
     public ChartView getChartView() { return chartView; }

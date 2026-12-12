@@ -66,6 +66,8 @@ public final class FakeDb {
     public boolean profileStats = true;
     /** Ob die Statistik von NETWORK_EDGES als veraltet gilt. */
     public boolean profileStale;
+    /** Schema-Profil (Phase 17): so viele weitere Tabellen T_001 … (alle aktuell, je mehr Zeilen). */
+    public int extraTables;
     /** Zahl der Abfragen des Spaltenprofils, die gezählt haben („genau zählen“ und Einzelheiten). */
     public int profileCounts;
     /** Gesetzte Bindewerte vorbereiteter Anweisungen, z. B. {@code 1=BigDecimal:5}. */
@@ -516,6 +518,9 @@ public final class FakeDb {
         if (u.contains("FEHLER")) {
             return null;   // ORA-00942 wie für jede Abfrage mit FEHLER
         }
+        if (u.contains(") PROFIL_S ON")) {
+            return schemaTables();
+        }
         if (u.contains("FROM ALL_TAB_COLUMNS WHERE") && u.contains("NUM_DISTINCT")) {
             String a = profileStats ? "2026-12-01 09:00:00" : null;
             String[][] rows = {
@@ -593,6 +598,28 @@ public final class FakeDb {
             return named(new String[] {"K", "N"}, rows);
         }
         return null;
+    }
+
+    /**
+     * Die Tabellen des Schema-Profils: aktuelle, veraltete (eine davon gesperrt),
+     * eine ohne Statistik und eine leere; dazu {@link #extraTables} weitere.
+     */
+    private ResultSet schemaTables() {
+        String a = "2026-12-01 09:00:00";
+        List<String[]> rows = new ArrayList<String[]>(Arrays.asList(new String[][] {
+            {"ADRESSEN", "12500", a, "NO", null, "9", "9", "0", "41.2", "8.5"},
+            {"KUNDEN", "3400", "2026-11-20 22:00:00", "YES", null, "12", "12", "1", "100", "21.7"},
+            {"NETWORK_EDGES", "250", a, "NO", null, "5", "4", "0", "4", ".8"},
+            {"NETWORK_NODES", "180", a, "NO", null, "4", "4", "0", "0", "0"},
+            {"PROTOKOLL", "1250000", "2026-10-02 03:00:00", "YES", "ALL", "7", "7", "2", "100", "33.4"},
+            {"RECHNUNGEN", "98000", a, "NO", null, "14", "14", "0", "62.5", "12.3"},
+            {"STAGING_IMPORT", null, null, null, null, "18", "0", "0", null, null},
+            {"TARIFE", "42", a, "NO", null, "6", "6", "3", "100", "50"},
+            {"TEMP_LADUNG", "0", "2026-12-11 08:00:00", "NO", null, "5", "5", "0", null, null}}));
+        for (int i = 1; i <= extraTables; i++) {
+            rows.add(new String[] {String.format("T_%03d", i), String.valueOf(i * 100), a, "NO", null, "3", "3", "0", "5", "1"});
+        }
+        return named(new String[] {"A", "B", "C", "D", "E", "F", "G", "H", "I", "J"}, rows.toArray(new String[0][]));
     }
 
     private ResultSet dictionary(String sql, String u) throws SQLException {

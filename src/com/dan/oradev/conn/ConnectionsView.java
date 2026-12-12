@@ -72,6 +72,9 @@ public class ConnectionsView extends JPanel {
 
         /** Den Spatial-Werkzeugkasten mit dieser Tabelle öffnen. */
         default void spatialTools(CatalogNode node) { }
+
+        /** Das Schema-Profil eines Schemas öffnen: alle Tabellen mit Zeilen, NULL-Anteilen und Statistik. */
+        default void schemaProfile(String profileId, String owner) { }
     }
 
     /** Antwort auf eine Katalogabfrage (auf dem EDT). */
@@ -316,6 +319,11 @@ public class ConnectionsView extends JPanel {
 
     // ------------------------------------------------------------------ Schemabaum
 
+    /** Das Schema, in dem eine Sitzung arbeitet. */
+    private static String schemaOf(OraSession session) {
+        return session.getCurrentSchema().isEmpty() ? session.getProfile().getUser().toUpperCase() : session.getCurrentSchema();
+    }
+
     /** Hängt nach dem Verbinden die Objektarten des eigenen Schemas und „Andere Benutzer" ein. */
     private void attach(OraSession session) {
         String id = session.getProfile().getId();
@@ -510,6 +518,15 @@ public class ConnectionsView extends JPanel {
                     }
                 }
             }));
+            final OraSession open = manager.getSession(p.getId());
+            if (open != null) {
+                menu.add(item("Schema-Profil", new Runnable() {
+                    @Override
+                    public void run() {
+                        actions.schemaProfile(p.getId(), schemaOf(open));
+                    }
+                }));
+            }
             menu.add(item("Bearbeiten", new Runnable() {
                 @Override
                 public void run() {
@@ -558,6 +575,16 @@ public class ConnectionsView extends JPanel {
                 }));
             }
         } else if (cn != null && cn.getKind() != CatalogNode.Kind.INFO) {
+            if (cn.getKind() == CatalogNode.Kind.SCHEMA
+                    || (cn.getKind() == CatalogNode.Kind.CATEGORY && "TABLE".equals(cn.getType()))) {
+                final String owner = cn.getKind() == CatalogNode.Kind.SCHEMA ? cn.getName() : cn.getOwner();
+                menu.add(item("Schema-Profil", new Runnable() {
+                    @Override
+                    public void run() {
+                        actions.schemaProfile(cn.getProfileId(), owner);
+                    }
+                }));
+            }
             menu.add(item("Aktualisieren", new Runnable() {
                 @Override
                 public void run() {

@@ -32,7 +32,7 @@ Geschrieben in Java 21 mit Swing, auf den eigenen Bibliotheken [**FStyle**](http
 
 | Bereich | Was es kann |
 |---|---|
-| **SQL** | Worksheet mit Hervorhebung, Skriptlauf, Ergebnis seitenweise mit Datenbalken, Historie, Schemabaum, Objektansichten mit Spaltenprofil, PL/SQL mit Fehlerliste |
+| **SQL** | Worksheet mit Hervorhebung, Skriptlauf, Ergebnis seitenweise mit Datenbalken, Historie, Schemabaum, Objektansichten mit Spaltenprofil, Schema-Profil mit Bojenfeld, PL/SQL mit Fehlerliste |
 | **Spatial** | Geometrien im Ergebnis erkannt, Karte mit Ebenen, Auswahl zwischen Tabelle und Karte gekoppelt, zehn Werkzeuge, die SQL erzeugen |
 | **Diagramm** | Jedes Ergebnis in elf Arten von Balken bis Gelände; die Art schlägt das Programm aus den Spalten vor, eine zweite Spalte teilt die Werte in Reihen auf, die Datenbank verdichtet und zählt, Auswahl zwischen Tabelle, Diagramm und Karte gekoppelt, das Diagramm als Bild |
 | **Raster** | Rasterdateien als GeoRaster laden, über die Sitzung oder mit GDAL; GeoRaster und Rasterdateien als Ebene auf der Karte, mit Farbverlauf und Schummerung; Katalog der GeoRaster, GDAL-Installationen des Rechners |
@@ -95,6 +95,28 @@ Spalte: eine Zahl mit vielen Werten als Histogramm mit Summenkurve, ein Datum al
   größter Wert; bei mehr als 200 Spalten mit einer je 200. „Abbrechen" hält sie an. Danach zählt die Datenbank für
   die gewählte Spalte die häufigsten Werte oder die Verteilung, einmal je Spalte.
 - Alle Abfragen lesen nur; sie tragen den Alias `PROFIL_T`.
+
+#### Schema-Profil
+
+<p align="center">
+  <img src="docs/bilder/schema_profil.png" width="920" alt="Schema-Profil: oben das Bojenfeld, darunter die Tabellen des Schemas mit Zeilen, NULL-Anteilen und Zustand der Statistik">
+</p>
+
+Das **Schema-Profil** zeigt alle Tabellen eines Schemas auf einen Blick. Es öffnet über „Schema-Profil" im Menü
+Ansicht (eigenes Schema) oder im Kontextmenü einer Verbindung, eines Schemas unter „Andere Benutzer" oder des
+Knotens „Tabellen". Alle Zahlen kommen aus der Optimizer-Statistik; genau gezählt wird im Profil einer Tabelle, das
+ein Doppelklick (oder Enter, oder „Profil der Tabelle") öffnet.
+
+- **Die Liste:** je Tabelle Zeilen, Spalten, Anteil NULL (der Anteil leerer Zellen), der höchste Anteil einer Spalte,
+  Spalten ganz ohne Wert, Zustand und Stand der Statistik, mit Datenbalken.
+- **Das Bojenfeld darüber:** je Tabelle eine Boje. Der **Tiefgang** sind die Zeilen (logarithmisch), die **Farbe** der
+  Anteil leerer Zellen (unter 10 %, 10–30 %, ab 30 %, ohne Statistik), das **Licht** der Zustand der Statistik: an =
+  aktuell, Blitz = veraltet, aus = keine. Ein Klick auf eine Boje wählt ihre Zeile und umgekehrt; überfahren zeigt
+  Zahlen und Zustand. Bei mehr als 36 Tabellen schwimmen die mit veralteter oder fehlender Statistik und dann die
+  größten. „Bild: aus" lässt nur die Liste stehen; das merkt sich das Programm.
+- **„Statistik erneuern …"** legt für die gewählten Tabellen – ohne Wahl für alle mit veralteter oder fehlender
+  Statistik – je einen Block `DBMS_STATS.GATHER_TABLE_STATS` in ein neues Worksheet der Verbindung. Gesperrte
+  Statistik steht dort nur als Kommentar. Ausgeführt wird nichts, bis du es startest.
 
 ### Karte
 
@@ -541,7 +563,7 @@ Alles liegt lokal unter `%APPDATA%\OracleDeveloper`, damit das Programm auch ohn
 |---|---|
 | `connections.properties` | Verbindungsprofile, ohne Passwörter |
 | `vault.properties` | Passwörter, nur bei „Passwort merken", verschlüsselt über Windows DPAPI für den angemeldeten Benutzer |
-| `settings.properties` | Fenster, Zonen, Thema, offene Ansichten, Datenbalken an oder aus, von Hand genannte GDAL-Ordner (`gdal.dirs`) |
+| `settings.properties` | Fenster, Zonen, Thema, offene Ansichten, Datenbalken an oder aus, Bild im Schema-Profil an oder aus, von Hand genannte GDAL-Ordner (`gdal.dirs`) |
 | `history.log` | Historie der Anweisungen |
 | `sheets`, `scripts` | ungespeicherte Worksheets und Skripte der letzten Sitzung |
 | `snippets` | eigene Schnipsel |
@@ -574,6 +596,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase14SmokeTest` | Auswahl und Klick in FRadarChart, FGravityBubbleChart, FDataTerrain und FPhongScatter3D, „Aufteilen" im Rechenkern, die Abfrage mit zwei Schlüsseln, Speicher oder Datenbank, Radar, Blasen, Gelände und Raum in der Diagramm-Ansicht | 57 |
 | `Phase15SmokeTest` | Auswahl, Klick und Test-Haken in FTubeRack, FDepthSounder, FIcebergChart und FNetworkGraph, ganzzahlige Achse in FBarChart; Verlauf, Eisberg-Abfrage, die sechs Bilder des Cockpits mit Kopplung ans Grid, Einklappen und Merken, eigene Sicht ohne DBA-Rechte | 69 |
 | `Phase16SmokeTest` | Datenbalken: Maßstab, Schlüssel, Prozent, negative Werte, Pixel im Grid, Schalter und Merken; Spaltenprofil: Abfragen, Statistik und Zählung lesen (auch über 200 Spalten), Zeitabschnitte, Ansicht mit Liste und Bild, Abbrechen, View, ohne Statistik, Fehler, Pille in der Objektansicht; Kurve von FCurveLineChart nicht unter null | 72 |
+| `Phase17SmokeTest` | Kegel, Kegelstumpf und Reagenzglas in `MeshFactory` samt Komponenten, die sie brauchen; FBuoyField mit Auswahl, Test-Haken, logarithmischem Tiefgang, Bildrate und Pause im Verborgenen; Schema-Profil: Abfrage, Skript, Antwort lesen, welche Tabellen schwimmen, Bild und Liste gekoppelt, Profil der Tabelle öffnen, Fehler, Verwaltung der Ansichten, Hauptfenster | 59 |
 | `SnippetSmokeTest` | Schnipsel und Programmsymbol | 36 |
 
 **Gegen die echte Umgebung** – das Passwort wird abgefragt, Profile mit SYSDBA-Rolle werden abgelehnt:
@@ -595,6 +618,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase14Check` | Aufteilen: Die Datenbank verdichtet zwölf Kreuztabellen über 1000 erzeugte Zeilen (NULL in beiden Richtungen, Datum und Zahl als aufteilende Spalte, gekürzte Reihen, Minimum mit negativen Werten), das Programm rechnet dieselben ganz geladen nach; `BINARY_DOUBLE` als aufteilende Spalte; Formen der Abfrage, gleichnamige Spalten; Raum aus geladenen Zeilen; `ALL_OBJECTS` | nichts; ohne Angabe nimmt der Lauf das Profil `DB02` |
 | `Phase15Check` | Cockpit: alle Abschnitte samt neuer Spalte TABELLE, Stichprobe gegen `*_INDEXES`; die Eisberg-Abfrage in allen Fassungen (alle Benutzer und eigene, mit und ohne Spatial), die größte Tabelle unabhängig nachgerechnet; die sechs Bilder mit echten Zahlen; der Verlauf | nichts; ohne Angabe nimmt der Lauf das Profil `DB02` |
 | `Phase16Check` | Spaltenprofil an einer eigenen Tabelle mit Statistik: kleinster und größter Wert gegen `DBMS_STATS.CONVERT_RAW_VALUE`, geschätzte häufigste Werte; „Genau zählen" gegen eigene Abfragen je Spalte; Histogramm, Zeitabschnitte und häufigste Werte gegen die Zahl der Werte; Abbrechen; Pille in der Objektansicht; eine View | nichts; ohne Angabe nimmt der Lauf das Profil `DB02` und sucht die Tabelle selbst, als zweite Angabe lässt sie sich nennen |
+| `Phase17Check` | Schema-Profil des eigenen Schemas gegen `USER_TABLES`, `USER_TAB_STATISTICS` und `USER_TAB_COLUMNS`: Tabellen, Zeilen, Zustand und Sperre der Statistik, Spalten, NULL-Anteile nachgerechnet; welche Tabellen schwimmen, Klick ins Bild; das Skript für die Tabellen mit Handlungsbedarf (wird nicht ausgeführt); ein fremdes Schema | nichts; ohne Angabe nimmt der Lauf das Profil `DB02` |
 
 ---
 
@@ -610,7 +634,7 @@ Alles liegt unter `com.dan.oradev`; Bezeichner sind englisch, Kommentare und Obe
 | `sql` | Ausführung auf einem Faden je Sitzung, Skriptzerlegung, Ergebnis, Fehler, Bindevariablen |
 | `editor`, `grid`, `sheet` | Editor mit Hervorhebung, Ergebnis-Grid mit Datenbalken, Worksheets, Ausgabe, Historie |
 | `meta` | Katalogabfragen und Objektansichten |
-| `profile` | Spaltenprofil: Abfragen auf Statistik und zum Zählen, Lesen der Antworten (Grenzen aus `LOW_VALUE`/`HIGH_VALUE`, Histogramme), Ansicht mit Liste und Bild |
+| `profile` | Spaltenprofil: Abfragen auf Statistik und zum Zählen, Lesen der Antworten (Grenzen aus `LOW_VALUE`/`HIGH_VALUE`, Histogramme), Ansicht mit Liste und Bild; Schema-Profil: Abfrage je Schema, Skript `DBMS_STATS`, Bojenfeld, Ansicht und ihre Verwaltung |
 | `geo`, `map`, `spatial` | Lesen von `SDO_GEOMETRY`, Karte mit Ebenen für Geometrien und Raster, Werkzeuge |
 | `chart` | Vorschlag aus den Spalten, Rechenkern mit Kreuztabelle, Klassen des Histogramms, verdichtende und zählende Abfrage, die elf Darstellungen um FStyle-Komponenten, Diagramm-Ansicht, Kopplung an die Grids |
 | `gdal` | GDAL-Installationen finden und prüfen, Umgebung je Lauf, Prozesslauf mit Fortschritt, JSON-Leser |
@@ -692,5 +716,9 @@ und Schnipsel, die etwas ändern, erzeugen Text; PowerShell-Rezepte dieser Art t
   Tabelle oder View und zählt je Spalte die verschiedenen Werte; bei großen Tabellen dauert das. `LONG`-Spalten
   zählt es nicht, LOBs und Objekttypen nur auf NULL. Es läuft auf der Sitzung der Verbindung, hinter dem, was dort
   gerade läuft; „Abbrechen" hält die laufende Anweisung dieser Sitzung an.
+- **Schema-Profil:** zeigt, was die Statistik weiß. „Veraltet" meldet Oracle erst, wenn es die Änderungen an einer
+  Tabelle verbucht hat, also mit Verzögerung. Es zeigt nur Tabellen, die der Benutzer in `ALL_TABLES` sieht; temporäre,
+  verschachtelte, Tabellen von Indizes (auch `MDRT_…$`, `MDXT_…$`) und der Papierkorb fehlen. Das Bojenfeld rechnet
+  jedes Bild auf dem Prozessor: höchstens 36 Bojen, 24 Bilder je Sekunde, und nur, solange es zu sehen ist.
 - **Oberfläche:** Bei schmalem Fenster rollt die Reiterleiste links, statt umzubrechen.
 - **`Steuerhaus.jar`** in `lib` ist eine Kopie und muss nach Änderungen an Steuerhaus von Hand erneuert werden.
