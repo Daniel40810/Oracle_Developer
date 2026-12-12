@@ -18,6 +18,7 @@ import java.sql.Timestamp;
 import java.sql.Types;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
@@ -53,6 +54,14 @@ public final class FakeDb {
     public volatile int rowMillis;
     /** Ob der angemeldete Benutzer die V$- und DBA-Sichten lesen darf. */
     public boolean dba = true;
+    /** Ob Oracle Spatial da ist: ohne es fehlen die Sichten {@code *_SDO_INDEX_INFO} (ORA-00942). */
+    public boolean spatial = true;
+    /** Belegung von USERS in Prozent; ein Test lässt sie zwischen zwei Auffrischungen steigen. */
+    public volatile String usersPercent = "81.3";
+    /** Weitere Zeilen bei „Größte Objekte“: ein Index und die Indextabelle eines räumlichen Index. */
+    public boolean moreSegments;
+    /** Weitere Sitzungen, die zwischen zwei Auffrischungen dazukommen (alle aktiv). */
+    public volatile int extraSessions;
     /** Gesetzte Bindewerte vorbereiteter Anweisungen, z. B. {@code 1=BigDecimal:5}. */
     public final List<String> binds = new ArrayList<String>();
 
@@ -498,6 +507,22 @@ public final class FakeDb {
         if (!dba && (u.contains("V$") || u.contains("DBA_"))) {
             throw new SQLException("ORA-00942: Tabelle oder View nicht vorhanden", "42000", 942);
         }
+        if (u.contains("GROUP BY T_OWNER, T_NAME")) {
+            // die Eisberg-Abfrage des Cockpits: Segmente je Tabelle
+            if (!spatial && u.contains("SDO_INDEX_INFO")) {
+                throw new SQLException("ORA-00942: Tabelle oder View nicht vorhanden", "42000", 942);
+            }
+            boolean mapped = u.contains("SDO_INDEX_INFO");
+            String[] cols = {"A", "B", "C", "D", "E", "F"};
+            if (u.contains("USER_SEGMENTS")) {
+                return named(cols, new String[][] {{"DEMO", "NETWORK_EDGES", "310.5", mapped ? "142.5" : "96", null,
+                    mapped ? "MDRT_1A2B$" : null}});
+            }
+            return named(cols, mapped ? new String[][] {
+                {"DEMO", "NETWORK_EDGES", "310.5", "142.5", null, "MDRT_1A2B$"}, {"ALDI", "FILIALEN", "88", "12.4", "40", null}}
+                : new String[][] {{"DEMO", "NETWORK_EDGES", "310.5", "96", null, null}, {"ALDI", "FILIALEN", "88", "12.4", "40", null},
+                    {"DEMO", "MDRT_1A2B$", "46.5", null, null, null}});
+        }
         if (u.contains("FROM PLAN_TABLE")) {
             return named(new String[] {"ID", "PARENT_ID", "OPERATION", "OPTIONS", "OBJECT_OWNER", "OBJECT_NAME", "OBJECT_ALIAS",
                 "COST", "CARDINALITY", "BYTES", "CPU_COST", "IO_COST", "TIME", "ACCESS_PREDICATES", "FILTER_PREDICATES",
@@ -519,13 +544,19 @@ public final class FakeDb {
                     "sqlplus.exe"}});
         }
         if (u.contains("FROM V$SESSION S WHERE")) {
-            return named(new String[] {"A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N"}, new String[][] {
+            List<String[]> rows = new ArrayList<String[]>(Arrays.asList(new String[][] {
                 {"17", "5521", "DEMO", "ACTIVE", "dan", "NIENDORF-PC", "OracleDeveloper.exe", "Oracle_Developer",
                     "2026-12-09 04:10:00", "9xyz", null, null, null, "0"},
                 {"44", "811", "ALDI", "ACTIVE", "dan", "NIENDORF-PC", "sqldeveloper64W.exe", null, "2026-12-09 03:55:10",
                     "7abc123def456", "enq: TX - row lock contention", "31", "125", "125"},
                 {"31", "1207", "DEMO", "INACTIVE", "dan", "NIENDORF-PC", "sqlplus.exe", null, "2026-12-09 03:50:00", null,
-                    null, null, null, "410"}});
+                    null, null, null, "410"}}));
+            for (int i = 0; i < extraSessions; i++) {
+                rows.add(new String[] {String.valueOf(100 + i), "9" + i, "GDAL", "ACTIVE", "dan", "NIENDORF-PC", "gdal_translate.exe",
+                    null, "2026-12-09 04:20:00", null, null, null, null, "1"});
+            }
+            return named(new String[] {"A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N"},
+                    rows.toArray(new String[0][]));
         }
         if (u.contains("'OS_USER'")) {
             return named(new String[] {"A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N"}, new String[][] {
@@ -534,19 +565,27 @@ public final class FakeDb {
         }
         if (u.contains("DBA_TABLESPACE_USAGE_METRICS")) {
             return named(new String[] {"A", "B", "C", "D", "E"}, new String[][] {
-                {"USERS", "PERMANENT", "26650", "32768", "81.3"}, {"SYSTEM", "PERMANENT", "1240", "32768", "3.8"},
+                {"USERS", "PERMANENT", "26650", "32768", usersPercent}, {"SYSTEM", "PERMANENT", "1240", "32768", "3.8"},
                 {"TEMP", "TEMPORARY", "12", "32768", ".1"}});
         }
         if (u.contains("FROM USER_SEGMENTS GROUP BY")) {
             return named(new String[] {"A", "B", "C", "D", "E"}, new String[][] {{"USERS", null, "412", null, null}});
         }
         if (u.contains("FROM DBA_SEGMENTS")) {
-            return named(new String[] {"A", "B", "C", "D", "E"}, new String[][] {
-                {"DEMO", "NETWORK_EDGES", "TABLE", "USERS", "310.5"}, {"ALDI", "FILIALEN", "TABLE", "USERS", "88"}});
+            String[][] rows = moreSegments ? new String[][] {
+                {"DEMO", "NETWORK_EDGES", "TABLE", "USERS", "310.5", "NETWORK_EDGES"},
+                {"DEMO", "EDGES_PK", "INDEX", "USERS", "96", "NETWORK_EDGES"},
+                {"ALDI", "FILIALEN", "TABLE", "USERS", "88", "FILIALEN"},
+                {"DEMO", "MDRT_1A2B$", "TABLE", "USERS", "46.5", "MDRT_1A2B$"},
+                {"ALDI", "SYS_LOB0000081234C00004$$", "LOBSEGMENT", "USERS", "40", "FILIALEN"}}
+                : new String[][] {
+                    {"DEMO", "NETWORK_EDGES", "TABLE", "USERS", "310.5", "NETWORK_EDGES"},
+                    {"ALDI", "FILIALEN", "TABLE", "USERS", "88", "FILIALEN"}};
+            return named(new String[] {"A", "B", "C", "D", "E", "F"}, rows);
         }
         if (u.contains("FROM USER_SEGMENTS ORDER BY")) {
-            return named(new String[] {"A", "B", "C", "D", "E"}, new String[][] {
-                {"DEMO", "NETWORK_EDGES", "TABLE", "USERS", "310.5"}});
+            return named(new String[] {"A", "B", "C", "D", "E", "F"}, new String[][] {
+                {"DEMO", "NETWORK_EDGES", "TABLE", "USERS", "310.5", "NETWORK_EDGES"}});
         }
         if (u.contains("STATUS = 'INVALID'") && u.contains("LAST_DDL_TIME")) {
             String[][] rows = u.contains("DBA_OBJECTS") ? new String[][] {

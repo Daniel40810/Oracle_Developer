@@ -38,7 +38,7 @@ Geschrieben in Java 21 mit Swing, auf den eigenen Bibliotheken [**FStyle**](http
 | **Raster** | Rasterdateien als GeoRaster laden, über die Sitzung oder mit GDAL; GeoRaster und Rasterdateien als Ebene auf der Karte, mit Farbverlauf und Schummerung; Katalog der GeoRaster, GDAL-Installationen des Rechners |
 | **Vektor** | Vektordateien (GeoPackage, Shapefile, GeoJSON …) als Tabelle mit `SDO_GEOMETRY` laden, über die Sitzung oder mit GDAL; Dateien ohne Laden auf Karte und im Grid ansehen; Tabellen, Abfragen und Auswahlen als GeoPackage, Shapefile, GeoJSON, KML, GPX oder CSV mit WKT exportieren |
 | **PowerShell** | Skripte und Konsole in einer bleibenden Sitzung; `sql '…'` fragt die offene Verbindung ab, `Out-OraGrid` füllt die Ergebnisfläche |
-| **Dazu** | 225 Schnipsel mit Standardanweisungen, Plan-Graph, DBA-Cockpit, Befehlspalette, zwei Themen, Paketierung als `.exe` |
+| **Dazu** | 225 Schnipsel mit Standardanweisungen, Plan-Graph, DBA-Cockpit mit Bildern (Nixie-Röhren, Wartegraph, Reagenzgläser, Echolot, Eisberge), Befehlspalette, zwei Themen, Paketierung als `.exe` |
 
 > Die Bilder zeigen Beispieldaten aus der Test-Datenbank des Projekts.
 
@@ -417,6 +417,33 @@ Das **Cockpit** (Alt+9) liest Sitzungen, Sperren, Speicher, größte Objekte, un
 Fehlen dem Benutzer die Rechte auf die DBA-Sichten, zeigt es die eigene Sicht statt eines Fehlers. Es führt nichts
 Veränderndes aus: „Sitzung beenden" und „neu übersetzen" legen ein Skript ins Worksheet.
 
+Über dem Grid steht zu jedem Abschnitt ein **Bild**. Die Trennlinie lässt sich ziehen, der Knopf „Bild" klappt es
+ein; Höhe und Zustand merkt sich das Programm.
+
+<p align="center">
+  <img src="docs/bilder/cockpit.png" width="920" alt="DBA-Cockpit mit dem Bild der Sitzungen: Nixie-Röhren, Partikel-Instrument und Verlauf">
+</p>
+
+- **Sitzungen:** Nixie-Röhren zählen sie, ein Partikel-Instrument zeigt die aktiven, die Kurve den Verlauf, seit das
+  Cockpit offen ist – je Auffrischung ein Punkt, mit „Auto" alle zehn Sekunden, höchstens eine Stunde lang.
+- **Sperren:** ein Wartegraph, links der Blockierer, rechts, wer auf ihn wartet. Die Größe eines Knotens ist die
+  Wartezeit, die an ihm hängt.
+- **Speicher:** wahlweise Reagenzgläser – der Füllstand je Tablespace, gelb ab 75 %, rot ab 90 % – oder ein Echolot:
+  je Tablespace eine Spur über die Zeit, der Grund ist die Belegung, das Wasser darüber der freie Platz.
+- **Größte Objekte:** je Tabelle ein Eisberg, über Wasser die Tabelle, darunter Indizes und LOBs. Eine eigene
+  Abfrage ordnet alle Segmente ihrer Tabelle zu, auch die Indextabellen räumlicher Indizes (`MDRT_…$`). Sie läuft
+  nur, wenn das Bild zu sehen ist, und mit „Auto" höchstens einmal in der Minute. Im Grid nennt die Spalte TABELLE,
+  wozu ein Index oder LOB gehört.
+- **Ungültige Objekte:** Balken je Objektart. **Teure Anweisungen:** die zehn mit der längsten Laufzeit, daneben
+  die CPU-Zeit.
+
+Ein Klick ins Bild wählt die zugehörigen Zeilen im Grid – ein Glas seinen Tablespace, ein Eisberg die Segmente
+seiner Tabelle, ein Knoten seine Sperren –, eine Zeile im Grid hebt ihr Gegenstück im Bild hervor.
+
+<p align="center">
+  <img src="docs/bilder/cockpit_bilder.png" width="920" alt="Die Bilder der übrigen Abschnitte: Wartegraph, Reagenzgläser, Echolot, Eisberge, Balken der ungültigen Objekte und der teuren Anweisungen">
+</p>
+
 ### Themen und Bedienung
 
 <p align="center">
@@ -522,6 +549,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase12SmokeTest` | Vorschlag aus den Spalten, Rechenkern, die verdichtende Abfrage, Speicher oder Datenbank, Auswahl und Klick in den FStyle-Diagrammen, Diagramm-Ansicht, Kopplung an Grid und Karte | 70 |
 | `Phase13SmokeTest` | FScatterChart und FHistogram, Balken und Kurve unter null, Streuung und Histogramm im Rechenkern, die zählende Abfrage, Speicher oder Datenbank, beide Arten in der Diagramm-Ansicht, Diagramm als Bild | 73 |
 | `Phase14SmokeTest` | Auswahl und Klick in FRadarChart, FGravityBubbleChart, FDataTerrain und FPhongScatter3D, „Aufteilen" im Rechenkern, die Abfrage mit zwei Schlüsseln, Speicher oder Datenbank, Radar, Blasen, Gelände und Raum in der Diagramm-Ansicht | 57 |
+| `Phase15SmokeTest` | Auswahl, Klick und Test-Haken in FTubeRack, FDepthSounder, FIcebergChart und FNetworkGraph, ganzzahlige Achse in FBarChart; Verlauf, Eisberg-Abfrage, die sechs Bilder des Cockpits mit Kopplung ans Grid, Einklappen und Merken, eigene Sicht ohne DBA-Rechte | 69 |
 | `SnippetSmokeTest` | Schnipsel und Programmsymbol | 36 |
 
 **Gegen die echte Umgebung** – das Passwort wird abgefragt, Profile mit SYSDBA-Rolle werden abgelehnt:
@@ -541,6 +569,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase12Check` | Diagramm: Die Datenbank verdichtet 18 Vorgaben über 1000 erzeugte Zeilen (NULL, Dezimalstellen, Minus, Datum, Zeitpunkt, `BINARY_DOUBLE`), das Programm rechnet dieselben ganz geladen nach; Formen der Abfrage (Kommentar am Ende, `WITH`, Namen in Anführungszeichen, Spalten ohne Alias, gleichnamige Spalten); `ALL_OBJECTS` | nichts; ohne Angabe nimmt der Lauf das Profil `DB02` |
 | `Phase13Check` | Histogramm: Die Datenbank zählt acht Verteilungen über 1000 erzeugte Zeilen (Dezimalstellen, Werte genau auf Klassengrenzen, Minus, NULL), das Programm zählt dieselben ganz geladen nach; `BINARY_DOUBLE`; Formen der Abfrage, sehr kleine und sehr große Werte, eine Spalte ohne Wert, gleichnamige Spalten; Streuung aus geladenen Zeilen; negative Summen für Balken und Kurve; `ALL_OBJECTS` | nichts; ohne Angabe nimmt der Lauf das Profil `DB02` |
 | `Phase14Check` | Aufteilen: Die Datenbank verdichtet zwölf Kreuztabellen über 1000 erzeugte Zeilen (NULL in beiden Richtungen, Datum und Zahl als aufteilende Spalte, gekürzte Reihen, Minimum mit negativen Werten), das Programm rechnet dieselben ganz geladen nach; `BINARY_DOUBLE` als aufteilende Spalte; Formen der Abfrage, gleichnamige Spalten; Raum aus geladenen Zeilen; `ALL_OBJECTS` | nichts; ohne Angabe nimmt der Lauf das Profil `DB02` |
+| `Phase15Check` | Cockpit: alle Abschnitte samt neuer Spalte TABELLE, Stichprobe gegen `*_INDEXES`; die Eisberg-Abfrage in allen Fassungen (alle Benutzer und eigene, mit und ohne Spatial), die größte Tabelle unabhängig nachgerechnet; die sechs Bilder mit echten Zahlen; der Verlauf | nichts; ohne Angabe nimmt der Lauf das Profil `DB02` |
 
 ---
 
@@ -563,7 +592,7 @@ Alles liegt unter `com.dan.oradev`; Bezeichner sind englisch, Kommentare und Obe
 | `vector` | Datei-Auskunft für Vektordateien, GeoJSON-Leser, Geometrien als `SDO_GEOMETRY`, Felder und Zieltabelle, SQL, Plan und Ausführung eines Imports; GeoJSON- und CSV-Schreiber, Formate, Quellen, Plan und Ausführung eines Exports; Werkzeugkasten |
 | `ps` | PowerShell-Prozess, Sitzung, Konsole, Skripte, Brücke |
 | `snip` | Schnipsel: Bibliothek, Ansicht, Auswahl an der Schreibmarke |
-| `plan`, `dba` | Plan-Graph, Cockpit |
+| `plan`, `dba` | Plan-Graph, Cockpit mit Bildern und Verlauf |
 | `store` | Ablageorte und Einstellungen |
 
 **PowerShell-Sitzung:** ein dauerhafter Prozess mit einem kleinen Startskript. Aufträge und Antworten gehen

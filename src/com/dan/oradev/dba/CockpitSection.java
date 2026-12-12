@@ -92,15 +92,32 @@ public final class CockpitSection {
             "SELECT tablespace_name, NULL, ROUND(SUM(bytes) / 1048576), NULL, NULL FROM user_segments"
                 + " GROUP BY tablespace_name ORDER BY 3 DESC",
             "nur der Platz der eigenen Objekte je Tablespace"),
+        // TABELLE: die Tabelle, zu der ein Index oder LOB gehört (der Eisberg im Bild fasst danach zusammen)
         new CockpitSection(Kind.SEGMENTS, "Größte Objekte",
-            "BESITZER, NAME, ART, TABLESPACE, MB#",
-            "SELECT owner, segment_name, segment_type, tablespace_name, mb FROM ("
+            "BESITZER, NAME, ART, TABLESPACE, MB#, TABELLE",
+            "SELECT s.owner, s.segment_name, s.segment_type, s.tablespace_name, s.mb,"
+                + " CASE WHEN s.segment_type LIKE 'INDEX%' THEN"
+                + " CASE WHEN i.table_owner <> s.owner THEN i.table_owner || '.' END || i.table_name"
+                + " WHEN s.segment_type LIKE 'LOB%' THEN l.table_name"
+                + " WHEN s.segment_type LIKE 'TABLE%' THEN s.segment_name END"
+                + " FROM (SELECT owner, segment_name, segment_type, tablespace_name, mb, ROWNUM rn FROM ("
                 + "SELECT owner, segment_name, segment_type, tablespace_name, ROUND(bytes / 1048576, 1) mb"
                 + " FROM dba_segments WHERE owner IN (SELECT username FROM dba_users WHERE oracle_maintained = 'N')"
-                + " ORDER BY bytes DESC) WHERE ROWNUM <= 50",
-            "SELECT USER, segment_name, segment_type, tablespace_name, mb FROM ("
+                + " ORDER BY bytes DESC) WHERE ROWNUM <= 50) s"
+                + " LEFT JOIN dba_indexes i ON i.owner = s.owner AND i.index_name = s.segment_name"
+                + " LEFT JOIN dba_lobs l ON l.owner = s.owner AND (l.segment_name = s.segment_name OR l.index_name = s.segment_name)"
+                + " ORDER BY s.rn",
+            "SELECT USER, s.segment_name, s.segment_type, s.tablespace_name, s.mb,"
+                + " CASE WHEN s.segment_type LIKE 'INDEX%' THEN"
+                + " CASE WHEN i.table_owner <> USER THEN i.table_owner || '.' END || i.table_name"
+                + " WHEN s.segment_type LIKE 'LOB%' THEN l.table_name"
+                + " WHEN s.segment_type LIKE 'TABLE%' THEN s.segment_name END"
+                + " FROM (SELECT segment_name, segment_type, tablespace_name, mb, ROWNUM rn FROM ("
                 + "SELECT segment_name, segment_type, tablespace_name, ROUND(bytes / 1048576, 1) mb"
-                + " FROM user_segments ORDER BY bytes DESC) WHERE ROWNUM <= 50",
+                + " FROM user_segments ORDER BY bytes DESC) WHERE ROWNUM <= 50) s"
+                + " LEFT JOIN user_indexes i ON i.index_name = s.segment_name"
+                + " LEFT JOIN user_lobs l ON l.segment_name = s.segment_name OR l.index_name = s.segment_name"
+                + " ORDER BY s.rn",
             "nur die eigenen Objekte"),
         new CockpitSection(Kind.INVALID, "Ungültige Objekte",
             "BESITZER, ART, NAME, LETZTE_AENDERUNG",
@@ -123,6 +140,74 @@ public final class CockpitSection {
 
     public static List<CockpitSection> all() {
         return ALL;
+    }
+
+    // ------------------------------------------------------------------ Eisberge
+
+    /** Wie viele Tabellen der Eisberg im Bild „Größte Objekte“ zeigt. */
+    public static final int ICEBERGS = 12;
+
+    /**
+     * Spalten der Eisberg-Abfrage. SPATIAL_INDEX nennt die Indextabellen
+     * ({@code MDRT_…$}) der räumlichen Indizes, durch Komma getrennt.
+     */
+    public static final String[] ICEBERG_COLUMNS = {"BESITZER", "TABELLE", "TABELLE_MB", "INDIZES_MB", "LOBS_MB", "SPATIAL_INDEX"};
+
+    /**
+     * Die zweite Abfrage des Abschnitts „Größte Objekte“: ordnet alle Segmente
+     * ihrer Tabelle zu und liefert je Tabelle, was über Wasser (die Tabelle)
+     * und was darunter liegt (Indizes, LOBs), die größten Tabellen zuerst.
+     *
+     * <p>In zwei Schritten: Erst bekommt jedes Segment seine unmittelbare
+     * Tabelle – ein Index über {@code *_INDEXES}, ein LOB-Segment oder
+     * LOB-Index über {@code *_LOBS}. Dann wird, auf Wunsch, die Indextabelle
+     * eines räumlichen Index ({@code MDRT_…$}, samt ihren LOBs) über
+     * {@code *_SDO_INDEX_INFO} der Tabelle zugerechnet, deren Index sie trägt;
+     * sie zählt dort als Index.</p>
+     *
+     * @param own     {@code true}: nur die eigenen Objekte ({@code USER_*}), sonst alle Benutzer außer Oracles eigenen
+     * @param spatial ob Spatial-Indextabellen ihrer Tabelle zugerechnet werden (braucht Oracle Spatial)
+     */
+    public static String icebergSql(boolean own, boolean spatial) {
+        String owner = own ? "USER" : "s.owner";
+        StringBuilder direct = new StringBuilder();
+        direct.append("SELECT COALESCE(i.table_owner, ").append(owner).append(") d_owner,")
+                .append(" COALESCE(i.table_name, l.table_name, s.segment_name) d_name, s.segment_type typ, s.bytes")
+                .append(" FROM ").append(own ? "user_segments" : "dba_segments").append(" s")
+                .append(" LEFT JOIN ").append(own ? "user_indexes" : "dba_indexes").append(" i ON s.segment_type LIKE 'INDEX%'")
+                .append(own ? "" : " AND i.owner = s.owner").append(" AND i.index_name = s.segment_name")
+                .append(" LEFT JOIN ").append(own ? "user_lobs" : "dba_lobs").append(" l ON s.segment_type LIKE 'LOB%'")
+                .append(own ? "" : " AND l.owner = s.owner")
+                .append(" AND (l.segment_name = s.segment_name OR l.index_name = s.segment_name)")
+                .append(" WHERE (s.segment_type LIKE 'TABLE%' OR s.segment_type LIKE 'INDEX%' OR s.segment_type LIKE 'LOB%')");
+        if (!own) {
+            direct.append(" AND s.owner IN (SELECT username FROM dba_users WHERE oracle_maintained = 'N')");
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("SELECT t_owner, t_name, ROUND(SUM(CASE WHEN teil = 'T' THEN bytes END) / 1048576, 1),")
+                .append(" ROUND(SUM(CASE WHEN teil = 'I' THEN bytes END) / 1048576, 1),")
+                .append(" ROUND(SUM(CASE WHEN teil = 'L' THEN bytes END) / 1048576, 1),");
+        if (spatial) {
+            sb.append(" LISTAGG(DISTINCT mdrt, ',') WITHIN GROUP (ORDER BY mdrt) FROM (SELECT")
+                    .append(" NVL(x.table_owner, d.d_owner) t_owner, NVL(x.table_name, d.d_name) t_name,")
+                    .append(" CASE WHEN x.table_name IS NOT NULL OR d.typ LIKE 'INDEX%' THEN 'I'")
+                    .append(" WHEN d.typ LIKE 'LOB%' THEN 'L' ELSE 'T' END teil, d.bytes, x.mdrt")
+                    .append(" FROM (").append(direct).append(") d LEFT JOIN (");
+            if (own) {
+                sb.append("SELECT DISTINCT USER mdrt_owner, si.sdo_index_table mdrt, i2.table_owner, i2.table_name")
+                        .append(" FROM user_sdo_index_info si JOIN user_indexes i2 ON i2.index_name = si.index_name");
+            } else {
+                sb.append("SELECT DISTINCT si.sdo_index_owner mdrt_owner, si.sdo_index_table mdrt, i2.table_owner, i2.table_name")
+                        .append(" FROM all_sdo_index_info si JOIN dba_indexes i2 ON i2.owner = si.sdo_index_owner")
+                        .append(" AND i2.index_name = si.index_name");
+            }
+            sb.append(") x ON x.mdrt_owner = d.d_owner AND x.mdrt = d.d_name)");
+        } else {
+            sb.append(" NULL FROM (SELECT d_owner t_owner, d_name t_name,")
+                    .append(" CASE WHEN typ LIKE 'INDEX%' THEN 'I' WHEN typ LIKE 'LOB%' THEN 'L' ELSE 'T' END teil, bytes")
+                    .append(" FROM (").append(direct).append("))");
+        }
+        return "SELECT * FROM (" + sb + " GROUP BY t_owner, t_name ORDER BY SUM(bytes) DESC) WHERE ROWNUM <= " + ICEBERGS;
     }
 
     public static CockpitSection of(Kind kind) {

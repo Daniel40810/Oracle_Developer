@@ -372,6 +372,7 @@ public final class MainWindow implements ConnectionsView.Actions {
                 addPowerShellButton(grid);
             }
         });
+        cockpitView.restoreState(settings);
         this.gdalSetup = new GdalSetup(settings);
         this.rasterView = new RasterView(new RasterHost(), gdalSetup);
         this.vectorView = new VectorView(new VectorHost(), gdalSetup);
@@ -1818,6 +1819,7 @@ public final class MainWindow implements ConnectionsView.Actions {
         }
         try {
             dock.saveState(settings);
+            cockpitView.saveState(settings);
             settings.put("theme", Thema.aktuell().schluessel());
             settings.putInt("window.width", frame.getWidth());
             settings.putInt("window.height", frame.getHeight());

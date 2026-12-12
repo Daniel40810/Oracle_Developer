@@ -2,6 +2,8 @@ package com.dan.oradev.dba;
 
 import com.dan.fbutton.FButton;
 import com.dan.fbutton.FButtonVariant;
+import com.dan.fsplitpane.FSplitPane;
+import com.dan.fsplitpane.FSplitPaneOrientation;
 import com.dan.fstyle.FColors;
 import com.dan.fstyle.FFontRole;
 import com.dan.fstyle.FTheme;
@@ -13,6 +15,7 @@ import com.dan.oradev.sql.OraError;
 import com.dan.oradev.sql.ResultCursor;
 import com.dan.oradev.sql.Sql;
 import com.dan.oradev.sql.SqlRunner;
+import com.dan.oradev.store.Settings;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -29,6 +32,7 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -42,6 +46,12 @@ import javax.swing.Timer;
  * Objekte, teure Anweisungen. Es liest über die offene Verbindung; wo dem
  * Benutzer die Rechte auf die DBA-Sichten fehlen, zeigt es die eigene Sicht.
  * Es führt selbst nichts Veränderndes aus: Eingriffe gehen als Skript ins Worksheet.
+ *
+ * <p>Über dem Grid steht das Bild des gewählten Abschnitts
+ * ({@link CockpitPictures}); die Trennlinie lässt sich ziehen, der Knopf
+ * „Bild“ klappt es ein. Ein Klick ins Bild wählt die zugehörigen Zeilen im
+ * Grid, eine Zeile im Grid zeigt sich im Bild. Solange das Cockpit offen ist,
+ * merkt es sich je Auffrischung einen Messpunkt ({@link CockpitHistory}).</p>
  */
 public final class CockpitView extends JPanel {
 
@@ -65,7 +75,20 @@ public final class CockpitView extends JPanel {
         boolean own;
         String problem;
         boolean loaded;
+        /** Die Auffrischung, aus der die Zeilen stammen (-1: noch keine). */
+        int gen = -1;
     }
+
+    /** Anteil des Bildes an der Höhe, wenn nichts gemerkt ist. */
+    public static final double PICTURE_RATIO = 0.42;
+    /**
+     * So hoch ist ein eingeblendetes Bild mindestens, solange dem Grid
+     * {@link #MIN_GRID} bleiben; darunter wären Röhren und Instrumente nicht zu lesen.
+     */
+    public static final int MIN_PICTURE = 180;
+    public static final int MIN_GRID = 110;
+    /** Bei „Auto“ fragt das Bild „Größte Objekte“ höchstens so oft nach den Eisbergen. */
+    public static final long ICEBERG_AUTO_MS = 60000;
 
     private static final long serialVersionUID = 1L;
     private static final int AUTO_MS = 10000;
@@ -81,6 +104,23 @@ public final class CockpitView extends JPanel {
     private final FButton refresh = new FButton("Aktualisieren");
     private final FButton auto = new FButton("Auto: aus");
     private final FButton action = new FButton(" ");
+    private final FButton bild = new FButton("Bild: an");
+    private final JPanel pictureHolder = new JPanel(new BorderLayout());
+    private final FSplitPane split;
+    private final transient Map<CockpitSection.Kind, CockpitPicture> pictures =
+            new EnumMap<CockpitSection.Kind, CockpitPicture>(CockpitSection.Kind.class);
+    private final transient CockpitHistory history = new CockpitHistory();
+    private transient SqlRunner historyRunner;
+    private boolean pictureVisible = true;
+    private double pictureRatio = PICTURE_RATIO;
+    private boolean adjustingSplit;
+    private boolean syncing;
+    private int storageMode = CockpitPictures.Storage.TUBES;
+    private int icebergGen = -1;
+    private boolean icebergLoading;
+    private long icebergTime;
+    private boolean autoTriggered;
+    private boolean lastRefreshAuto;
     private final Timer timer;
     private int generation;
     private int pending;
@@ -97,9 +137,11 @@ public final class CockpitView extends JPanel {
         pills.setListener(index -> showSection());
         ghost(refresh, this::refresh);
         ghost(auto, () -> setAuto(!isAuto()));
+        ghost(bild, () -> setPictureVisible(!pictureVisible));
         ghost(action, this::runAction);
         refresh.setToolTipText("Liest alle Abschnitte neu");
         auto.setToolTipText("Liest alle 10 Sekunden neu, solange die Verbindung frei ist");
+        bild.setToolTipText("Blendet das Bild über dem Grid ein oder aus; die Trennlinie lässt sich ziehen");
         buttons.setOpaque(false);
         JPanel top = new JPanel(new BorderLayout());
         top.setOpaque(false);
@@ -109,11 +151,37 @@ public final class CockpitView extends JPanel {
         header.add(gauges, BorderLayout.CENTER);
         header.add(pills, BorderLayout.SOUTH);
         add(header, BorderLayout.NORTH);
-        add(grid, BorderLayout.CENTER);
+        pictureHolder.setOpaque(true);
+        split = new FSplitPane(FSplitPaneOrientation.VERTICAL, pictureHolder, grid) {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public void doLayout() {
+                keepPictureReadable(this);
+                super.doLayout();
+            }
+        };
+        split.setMinimumComponentSize(0);
+        split.setDividerPosition(pictureRatio);
+        split.addDividerListener((pane, px, position) -> dividerMoved(position));
+        add(split, BorderLayout.CENTER);
+        grid.getTable().getSelectionModel().addListSelectionListener(e -> {
+            if (!e.getValueIsAdjusting() && !syncing) {
+                CockpitPicture p = getShownPicture();
+                if (p != null) {
+                    p.selectRow(grid.getSelectedRow());
+                }
+            }
+        });
         timer = new Timer(AUTO_MS, e -> {
             SqlRunner r = host.runner();
             if (isShowing() && pending == 0 && r != null && !r.isBusy()) {
-                refresh();
+                autoTriggered = true;
+                try {
+                    refresh();
+                } finally {
+                    autoTriggered = false;
+                }
             }
         });
         host.gridOpened(grid);
@@ -176,7 +244,13 @@ public final class CockpitView extends JPanel {
             pills.setInfo("Nicht verbunden. Erst eine Verbindung öffnen.", true);
             return;
         }
+        if (r != historyRunner) {
+            // eine andere Verbindung: Ihre Messwerte gehören nicht in denselben Verlauf
+            history.clear();
+            historyRunner = r;
+        }
         final int gen = ++generation;
+        lastRefreshAuto = autoTriggered;
         pending = CockpitSection.all().size();
         pills.setInfo("liest …", false);
         for (CockpitSection s : CockpitSection.all()) {
@@ -216,11 +290,13 @@ public final class CockpitView extends JPanel {
         d.own = own;
         d.problem = problem;
         d.loaded = true;
+        d.gen = generation;
         d.cursor = cursor(s, rows);
         pending = Math.max(0, pending - 1);
         if (pending == 0) {
             stamp = new SimpleDateFormat("HH:mm:ss").format(new Date());
             host.status("Cockpit: Stand " + stamp);
+            record();
         }
         gauges.repaint();
         if (s == getSection() || pending == 0) {
@@ -298,6 +374,270 @@ public final class CockpitView extends JPanel {
             pills.setInfo(d.rows.size() + (d.rows.size() == 1 ? " Zeile" : " Zeilen") + " · Stand " + stamp, false);
         }
         buttons.revalidate();
+        showPicture();
+    }
+
+    // ------------------------------------------------------------------ Verlauf
+
+    /** Hält nach einer vollständigen Auffrischung einen Messpunkt fest. */
+    private void record() {
+        Data ses = data.get(CockpitSection.Kind.SESSIONS);
+        if (!ses.loaded || ses.problem != null) {
+            return;
+        }
+        CockpitSection ss = CockpitSection.of(CockpitSection.Kind.SESSIONS);
+        int status = ss.column("STATUS");
+        int active = 0;
+        for (String[] r : ses.rows) {
+            active += "ACTIVE".equalsIgnoreCase(r[status]) ? 1 : 0;
+        }
+        Data locks = data.get(CockpitSection.Kind.LOCKS);
+        int blocked = locks.loaded && !locks.own && locks.problem == null ? locks.rows.size() : -1;
+        Data st = data.get(CockpitSection.Kind.STORAGE);
+        CockpitSection sts = CockpitSection.of(CockpitSection.Kind.STORAGE);
+        int pc = sts.column("BELEGT_PROZENT");
+        int mc = sts.column("BELEGT_MB");
+        boolean percent = true;
+        for (String[] r : st.rows) {
+            percent &= !Double.isNaN(num(r[pc]));
+        }
+        Map<String, Double> storage = new LinkedHashMap<String, Double>();
+        if (st.problem == null) {
+            for (String[] r : st.rows) {
+                double v = num(r[percent ? pc : mc]);
+                if (!Double.isNaN(v) && r[0] != null) {
+                    storage.put(r[0], v);
+                }
+            }
+        }
+        history.record(System.currentTimeMillis(), ses.rows.size(), active, blocked, percent, storage);
+    }
+
+    /** Die Messwerte, seit das Cockpit offen ist. */
+    public CockpitHistory getHistory() { return history; }
+
+    // ------------------------------------------------------------------ Bild
+
+    /** Das Bild eines Abschnitts; es entsteht beim ersten Zeigen. */
+    public CockpitPicture getPicture(CockpitSection.Kind kind) {
+        CockpitPicture p = pictures.get(kind);
+        if (p == null) {
+            p = CockpitPictures.create(kind);
+            p.setPick(this::picked);
+            if (p instanceof CockpitPictures.Storage) {
+                final CockpitPictures.Storage storage = (CockpitPictures.Storage) p;
+                storage.setMode(storageMode);
+                storage.setModeListener(() -> storageMode = storage.getMode());
+            }
+            pictures.put(kind, p);
+        }
+        return p;
+    }
+
+    /** Das Bild, das gerade über dem Grid steht, oder {@code null} (eingeklappt). */
+    public CockpitPicture getShownPicture() {
+        if (!pictureVisible || pictureHolder.getComponentCount() == 0) {
+            return null;
+        }
+        return pictures.get(getSection().getKind());
+    }
+
+    public boolean isPictureVisible() { return pictureVisible; }
+
+    public FSplitPane getSplit() { return split; }
+
+    public FButton getPictureButton() { return bild; }
+
+    /** Anteil des Bildes an der Höhe, wenn es eingeblendet ist. */
+    public double getPictureRatio() { return pictureRatio; }
+
+    /** Blendet das Bild ein oder aus; ausgeblendet läuft darin nichts und es liest nichts. */
+    public void setPictureVisible(boolean on) {
+        pictureVisible = on;
+        adjustingSplit = true;
+        try {
+            split.setDividerPosition(on ? Math.max(0.12, pictureRatio) : 0.0);
+        } finally {
+            adjustingSplit = false;
+        }
+        bild.setText(on ? "Bild: an" : "Bild: aus");
+        showPicture();
+    }
+
+    /**
+     * Ein eingeblendetes Bild bekommt mindestens {@link #MIN_PICTURE} Pixel,
+     * solange dem Grid {@link #MIN_GRID} bleiben. Ganz eingeklappt bleibt eingeklappt.
+     */
+    private void keepPictureReadable(FSplitPane pane) {
+        int total = pane.getHeight() - pane.getDividerWidth();
+        double pos = pane.getDividerPosition();
+        if (!pictureVisible || total <= 0 || pos <= 0.0005) {
+            return;
+        }
+        int want = Math.min(MIN_PICTURE, total - MIN_GRID);
+        if (want > 0 && pos * total < want - 0.5) {
+            adjustingSplit = true;
+            try {
+                pane.setDividerPosition(want / (double) total);
+            } finally {
+                adjustingSplit = false;
+            }
+        }
+    }
+
+    /** Die Trennlinie wurde gezogen (oder per Pfeil eingeklappt). */
+    private void dividerMoved(double position) {
+        if (adjustingSplit) {
+            return;
+        }
+        boolean visible = position > 0.03;
+        if (visible) {
+            pictureRatio = position;
+        }
+        if (visible != pictureVisible) {
+            pictureVisible = visible;
+            bild.setText(visible ? "Bild: an" : "Bild: aus");
+            showPicture();
+        }
+    }
+
+    private void showPicture() {
+        if (!pictureVisible) {
+            if (pictureHolder.getComponentCount() > 0) {
+                // eingeklappt: Das Bild verlässt den Baum, seine Animationen halten an
+                pictureHolder.removeAll();
+                pictureHolder.revalidate();
+                pictureHolder.repaint();
+            }
+            return;
+        }
+        CockpitSection s = getSection();
+        CockpitPicture p = getPicture(s.getKind());
+        JComponent c = p.getComponent();
+        if (pictureHolder.getComponentCount() != 1 || pictureHolder.getComponent(0) != c) {
+            pictureHolder.removeAll();
+            pictureHolder.add(c, BorderLayout.CENTER);
+            pictureHolder.revalidate();
+            pictureHolder.repaint();
+        }
+        Data d = data.get(s.getKind());
+        if (!d.loaded) {
+            p.showHint(pending > 0 ? "liest …" : host.runner() == null ? "Nicht verbunden" : "„Aktualisieren“ liest die Daten");
+            return;
+        }
+        if (d.problem != null) {
+            p.showHint(d.problem);
+            return;
+        }
+        p.show(d.rows, d.own, history);
+        if (s.getKind() == CockpitSection.Kind.SEGMENTS) {
+            icebergs((CockpitPictures.Segments) p);
+        }
+    }
+
+    /** Ein Klick ins Bild: Die zugehörigen Zeilen werden im Grid gewählt. */
+    private void picked(int[] rows, String what) {
+        syncing = true;
+        try {
+            grid.selectRows(rows);
+        } finally {
+            syncing = false;
+        }
+        host.status(what + ": " + (rows.length == 0 ? "keine Zeile im Grid"
+                : rows.length + (rows.length == 1 ? " Zeile" : " Zeilen") + " im Grid gewählt"));
+    }
+
+    // ------------------------------------------------------------------ Eisberge
+
+    /** Für Tests: eine Auffrischung, wie „Auto“ sie auslöst. */
+    public void simulateAutoRefreshForTest() {
+        autoTriggered = true;
+        try {
+            refresh();
+        } finally {
+            autoTriggered = false;
+        }
+    }
+
+    /** {@code true}, solange die Eisberg-Abfrage unterwegs ist. */
+    public boolean isIcebergLoading() { return icebergLoading; }
+
+    /**
+     * Holt die Zahlen der Eisberge, sobald die Segmente dieser Auffrischung da
+     * sind – nur wenn das Bild „Größte Objekte“ gezeigt wird, je Auffrischung
+     * einmal, bei „Auto“ höchstens einmal in {@link #ICEBERG_AUTO_MS}.
+     */
+    private void icebergs(CockpitPictures.Segments p) {
+        Data d = data.get(CockpitSection.Kind.SEGMENTS);
+        SqlRunner r = host.runner();
+        if (r == null || d.gen != generation || icebergGen == generation || icebergLoading) {
+            return;
+        }
+        if (lastRefreshAuto && icebergTime > 0 && System.currentTimeMillis() - icebergTime < ICEBERG_AUTO_MS) {
+            // „Auto“ liest alle zehn Sekunden; die Zuordnung aller Segmente ist teurer und ändert sich langsam
+            icebergGen = generation;
+            return;
+        }
+        icebergLoading = true;
+        p.showLoading();
+        queryIcebergs(r, d.own, true, generation);
+    }
+
+    private void queryIcebergs(final SqlRunner r, final boolean own, final boolean spatial, final int gen) {
+        r.query(CockpitSection.icebergSql(own, spatial), CockpitSection.ICEBERGS, new SqlRunner.RowsCallback() {
+            @Override
+            public void rows(List<String[]> rows) {
+                icebergDone(gen, rows, null);
+            }
+
+            @Override
+            public void failed(OraError error) {
+                if (spatial && gen == generation) {
+                    // ohne Spatial (oder ohne Recht auf seine Sichten): Indextabellen bleiben eigene Eisberge
+                    queryIcebergs(r, own, false, gen);
+                } else {
+                    icebergDone(gen, null, error.firstLine());
+                }
+            }
+        });
+    }
+
+    private void icebergDone(int gen, List<String[]> rows, String problem) {
+        icebergLoading = false;
+        if (gen != generation) {
+            // inzwischen neu gelesen: Die Zahlen gehören zu einem alten Stand
+            if (getSection().getKind() == CockpitSection.Kind.SEGMENTS) {
+                showPicture();
+            }
+            return;
+        }
+        icebergGen = gen;
+        icebergTime = System.currentTimeMillis();
+        CockpitPictures.Segments p = (CockpitPictures.Segments) getPicture(CockpitSection.Kind.SEGMENTS);
+        if (problem != null) {
+            p.showProblem("Die Segmente ließen sich nicht zuordnen: " + problem);
+        } else {
+            p.showBergs(rows);
+        }
+    }
+
+    // ------------------------------------------------------------------ Merken
+
+    /** Übernimmt Höhe und Zustand des Bildes und die Art des Speicher-Bildes vom letzten Mal. */
+    public void restoreState(Settings s) {
+        pictureRatio = Math.max(0.12, Math.min(0.85, s.getDouble("cockpit.bild.anteil", PICTURE_RATIO)));
+        storageMode = s.getInt("cockpit.speicher", 0) == 1 ? CockpitPictures.Storage.SOUNDER : CockpitPictures.Storage.TUBES;
+        CockpitPicture st = pictures.get(CockpitSection.Kind.STORAGE);
+        if (st != null) {
+            ((CockpitPictures.Storage) st).setMode(storageMode);
+        }
+        setPictureVisible(s.getInt("cockpit.bild", 1) == 1);
+    }
+
+    public void saveState(Settings s) {
+        s.putDouble("cockpit.bild.anteil", pictureRatio);
+        s.putInt("cockpit.bild", pictureVisible ? 1 : 0);
+        s.putInt("cockpit.speicher", storageMode);
     }
 
     // ------------------------------------------------------------------ Skripte
@@ -390,6 +730,13 @@ public final class CockpitView extends JPanel {
     private void applyTheme() {
         setBackground(OraLook.bg());
         header.setBackground(OraLook.surface());
+        pictureHolder.setBackground(OraLook.bg());
+        for (CockpitPicture p : pictures.values()) {
+            p.applyTheme();
+        }
+        if (split != null && !pictures.isEmpty()) {
+            showPicture();
+        }
         repaint();
     }
 
