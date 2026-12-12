@@ -13,6 +13,7 @@ import com.dan.ficons.custom.FIconCustomPlay;
 import com.dan.ficons.custom.FIconCustomPlug;
 import com.dan.ficons.custom.FIconCustomPrompt;
 import com.dan.ficons.custom.FIconCustomRaster;
+import com.dan.ficons.custom.FIconCustomVector;
 import com.dan.ficons.custom.FIconCustomScript;
 import com.dan.ficons.custom.FIconCustomSheet;
 import com.dan.ficons.custom.FIconCustomStop;
@@ -51,6 +52,7 @@ import com.dan.oradev.spatial.SpatialSource;
 import com.dan.oradev.spatial.SpatialTool;
 import com.dan.oradev.spatial.SpatialView;
 import com.dan.oradev.sql.ResultCursor;
+import com.dan.oradev.sql.RunListener;
 import com.dan.oradev.sql.Sql;
 import com.dan.oradev.editor.SqlEditor;
 import com.dan.oradev.dba.CockpitView;
@@ -65,6 +67,7 @@ import com.dan.oradev.raster.RasterRef;
 import com.dan.oradev.raster.RasterSql;
 import com.dan.oradev.raster.RasterTarget;
 import com.dan.oradev.raster.RasterView;
+import com.dan.oradev.vector.VectorView;
 import com.dan.oradev.sheet.Worksheet;
 import com.dan.oradev.snip.Snippet;
 import com.dan.oradev.snip.SnippetInsert;
@@ -125,6 +128,7 @@ public final class MainWindow implements ConnectionsView.Actions {
     public static final String VIEW_PLAN = "plan";
     public static final String VIEW_COCKPIT = "cockpit";
     public static final String VIEW_RASTER = "raster";
+    public static final String VIEW_VECTOR = "vector";
 
     /** „SELECT * FROM tabelle": eine solche Ebene gilt den Werkzeugen als Tabelle, alles andere als Abfrage. */
     private static final Pattern PLAIN_TABLE = Pattern.compile("(?is)^\\s*select\\s+\\*\\s+from\\s+([\\w$#.\"]+)\\s*;?\\s*$");
@@ -160,6 +164,7 @@ public final class MainWindow implements ConnectionsView.Actions {
     private final CockpitView cockpitView;
     private final GdalSetup gdalSetup;
     private final RasterView rasterView;
+    private final VectorView vectorView;
     private final SnippetStore snippetStore = new SnippetStore();
     private final SnippetView snippetView;
     private SnippetPopup snippetPopup;
@@ -327,6 +332,7 @@ public final class MainWindow implements ConnectionsView.Actions {
         });
         this.gdalSetup = new GdalSetup(settings);
         this.rasterView = new RasterView(new RasterHost(), gdalSetup);
+        this.vectorView = new VectorView(new VectorHost(), gdalSetup);
         addPowerShellButton(sheets.getResultView());
         psSession.addListener(new PsSession.Listener() {
             @Override
@@ -606,6 +612,14 @@ public final class MainWindow implements ConnectionsView.Actions {
                 .hilfe("Die Tabellen des Schemas mit GeoRaster-Spalte; Einzelheiten und Prüfung als Abfrage im Worksheet");
         neu("raster.gdal", "Raster", "GDAL-Installationen", null, () -> openRaster(RasterView.PILL_GDAL))
                 .hilfe("Welche GDAL-Stände der Rechner hat und welcher wofür genommen wird");
+        neu("view.vector", "Ansicht", "Vektor-Werkzeuge", "ctrl shift G", this::openVector)
+                .hilfe("Vektordateien ansehen oder als Tabelle mit SDO_GEOMETRY laden, über die Sitzung oder mit GDAL");
+        neu("vector.import", "Vektor", "Vektordatei laden …", null, this::openVector)
+                .hilfe("Datei wählen, Plan lesen, laden: Felder, Spalten, jeder GDAL-Aufruf und das SQL stehen vorher da");
+        neu("vector.look", "Vektor", "Vektordatei ansehen", null, () -> {
+            openVector();
+            vectorView.lookAtFile();
+        }).hilfe("Zeigt die gewählte Datei auf der Karte und im Ergebnis-Grid, ohne sie zu laden");
         for (final SpatialTool tool : SpatialTool.values()) {
             neu("spatial." + tool.name().toLowerCase(java.util.Locale.ROOT), "Spatial", tool.getTitle(), null,
                     () -> openTool(tool)).hilfe(tool.getHint());
@@ -785,6 +799,101 @@ public final class MainWindow implements ConnectionsView.Actions {
         rasterView.getPills().select(pill);
         if (!wasOpen) {
             rasterView.connectionChanged();
+        }
+    }
+
+    /** Öffnet den Werkzeugkasten für Vektordaten. */
+    public void openVector() {
+        boolean wasOpen = dock.isOpen(VIEW_VECTOR);
+        openView(VIEW_VECTOR);
+        vectorView.selectPill(VectorView.PILL_IMPORT);
+        if (!wasOpen) {
+            vectorView.connectionChanged();
+        }
+    }
+
+    /** Was der Werkzeugkasten für Vektordaten braucht; Verbindung, Passwort und Worksheets teilt er mit dem für Raster. */
+    private final class VectorHost implements VectorView.Host {
+
+        private final RasterHost shared = new RasterHost();
+
+        @Override
+        public SqlRunner runner() {
+            return shared.runner();
+        }
+
+        @Override
+        public String user() {
+            return shared.user();
+        }
+
+        @Override
+        public String gdalDatabase() {
+            return shared.gdalDatabase();
+        }
+
+        @Override
+        public char[] password() {
+            return shared.password();
+        }
+
+        @Override
+        public void toWorksheet(String title, String sql, boolean run) {
+            shared.toWorksheet(title, sql, run);
+        }
+
+        @Override
+        public void status(String text) {
+            status.setMessage(text);
+        }
+
+        @Override
+        public java.awt.Window window() {
+            return shared.window();
+        }
+
+        @Override
+        public void changed() {
+            sheets.refreshTransactionState();
+        }
+
+        @Override
+        public void showFile(String name, ResultCursor cursor) {
+            sheets.showForeign(cursor);
+            openView(WorksheetManager.VIEW_RESULT);
+            mapLink.show(cursor, name);
+        }
+
+        @Override
+        public void tableToMap(final String table) {
+            SqlRunner r = runner();
+            if (r == null) {
+                status.setMessage("Nicht verbunden");
+                return;
+            }
+            r.run(new Object(), com.dan.oradev.sql.SqlScriptSplitter.split("SELECT * FROM " + table), false, new RunListener() {
+                @Override
+                public void statementStarted(com.dan.oradev.sql.SqlStatement st, int index, int total) { }
+
+                @Override
+                public void message(Tone tone, String text) { }
+
+                @Override
+                public void resultSet(ResultCursor cursor) {
+                    mapLink.show(cursor, table);
+                }
+
+                @Override
+                public void statementFailed(com.dan.oradev.sql.SqlStatement st, OraError error) {
+                    status.setMessage(table + " nicht auf der Karte: " + error.firstLine());
+                }
+
+                @Override
+                public void statementDone(com.dan.oradev.sql.SqlStatement st, boolean ok, long millis, int rows) { }
+
+                @Override
+                public void finished(int statements, int errors, long millis, boolean cancelled) { }
+            });
         }
     }
 
@@ -1105,6 +1214,7 @@ public final class MainWindow implements ConnectionsView.Actions {
         commandBar.addDivider();
         bar("map.add", new FIconCustomMap(), "Karte");
         bar("view.raster", new FIconCustomRaster(), "Raster");
+        bar("view.vector", new FIconCustomVector(), "Vektor");
         bar("view.cockpit", new FIconCustomGauge(), "Cockpit");
 
         if (settings.getInt("view." + VIEW_CONNECTIONS + ".open", 1) == 1) {
@@ -1122,7 +1232,7 @@ public final class MainWindow implements ConnectionsView.Actions {
         if (settings.getInt("view." + VIEW_MAP + ".open", 0) == 1) {
             openView(VIEW_MAP);
         }
-        for (String id : new String[] {VIEW_SPATIAL, VIEW_CONSOLE, VIEW_SNIPPETS, VIEW_PLAN, VIEW_COCKPIT, VIEW_RASTER}) {
+        for (String id : new String[] {VIEW_SPATIAL, VIEW_CONSOLE, VIEW_SNIPPETS, VIEW_PLAN, VIEW_COCKPIT, VIEW_RASTER, VIEW_VECTOR}) {
             if (settings.getInt("view." + id + ".open", 0) == 1) {
                 openView(id);
             }
@@ -1194,6 +1304,9 @@ public final class MainWindow implements ConnectionsView.Actions {
                 status.setSession(session);
                 if (dock.isOpen(VIEW_RASTER)) {
                     rasterView.connectionChanged();
+                }
+                if (dock.isOpen(VIEW_VECTOR)) {
+                    vectorView.connectionChanged();
                 }
             }
         });
@@ -1294,6 +1407,9 @@ public final class MainWindow implements ConnectionsView.Actions {
                     DockPane.storedZone(settings, id, DockZone.CENTER));
         } else if (VIEW_RASTER.equals(id)) {
             dock.addView(new DockView(id, "Raster", rasterView, new FIconCustomRaster(), true),
+                    DockPane.storedZone(settings, id, DockZone.CENTER));
+        } else if (VIEW_VECTOR.equals(id)) {
+            dock.addView(new DockView(id, "Vektor", vectorView, new FIconCustomVector(), true),
                     DockPane.storedZone(settings, id, DockZone.CENTER));
         } else if (VIEW_SPATIAL.equals(id)) {
             dock.addView(new DockView(id, "Spatial", spatialView, new FIconCustomMap(), true),
@@ -1571,7 +1687,7 @@ public final class MainWindow implements ConnectionsView.Actions {
             settings.putInt("window.height", frame.getHeight());
             for (String id : new String[] {VIEW_START, VIEW_CONNECTIONS, VIEW_LOG, WorksheetManager.VIEW_RESULT,
                 WorksheetManager.VIEW_OUTPUT, WorksheetManager.VIEW_HISTORY, VIEW_MAP, VIEW_SPATIAL, VIEW_CONSOLE,
-                VIEW_SNIPPETS, VIEW_PLAN, VIEW_COCKPIT, VIEW_RASTER}) {
+                VIEW_SNIPPETS, VIEW_PLAN, VIEW_COCKPIT, VIEW_RASTER, VIEW_VECTOR}) {
                 settings.putInt("view." + id + ".open", dock.isOpen(id) ? 1 : 0);
             }
             sheets.saveSession(settings);
@@ -1617,5 +1733,6 @@ public final class MainWindow implements ConnectionsView.Actions {
     public PlanView getPlanView() { return planView; }
     public CockpitView getCockpitView() { return cockpitView; }
     public RasterView getRasterView() { return rasterView; }
+    public VectorView getVectorView() { return vectorView; }
     public GdalSetup getGdalSetup() { return gdalSetup; }
 }

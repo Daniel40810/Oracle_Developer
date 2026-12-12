@@ -73,6 +73,10 @@ public final class FakeGdal {
             code = info(a);
         } else if (program.equals("gdal_translate") || program.equals("gdalwarp")) {
             code = translate(program, a);
+        } else if (program.equals("ogrinfo")) {
+            code = vectorInfo(a);
+        } else if (program.equals("ogr2ogr")) {
+            code = vectorConvert(a);
         } else {
             err.println("ERROR 1: unbekanntes Programm " + program);
             code = 1;
@@ -284,5 +288,161 @@ public final class FakeGdal {
         }
         progress(slow ? 400 : 4);
         return 0;
+    }
+    // ------------------------------------------------------------------ Vektor
+
+    /** Die Ebenen einer Datei nach ihrer Endung: ein GeoPackage hat zwei, alles andere eine. */
+    private static String[] layersOf(File f) {
+        return f.getName().toLowerCase().endsWith(".gpkg") ? new String[] {"orte", "wege"}
+                : new String[] {f.getName().replaceFirst("\\.[A-Za-z0-9]+$", "")};
+    }
+
+    private static String crs(int epsg) {
+        return "\"coordinateSystem\":{\"wkt\":\"PROJCRS[\\\"X\\\",ID[\\\"EPSG\\\"," + epsg + "]]\",\"projjson\":{\"type\":\"ProjectedCRS\","
+                + "\"name\":\"System " + epsg + "\",\"id\":{\"authority\":\"EPSG\",\"code\":" + epsg + "}},\"dataAxisToSRSAxisMapping\":[1,2]}";
+    }
+
+    private static int vectorInfo(List<String> a) {
+        File f = new File(a.get(a.size() - 1));
+        if (!f.isFile()) {
+            err.println("ERROR 4: " + f.getPath() + ": No such file or directory");
+            return 1;
+        }
+        if (f.getName().contains("kaputt")) {
+            err.println("ERROR 4: `" + f.getPath() + "' not recognized as being in a supported file format.");
+            return 1;
+        }
+        boolean gpkg = f.getName().toLowerCase().endsWith(".gpkg");
+        StringBuilder sb = new StringBuilder();
+        sb.append("{\n\"description\":\"").append(f.getName()).append("\",\n\"driverShortName\":\"").append(gpkg ? "GPKG" : "ESRI Shapefile")
+                .append("\",\n\"driverLongName\":\"x\",\n\"layers\":[\n");
+        if (gpkg) {
+            sb.append("{\"name\":\"orte\",\"metadata\":{},\"geometryFields\":[{\"name\":\"geom\",\"type\":\"Point\",\"nullable\":true,"
+                    + "\"extent\":[610000.5,5970000.25,625000.0,5990000.0],").append(crs(25832)).append("}],\"featureCount\":4,"
+                    + "\"fidColumnName\":\"fid\",\"fields\":["
+                    + "{\"name\":\"name\",\"type\":\"String\",\"width\":50,\"nullable\":true},"
+                    + "{\"name\":\"einwohner\",\"type\":\"Integer\",\"nullable\":true},"
+                    + "{\"name\":\"flaeche\",\"type\":\"Real\",\"nullable\":true},"
+                    + "{\"name\":\"seit\",\"type\":\"Date\",\"nullable\":true},"
+                    + "{\"name\":\"aktiv\",\"type\":\"Integer\",\"subType\":\"Boolean\",\"nullable\":true},"
+                    + "{\"name\":\"Straße-Nr\",\"type\":\"String\",\"nullable\":true},"
+                    + "{\"name\":\"date\",\"type\":\"DateTime\",\"nullable\":true}]},\n");
+            sb.append("{\"name\":\"wege\",\"metadata\":{},\"geometryFields\":[{\"name\":\"geom\",\"type\":\"LineString\",\"nullable\":true,"
+                    + "\"extent\":[610000.0,5970000.0,612000.0,5971000.0],").append(crs(25832)).append("}],\"featureCount\":2,"
+                    + "\"fields\":[{\"name\":\"name\",\"type\":\"String\",\"width\":80,\"nullable\":true}]}\n");
+        } else {
+            sb.append("{\"name\":\"").append(layersOf(f)[0]).append("\",\"metadata\":{},\"geometryFields\":[{\"name\":\"\","
+                    + "\"type\":\"3D Polygon\",\"nullable\":true,\"extent\":[10.6,53.9,10.9,54.1],").append(crs(4326))
+                    .append("}],\"featureCount\":3,\"fields\":[{\"name\":\"NAME\",\"type\":\"String\",\"width\":40,\"nullable\":true},"
+                    + "{\"name\":\"HA\",\"type\":\"Real\",\"width\":12,\"precision\":2,\"nullable\":true}]}\n");
+        }
+        sb.append("],\n\"metadata\":{},\"domains\":{},\"relationships\":{}\n}");
+        out.println(sb);
+        return 0;
+    }
+
+    /** Was das echte GDAL als GeoJSON schriebe: eine FeatureCollection mit einem Objekt je Zeile. */
+    static String geoJson(String layer, boolean polygons) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("{\n\"type\": \"FeatureCollection\",\n\"name\": \"").append(layer).append("\",\n");
+        if (polygons) {
+            sb.append("\"crs\": { \"type\": \"name\", \"properties\": { \"name\": \"urn:ogc:def:crs:OGC:1.3:CRS84\" } },\n\"features\": [\n");
+            // der erste Ring läuft im Uhrzeigersinn (falsch herum), der zweite hat ein Loch, der dritte ist eine Mehrfachfläche
+            sb.append("{ \"type\": \"Feature\", \"properties\": { \"NAME\": \"Wald\", \"HA\": 12.5 }, \"geometry\": { \"type\": \"Polygon\", "
+                    + "\"coordinates\": [ [ [ 10.6, 53.9, 4.0 ], [ 10.6, 54.0, 5.0 ], [ 10.7, 54.0, 6.0 ], [ 10.7, 53.9, 7.0 ], [ 10.6, 53.9, 4.0 ] ] ] } },\n");
+            sb.append("{ \"type\": \"Feature\", \"properties\": { \"NAME\": \"See\", \"HA\": 3.25 }, \"geometry\": { \"type\": \"Polygon\", "
+                    + "\"coordinates\": [ [ [ 10.8, 53.9, 0.0 ], [ 10.9, 53.9, 0.0 ], [ 10.9, 54.0, 0.0 ], [ 10.8, 54.0, 0.0 ], [ 10.8, 53.9, 0.0 ] ], "
+                    + "[ [ 10.82, 53.92, 0.0 ], [ 10.82, 53.94, 0.0 ], [ 10.84, 53.94, 0.0 ], [ 10.84, 53.92, 0.0 ], [ 10.82, 53.92, 0.0 ] ] ] } },\n");
+            sb.append("{ \"type\": \"Feature\", \"properties\": { \"NAME\": \"Inseln\", \"HA\": null }, \"geometry\": { \"type\": \"MultiPolygon\", "
+                    + "\"coordinates\": [ [ [ [ 10.6, 54.05, 1.0 ], [ 10.65, 54.05, 1.0 ], [ 10.65, 54.1, 1.0 ], [ 10.6, 54.05, 1.0 ] ] ], "
+                    + "[ [ [ 10.7, 54.05, 1.0 ], [ 10.75, 54.05, 1.0 ], [ 10.75, 54.1, 1.0 ], [ 10.7, 54.05, 1.0 ] ] ] ] } }\n");
+        } else if ("wege".equals(layer)) {
+            sb.append("\"crs\": { \"type\": \"name\", \"properties\": { \"name\": \"urn:ogc:def:crs:EPSG::25832\" } },\n\"features\": [\n");
+            sb.append("{ \"type\": \"Feature\", \"properties\": { \"name\": \"Uferweg\" }, \"geometry\": { \"type\": \"LineString\", "
+                    + "\"coordinates\": [ [ 610000.0, 5970000.0 ], [ 611000.0, 5970500.0 ], [ 612000.0, 5971000.0 ] ] } },\n");
+            sb.append("{ \"type\": \"Feature\", \"properties\": { \"name\": \"Deich\" }, \"geometry\": { \"type\": \"MultiLineString\", "
+                    + "\"coordinates\": [ [ [ 610000.0, 5970100.0 ], [ 610500.0, 5970100.0 ] ], [ [ 611000.0, 5970100.0 ], [ 611500.0, 5970200.0 ] ] ] } }\n");
+        } else {
+            sb.append("\"crs\": { \"type\": \"name\", \"properties\": { \"name\": \"urn:ogc:def:crs:EPSG::25832\" } },\n\"features\": [\n");
+            sb.append("{ \"type\": \"Feature\", \"properties\": { \"name\": \"Lübeck\", \"einwohner\": 217000, \"flaeche\": 214.19, "
+                    + "\"seit\": \"1143-01-01\", \"aktiv\": true, \"Straße-Nr\": \"A 1\", \"date\": \"2026-12-12T08:30:00\" }, "
+                    + "\"geometry\": { \"type\": \"Point\", \"coordinates\": [ 610000.5, 5970000.25 ] } },\n");
+            sb.append("{ \"type\": \"Feature\", \"properties\": { \"name\": \"Niendorf \\\"Hafen\\\"\", \"einwohner\": 1500, \"flaeche\": 3.0, "
+                    + "\"seit\": \"1385/06/24\", \"aktiv\": false, \"Straße-Nr\": null, \"date\": null }, "
+                    + "\"geometry\": { \"type\": \"Point\", \"coordinates\": [ 625000.0, 5990000.0 ] } },\n");
+            sb.append("{ \"type\": \"Feature\", \"properties\": { \"name\": \"Ohne Ort\", \"einwohner\": null, \"flaeche\": null, "
+                    + "\"seit\": null, \"aktiv\": null, \"Straße-Nr\": \"{ [ ] }\", \"date\": null }, \"geometry\": null },\n");
+            sb.append("{ \"type\": \"Feature\", \"properties\": { \"name\": \"Zwei Orte\", \"einwohner\": 12, \"flaeche\": 0.5, "
+                    + "\"seit\": \"2001-02-03\", \"aktiv\": true, \"Straße-Nr\": \"B 76\", \"date\": \"2020-01-02T03:04:05.5Z\" }, "
+                    + "\"geometry\": { \"type\": \"MultiPoint\", \"coordinates\": [ [ 611000.0, 5971000.0 ], [ 612000.0, 5972000.0 ] ] } }\n");
+        }
+        sb.append("]\n}\n");
+        return sb.toString();
+    }
+
+    private static int vectorConvert(List<String> a) throws Exception {
+        String format = a.indexOf("-f") >= 0 ? a.get(a.indexOf("-f") + 1) : "";
+        // die Angaben ohne Schalter am Ende: Ziel, Quelle, vielleicht die Ebene
+        List<String> plain = new ArrayList<String>();
+        for (int i = 0; i < a.size(); i++) {
+            String s = a.get(i);
+            if (s.equals("-progress") || s.equals("-append") || s.equals("-update")) {
+                continue;
+            }
+            if (s.startsWith("-")) {
+                i += s.equals("--config") ? 2 : 1;
+                continue;
+            }
+            plain.add(s);
+        }
+        if (plain.size() < 2) {
+            err.println("ERROR 1: Usage: ogr2ogr dst src [layer]");
+            return 1;
+        }
+        File src = new File(plain.get(1));
+        if (!src.isFile()) {
+            err.println("ERROR 4: Unable to open datasource `" + src.getPath() + "'");
+            return 1;
+        }
+        String layer = plain.size() > 2 ? plain.get(2) : layersOf(src)[0];
+        if (!Arrays.asList(layersOf(src)).contains(layer)) {
+            err.println("ERROR 1: Couldn't fetch requested layer '" + layer + "'!");
+            return 1;
+        }
+        if (src.getName().contains("langsam")) {
+            out.print("0...10...20");
+            out.flush();
+            Thread.sleep(20000);
+        }
+        if ("GeoJSON".equals(format)) {
+            File dst = new File(plain.get(0));
+            if (dst.exists()) {
+                err.println("ERROR 1: GeoJSON driver doesn't support creating a layer on a read-only datasource");
+                return 1;
+            }
+            try (Writer w = new OutputStreamWriter(new FileOutputStream(dst), StandardCharsets.UTF_8)) {
+                w.write(geoJson(layer, !src.getName().toLowerCase().endsWith(".gpkg")));
+            }
+            out.println("0...10...20...30...40...50...60...70...80...90...100 - done.");
+            return 0;
+        }
+        if ("OCI".equals(format)) {
+            String con = plain.get(0);
+            String want = System.getProperty("fake.password", "");
+            int slash = con.indexOf('/');
+            int at = con.indexOf('@');
+            if (!con.startsWith("OCI:") || slash < 0 || at < slash || !con.substring(slash + 1, at).equals(want)) {
+                err.println("ERROR 1: ORA-01017: Ungültiger Benutzername/ungültiges Kennwort; Anmeldung abgelehnt");
+                return 1;
+            }
+            if (!Boolean.getBoolean("fake.oci")) {
+                err.println("ERROR 1: Unable to find driver `OCI'.");
+                return 1;
+            }
+            out.println("0...10...20...30...40...50...60...70...80...90...100 - done.");
+            return 0;
+        }
+        err.println("ERROR 1: Unable to find driver `" + format + "'.");
+        return 1;
     }
 }

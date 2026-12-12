@@ -14,25 +14,25 @@ import java.util.List;
 import javax.swing.JComponent;
 
 /** Ein kurzer Hinweis über mehrere Zeilen; bricht am Wort um, weil der Werkzeugkasten schmal ist. */
-final class NoteLabel extends JComponent {
+public final class NoteLabel extends JComponent {
 
     private static final long serialVersionUID = 1L;
     private final int lines;
     private String text = "";
     private boolean warning;
 
-    NoteLabel(int lines) {
+    public NoteLabel(int lines) {
         this.lines = lines;
     }
 
-    void show(String t, boolean warn) {
+    public void show(String t, boolean warn) {
         text = t == null ? "" : t;
         warning = warn;
         setToolTipText(text.isEmpty() ? null : text);
         repaint();
     }
 
-    String getText() { return text; }
+    public String getText() { return text; }
     boolean isWarning() { return warning; }
 
     @Override

@@ -35,6 +35,7 @@ Geschrieben in Java 21 mit Swing, auf den eigenen Bibliotheken [**FStyle**](http
 | **SQL** | Worksheet mit Hervorhebung, Skriptlauf, Ergebnis seitenweise, Historie, Schemabaum, Objektansichten, PL/SQL mit Fehlerliste |
 | **Spatial** | Geometrien im Ergebnis erkannt, Karte mit Ebenen, Auswahl zwischen Tabelle und Karte gekoppelt, zehn Werkzeuge, die SQL erzeugen |
 | **Raster** | Rasterdateien als GeoRaster laden, über die Sitzung oder mit GDAL; GeoRaster und Rasterdateien als Ebene auf der Karte, mit Farbverlauf und Schummerung; Katalog der GeoRaster, GDAL-Installationen des Rechners |
+| **Vektor** | Vektordateien (GeoPackage, Shapefile, GeoJSON …) als Tabelle mit `SDO_GEOMETRY` laden, über die Sitzung oder mit GDAL; Dateien ohne Laden auf Karte und im Grid ansehen |
 | **PowerShell** | Skripte und Konsole in einer bleibenden Sitzung; `sql '…'` fragt die offene Verbindung ab, `Out-OraGrid` füllt die Ergebnisfläche |
 | **Dazu** | 225 Schnipsel mit Standardanweisungen, Plan-Graph, DBA-Cockpit, Befehlspalette, zwei Themen, Paketierung als `.exe` |
 
@@ -183,6 +184,50 @@ den ganzen Plan: jeden GDAL-Aufruf und das SQL.
   scheitert der GeoRaster-Treiber sonst am NODATA-Wert (ORA-06502), und Umlaute kämen verstümmelt an.
 - **Ohne GDAL** bleibt der Weg über die Sitzung für TIFF: Die Auskunft kommt dann aus dem Kopf der Datei.
 
+### Vektordateien laden
+
+<p align="center">
+  <img src="docs/bilder/vektor.png" width="920" alt="Werkzeugkasten Vektor mit dem Plan eines Imports">
+</p>
+
+Strg+Umschalt+G öffnet den Werkzeugkasten für Vektordaten. Er lädt eine Ebene einer Vektordatei – GeoPackage,
+Shapefile, GeoJSON und alles andere, was GDAL liest – in eine Tabelle mit `SDO_GEOMETRY` und zeigt vorher den
+ganzen Plan: jeden GDAL-Aufruf, das `INSERT`, die Zuordnung der Felder zu Spalten.
+
+**Zwei Wege in die Datenbank:**
+
+| | Über die Sitzung | GDAL direkt |
+|---|---|---|
+| Wie | GDAL wandelt die Ebene in eine GeoJSON-Zwischendatei; das Programm liest sie Objekt für Objekt und fügt über die offene Verbindung ein | `ogr2ogr -f OCI` schreibt über eine eigene Verbindung |
+| Braucht | die Verbindung; GDAL nur, wenn die Datei kein GeoJSON ist | ein GDAL mit Oracle-Treiber und das Passwort der Verbindung |
+| Transaktion | die der Worksheets: F11 schreibt fest, F12 nimmt zurück. Scheitert eine Zeile oder brichst du ab, nimmt der Lauf seine eigenen Zeilen zurück (Savepoint) | GDAL schreibt selbst fest |
+| Neue Tabelle | „Tabelle anlegen" legt das Skript ins Worksheet: Tabelle, Sequence, Trigger. Geladen wird erst, wenn es die Tabelle gibt | GDAL legt sie an, mit seiner Typwahl; danach bietet „Schlüssel-Skript" Sequence und Trigger an |
+| Vorhandene Tabelle | jede mit Geometriespalte; hat sie einen Schlüssel, muss ein Trigger ihn füllen | nur mit ganzzahlig erklärtem Schlüssel (`NUMBER(n)`, `INTEGER`). Ein bloßes `NUMBER` hält der Oracle-Treiber von GDAL für ein gewöhnliches Pflichtfeld und weist jede Zeile ab; der Plan sperrt den Weg dann vorher |
+| Schlüssel | vergibt der Trigger | vergibt GDAL (größter + 1), am Trigger vorbei; steht die Sequence danach hinter dem größten Schlüssel, zieht ein Skript sie nach |
+| Umrechnen | Oracle beim Einfügen (`SDO_CS.TRANSFORM`) | GDAL (`-t_srs`) |
+| Gedacht für | den Alltag: kleine und mittlere Dateien, Kontrolle über Typen und Transaktion | große Dateien |
+
+- **Felder und Spalten:** Aus Feldnamen werden Spaltennamen: groß, Umlaute ausgeschrieben, Sonderzeichen zu
+  Unterstrichen, reservierte Wörter mit angehängtem Unterstrich (`Straße-Nr` → `STRASSE_NR`, `date` → `DATE_`).
+  Ganzzahlen werden `NUMBER(10)` oder `NUMBER(19)`, Kommazahlen `NUMBER`, Wahrheitswerte `NUMBER(1)`, Text
+  `VARCHAR2(n CHAR)` oder `CLOB`, Datum `DATE`, Zeitpunkt `TIMESTAMP`; Listen und Verschachteltes kommen als
+  JSON-Text an. In eine vorhandene Tabelle gehen nur Felder mit gleichnamiger Spalte; die übrigen nennt der Plan.
+- **Geometrien:** Punkte, Linien, Flächen, ihre Mehrfachformen und Sammlungen, mit oder ohne Höhe („Höhen
+  weglassen" macht sie flach). Oracle verlangt äußere Ringe gegen den Uhrzeigersinn, Löcher im Uhrzeigersinn und
+  geschlossene Ringe; das Programm dreht und schließt, wo die Datei es anders hält, und nennt die Zahl am Ende.
+- **Koordinatensystem:** „SRID der Datei" kommt aus der Datei-Auskunft, „SRID in der Tabelle" ist frei. Weichen
+  beide ab, wird umgerechnet. 4326 und 8307 gelten als dasselbe System (WGS 84 bei EPSG und bei Oracle).
+- **Metadaten und Index:** Der Weg über die Sitzung trägt die Geometriespalte in `USER_SDO_GEOM_METADATA` ein,
+  in derselben Transaktion (bei Grad mit den Grenzen der Erde, sonst mit der Ausdehnung der Daten und Rand). Den
+  Spatial-Index legt das Programm nicht selbst an: `CREATE INDEX` schreibt fest. „Index-Skript" legt ihn ins
+  Worksheet.
+- **Datei ansehen:** zeigt die gewählte Ebene auf der Karte und im Ergebnis-Grid, ohne etwas zu laden – bis zu
+  20 000 Objekte, gekoppelt wie ein Abfrageergebnis. „Geladenes auf Karte" fragt nach einem Import die Tabelle ab.
+- **Passwort (GDAL direkt):** Der Oracle-Treiber verlangt es im Verbindungsstring. In Vorschau und Verlauf steht
+  `***`. Es kommt aus dem Tresor oder wird einmal erfragt.
+- **Ohne GDAL** liest das Programm GeoJSON selbst: Auskunft, Ansehen und der Weg über die Sitzung gehen dann für
+  `.geojson` und `.json`, auch als Folge von Objekten mit einem je Zeile.
+
 ### PowerShell und die Brücke zur Datenbank
 
 <p align="center">
@@ -272,7 +317,7 @@ jeden Befehl über seinen Namen.
 | F8 | Historie | | Strg+Umschalt+P | Neues PowerShell-Skript |
 | Strg+N / O / S | Neu, Öffnen, Speichern | | Strg+Umschalt+N | Neue Verbindung |
 | Strg+K | Befehlspalette | | Strg+T | Thema wechseln |
-| Strg+Umschalt+R | Raster-Werkzeuge | | | |
+| Strg+Umschalt+R | Raster-Werkzeuge | | Strg+Umschalt+G | Vektor-Werkzeuge |
 
 Ansichten: Alt+0 Start · Alt+1 Verbindungen · Alt+2 Protokoll · Alt+3 Ergebnis · Alt+4 Ausgabe · Alt+5 Karte ·
 Alt+6 Spatial · Alt+7 PowerShell-Konsole · Alt+8 Plan-Graph · Alt+9 Cockpit
@@ -347,6 +392,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase7SmokeTest` | Brücke, Plan-Graph, Cockpit | 76 |
 | `Phase8SmokeTest` | GDAL-Unterbau, Datei-Auskunft, Importwege, Werkzeugkasten Raster | 120 |
 | `Phase9SmokeTest` | Zellen lesen, Darstellung, GeoRaster und Datei als Quelle, Rasterebene, Karte, Kopplung ans Grid | 127 |
+| `Phase10SmokeTest` | Geometrien für Oracle, GeoJSON lesen, Felder und Spalten, Datei-Auskunft, Plan, Import auf beiden Wegen, Datei ansehen, Werkzeugkasten Vektor | 106 |
 | `SnippetSmokeTest` | Schnipsel und Programmsymbol | 36 |
 
 **Gegen die echte Umgebung** – das Passwort wird abgefragt, Profile mit SYSDBA-Rolle werden abgelehnt:
@@ -361,6 +407,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase7Check` | Brücke, Plan-Graph und Cockpit gegen PowerShell und Datenbank | nichts |
 | `Phase8Check` | GDAL-Installationen, Datei-Auskunft, Vorstufe; Katalog; beide Importwege | fragt vor dem Schreiben; legt dann `ORADEV_P8_CHECK` mit Rasterdatentabelle, Sequence und Trigger an, lädt zwei kleine Raster und räumt alles wieder ab |
 | `Phase9Check` | Dateien als Quelle der Karte; die vorhandenen GeoRaster, gelesen wie von der Karte; Zellwerte und Lage gegen Raster mit bekanntem Inhalt, auf Stufe 0 und in den Pyramiden | fragt vor dem Schreiben; legt dann `ORADEV_P9_CHECK` mit Rasterdatentabelle, Sequence und Trigger an, lädt vier kleine Raster und räumt alles wieder ab |
+| `Phase10Check` | Vektordateien gegen das echte GDAL (GeoPackage, Shapefile, Auskunft, Zwischendatei); Import über die Sitzung und über GDAL: Werte, Umlaute, Koordinaten, Umrechnen, Gültigkeit der Geometrien laut Oracle, Metadaten, Index, Schlüssel | fragt vor dem Schreiben; legt dann Tabellen `ORADEV_P10_…` mit Sequence, Trigger, Metadaten und Index an, lädt kleine Dateien und räumt alles wieder ab |
 
 ---
 
@@ -379,6 +426,7 @@ Alles liegt unter `com.dan.oradev`; Bezeichner sind englisch, Kommentare und Obe
 | `geo`, `map`, `spatial` | Lesen von `SDO_GEOMETRY`, Karte mit Ebenen für Geometrien und Raster, Werkzeuge |
 | `gdal` | GDAL-Installationen finden und prüfen, Umgebung je Lauf, Prozesslauf mit Fortschritt, JSON-Leser |
 | `raster` | Datei-Auskunft, TIFF-Kopf, SQL für GeoRaster, Plan und Ausführung eines Imports, Werkzeugkasten; Zellen lesen aus GeoRaster und TIFF, Farbverlauf und Schummerung |
+| `vector` | Datei-Auskunft für Vektordateien, GeoJSON-Leser, Geometrien als `SDO_GEOMETRY`, Felder und Zieltabelle, SQL, Plan und Ausführung eines Imports, Werkzeugkasten |
 | `ps` | PowerShell-Prozess, Sitzung, Konsole, Skripte, Brücke |
 | `snip` | Schnipsel: Bibliothek, Ansicht, Auswahl an der Schreibmarke |
 | `plan`, `dba` | Plan-Graph, Cockpit |
@@ -390,8 +438,8 @@ Ein Abbruch stoppt den laufenden Auftrag in der Sitzung; reagiert sie nach drei 
 beendet und neu gestartet.
 
 **GDAL:** läuft als eigener Prozess, nie als Bibliothek im Programm. Ein Absturz von GDAL trifft nur den Lauf. Das
-Programm steuert die klassischen Programme (`gdalinfo -json`, `gdal_translate`, `gdalwarp`), die es in jedem
-Stand gibt.
+Programm steuert die klassischen Programme (`gdalinfo -json`, `gdal_translate`, `gdalwarp`, `ogr2ogr`), die es in
+jedem Stand gibt. Die Auskunft über Vektordateien (`ogrinfo -json`) gibt es erst ab GDAL 3.7.
 
 **Grundsatz:** Das Programm führt nichts Veränderndes aus, das du nicht selbst ausgelöst hast. Werkzeuge, Cockpit
 und Schnipsel, die etwas ändern, erzeugen Text; PowerShell-Rezepte dieser Art tragen `-WhatIf`.
@@ -415,6 +463,14 @@ und Schnipsel, die etwas ändern, erzeugen Text; PowerShell-Rezepte dieser Art t
   abgekündigt. Beim Weg über den GDAL-Treiber steht das Passwort für die Dauer des Laufs in der Befehlszeile des
   Prozesses, und ein Passwort mit `/`, `@`, Komma, Anführungszeichen oder Leerraum kann der Treiber nicht trennen.
   Eine Tabelle, deren Raster verschiedene SRID haben, bekommt keinen räumlichen Index auf der Ausdehnung.
+- **Vektordateien laden:** Der Weg über die Sitzung liest Zahlen aus GeoJSON: Ganzzahlen jenseits von 2^53
+  verlieren dabei Stellen. Bögen kommen als Linienzüge an. Geometrien mit Höhen in einem System für Länge/Breite
+  (SRID 8307, 4326) speichert Oracle, hält sie bei der Gültigkeitsprüfung aber für falsch (ORA-13029); der Plan
+  weist darauf hin, „Höhen weglassen" vermeidet es. „GDAL direkt" hängt nur an Tabellen mit ganzzahlig erklärtem
+  Schlüssel an; die Tabellen aus „Tabelle anlegen" haben `ID NUMBER` und wachsen über die Sitzung. Den Spatial-Index gibt es nur als Skript. Beim Weg „GDAL direkt" steht das Passwort für die Dauer des Laufs in der
+  Befehlszeile des Prozesses, ein Passwort mit `/`, `@`, `:`, Anführungszeichen oder Leerraum kann der Treiber
+  nicht trennen, und Typen und Namen der Spalten einer neuen Tabelle wählt GDAL. „Datei ansehen" zeigt höchstens
+  20 000 Objekte und hält sie im Speicher.
 - **PowerShell:** keine Rückfragen (`Read-Host` meldet einen Fehler). Es läuft der Text des Editors, nicht die
   Datei: `$PSScriptRoot` ist leer, das Profil wird nicht geladen. Programme, die auf Eingaben warten, hängen bis zum
   Abbruch; `$null |` davor hilft. Windows PowerShell 5.1 ist vorgesehen, aber nicht geprüft.

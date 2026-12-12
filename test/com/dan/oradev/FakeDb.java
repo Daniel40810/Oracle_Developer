@@ -84,13 +84,56 @@ public final class FakeDb {
         return null;
     }
 
+    /** Die eine Methode des Oracle-Treibers, die das Programm zum Anlegen von Zahlenfeldern braucht. */
+    public interface OracleArrays {
+        java.sql.Array createOracleArray(String type, Object elements) throws SQLException;
+    }
+
     public Connection connection() {
-        return proxy(Connection.class, new InvocationHandler() {
+        return (Connection) Proxy.newProxyInstance(FakeDb.class.getClassLoader(), new Class<?>[] {Connection.class, OracleArrays.class},
+                new InvocationHandler() {
             @Override
             public Object invoke(Object p, Method m, Object[] a) throws Throwable {
                 String n = m.getName();
                 if (n.equals("createStatement")) {
                     return statement();
+                }
+                if (n.equals("createOracleArray")) {
+                    final Object elements = a[1];
+                    final String type = (String) a[0];
+                    return proxy(java.sql.Array.class, new InvocationHandler() {
+                        @Override
+                        public Object invoke(Object p2, Method m2, Object[] a2) {
+                            return m2.getName().equals("getArray") ? elements : m2.getName().equals("getBaseTypeName") ? type
+                                    : fallback(m2);
+                        }
+                    });
+                }
+                if (n.equals("createStruct")) {
+                    return struct((String) a[0], (Object[]) a[1]);
+                }
+                if (n.equals("setSavepoint")) {
+                    savepointAt = vectorRows.size();
+                    return proxy(java.sql.Savepoint.class, new InvocationHandler() {
+                        @Override
+                        public Object invoke(Object p2, Method m2, Object[] a2) {
+                            return fallback(m2);
+                        }
+                    });
+                }
+                if (n.equals("rollback") && a != null && a.length == 1) {
+                    savepointRollbacks++;
+                    synchronized (vectorRows) {
+                        while (vectorRows.size() > savepointAt) {
+                            vectorRows.remove(vectorRows.size() - 1);
+                        }
+                    }
+                    vectorMetadata = false;
+                    return null;
+                }
+                if (n.equals("prepareStatement") && ((String) a[0]).startsWith("INSERT INTO ") && ((String) a[0]).contains("VALUES (")
+                        && ((String) a[0]).contains("?")) {
+                    return vectorInsert((String) a[0]);
                 }
                 if (n.equals("prepareCall")) {
                     return call((String) a[0]);
@@ -201,6 +244,7 @@ public final class FakeDb {
                     if (u.startsWith("CREATE")) {
                         lastCreate = sql;
                         noteRasterTable(u);
+                        noteVectorTable(u);
                     }
                     if (u.startsWith("EXPLAIN PLAN") && u.contains("USER_TABLES")) {
                         // wie Oracle: Dictionary-Sichten lassen sich ohne Rechte auf ihre Basistabellen nicht erklären
@@ -657,6 +701,10 @@ public final class FakeDb {
 
     /** Antworten auf die Abfragen des Raster-Werkzeugs; {@code null}, wenn die Abfrage keine davon ist. */
     private ResultSet rasterDictionary(String u) throws SQLException {
+        ResultSet vector = vectorDictionary(u);
+        if (vector != null) {
+            return vector;
+        }
         if (u.contains("FROM USER_TAB_COLUMNS C") && u.contains("USER_SDO_GEOR_SYSDATA")) {
             synchronized (rasterTables) {
                 if (rasterTables.isEmpty()) {
@@ -807,6 +855,21 @@ public final class FakeDb {
         }
         if (sql.contains("g MDSYS.SDO_GEORASTER;") && sql.contains("g.rasterDataTable")) {
             return rasterRefCall(sql);
+        }
+        if (sql.contains("SDO_AGGR_MBR") && sql.contains("user_sdo_geom_metadata")) {
+            return proxy(CallableStatement.class, new InvocationHandler() {
+                @Override
+                public Object invoke(Object p, Method m, Object[] a) {
+                    if (m.getName().equals("execute")) {
+                        synchronized (executed) {
+                            executed.add(sql);
+                        }
+                        vectorMetadata = true;
+                        return Boolean.FALSE;
+                    }
+                    return fallback(m);
+                }
+            });
         }
         final String[] line = new String[1];
         final int[] status = {1};
@@ -1201,6 +1264,151 @@ public final class FakeDb {
                 }
                 if (n.equals("wasNull")) {
                     return Boolean.valueOf(wasNull[0]);
+                }
+                return fallback(m);
+            }
+        });
+    }
+    // ------------------------------------------------------------------ Vektor (Phase 10)
+
+    /** Die Zeilen, die der Vektor-Import eingefügt hat: je Zeile die Bindewerte in ihrer Reihenfolge. */
+    public final List<Object[]> vectorRows = new ArrayList<Object[]>();
+    /** Die Einfügeanweisungen des Vektor-Imports. */
+    public final List<String> vectorInserts = new ArrayList<String>();
+    /** Zeilennummer (ab 1), bei der das Einfügen scheitert; 0: nie. */
+    public volatile int vectorFailAt;
+    /** Millisekunden, die jeder Stapel dauert. */
+    public volatile int vectorBatchMillis;
+    public volatile boolean vectorMetadata;
+    public volatile int savepointRollbacks;
+    private volatile int savepointAt;
+    /** Tabellen mit Geometriespalte: Name und die Zeilen, die die Zielprüfung liefert. */
+    public final java.util.Map<String, List<String[]>> vectorTables = new java.util.LinkedHashMap<String, List<String[]>>();
+
+    {
+        List<String[]> orte = new ArrayList<String[]>();
+        orte.add(new String[] {"C", "ID", "NUMBER", "1"});
+        orte.add(new String[] {"C", "NAME", "VARCHAR2", "2"});
+        orte.add(new String[] {"C", "EINWOHNER", "NUMBER", "3"});
+        orte.add(new String[] {"C", "GEOM", "SDO_GEOMETRY", "4"});
+        orte.add(new String[] {"P", "ID", null, "1"});
+        orte.add(new String[] {"T", "ORTE_ALT_BI", null, "0"});
+        orte.add(new String[] {"M", "GEOM", null, "0"});
+        orte.add(new String[] {"X", "GEOM", null, "0"});
+        vectorTables.put("ORTE_ALT", orte);
+        List<String[]> bare = new ArrayList<String[]>();
+        bare.add(new String[] {"C", "ID", "NUMBER", "1"});
+        bare.add(new String[] {"C", "SHAPE", "SDO_GEOMETRY", "2"});
+        bare.add(new String[] {"P", "ID", null, "1"});
+        vectorTables.put("OHNE_TRIGGER", bare);
+    }
+
+    private ResultSet vectorDictionary(String u) throws SQLException {
+        if (u.startsWith("SELECT TABLE_NAME, COLUMN_NAME FROM USER_TAB_COLUMNS WHERE DATA_TYPE = 'SDO_GEOMETRY'")) {
+            List<String[]> out = new ArrayList<String[]>();
+            synchronized (vectorTables) {
+                for (java.util.Map.Entry<String, List<String[]>> e : vectorTables.entrySet()) {
+                    for (String[] r : e.getValue()) {
+                        if ("C".equals(r[0]) && "SDO_GEOMETRY".equals(r[2])) {
+                            out.add(new String[] {e.getKey(), r[1]});
+                        }
+                    }
+                }
+            }
+            return named(new String[] {"TABLE_NAME", "COLUMN_NAME"}, out.toArray(new String[0][]));
+        }
+        if (u.startsWith("SELECT 'C' AS ART, COLUMN_NAME AS NAME") && u.contains("USER_SDO_GEOM_METADATA")) {
+            String table = quoted(u, "WHERE TABLE_NAME =");
+            List<String[]> rows;
+            synchronized (vectorTables) {
+                rows = vectorTables.get(table);
+            }
+            // fünfte Spalte: Nachkommastellen (0 bei NUMBER(n) und INTEGER, leer bei bloßem NUMBER)
+            List<String[]> wide = new ArrayList<String[]>();
+            if (rows != null) {
+                for (String[] r : rows) {
+                    wide.add(java.util.Arrays.copyOf(r, 5));
+                }
+            }
+            return named(new String[] {"ART", "NAME", "TYP", "NR", "SKALA"}, wide.toArray(new String[0][]));
+        }
+        if (u.contains("COUNT(*)") && u.contains("USER_SEQUENCES")) {
+            // nach einem Lauf von GDAL: Zeilen, größter Schlüssel, Stand der Sequence.
+            // Wie Oracle: COUNT und MAX neben einer weiteren Abfrage in derselben Auswahlliste gehen nicht
+            if (u.startsWith("SELECT COUNT(")) {
+                throw new SQLException("ORA-00937: keine Gruppenfunktion für Einzelgruppe", "42000", 937);
+            }
+            String table = u.substring(u.lastIndexOf(" FROM ") + 6).replaceAll("\\).*$", "").trim();
+            boolean known;
+            synchronized (vectorTables) {
+                known = vectorTables.containsKey(table);
+            }
+            return named(new String[] {"A", "B", "C"}, new String[][] {{"3", "3", known ? "1" : null}});
+        }
+        return null;
+    }
+
+    /** Merkt sich eine Tabelle mit Geometriespalte, die ein Skript angelegt hat: Spalten, Schlüssel, Trigger. */
+    private void noteVectorTable(String u) {
+        java.util.regex.Matcher m = Pattern.compile("^CREATE TABLE (\\w+) \\(").matcher(u);
+        if (m.find() && u.contains("SDO_GEOMETRY")) {
+            List<String[]> rows = new ArrayList<String[]>();
+            java.util.regex.Matcher c = Pattern.compile("\\n\\s+(\\w+)\\s+(NUMBER|VARCHAR2|DATE|TIMESTAMP|CLOB|SDO_GEOMETRY)").matcher(u);
+            int nr = 0;
+            while (c.find()) {
+                rows.add(new String[] {"C", c.group(1), c.group(2), String.valueOf(++nr)});
+            }
+            rows.add(new String[] {"P", "ID", null, "1"});
+            rows.add(new String[] {"T", m.group(1) + "_BI", null, "0"});
+            synchronized (vectorTables) {
+                vectorTables.put(m.group(1), rows);
+            }
+        }
+    }
+
+    /** Die Einfügeanweisung des Imports: sammelt die Bindewerte je Zeile, übernimmt sie stapelweise. */
+    private java.sql.PreparedStatement vectorInsert(final String sql) {
+        synchronized (vectorInserts) {
+            vectorInserts.add(sql);
+        }
+        int n = 0;
+        for (char ch : sql.toCharArray()) {
+            n += ch == '?' ? 1 : 0;
+        }
+        final int params = n;
+        final Object[][] current = {new Object[params]};
+        final List<Object[]> batch = new ArrayList<Object[]>();
+        return proxy(java.sql.PreparedStatement.class, new InvocationHandler() {
+            @Override
+            public Object invoke(Object p, Method m, Object[] a) throws Throwable {
+                String name = m.getName();
+                if (name.startsWith("set") && a != null && a.length >= 2 && a[0] instanceof Integer) {
+                    current[0][(Integer) a[0] - 1] = name.equals("setNull") ? null : a[1];
+                    return null;
+                }
+                if (name.equals("addBatch")) {
+                    batch.add(current[0]);
+                    current[0] = new Object[params];
+                    return null;
+                }
+                if (name.equals("executeBatch")) {
+                    if (vectorBatchMillis > 0) {
+                        Thread.sleep(vectorBatchMillis);
+                    }
+                    int[] counts = new int[batch.size()];
+                    synchronized (vectorRows) {
+                        for (int i = 0; i < batch.size(); i++) {
+                            if (vectorFailAt > 0 && vectorRows.size() + 1 == vectorFailAt) {
+                                batch.clear();
+                                throw new java.sql.BatchUpdateException("ORA-12899: Wert zu groß für Spalte \"DEMO\".\"ORTE\".\"NAME\" "
+                                        + "(aktuell: 80, maximal: 50)\n", "72000", 12899, new int[0]);
+                            }
+                            vectorRows.add(batch.get(i));
+                            counts[i] = 1;
+                        }
+                    }
+                    batch.clear();
+                    return counts;
                 }
                 return fallback(m);
             }
