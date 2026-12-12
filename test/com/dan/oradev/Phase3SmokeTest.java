@@ -449,9 +449,11 @@ public final class Phase3SmokeTest {
             check("Sammelknoten lässt sich nicht öffnen", views[0].open(new CatalogNode(CatalogNode.Kind.CATEGORY, id,
                     "DEMO", "TABLE", "Tabellen")) == null && views[0].getOpenCount() == 0);
             v[0] = views[0].open(table);
-            check("Tabelle öffnet in der Mitte mit fünf Abschnitten", v[0] != null && dock[0].isOpen(v[0].getId())
-                    && dock[0].getZoneOf(v[0].getId()) == DockZone.CENTER && v[0].getPills().getPillCount() == 5
-                    && v[0].getPills().getLabel(0).equals("Spalten") && v[0].getPills().getLabel(4).equals("DDL")
+            // seit Phase 16 mit dem Abschnitt „Profil“ hinter „Daten“
+            check("Tabelle öffnet in der Mitte mit sechs Abschnitten", v[0] != null && dock[0].isOpen(v[0].getId())
+                    && dock[0].getZoneOf(v[0].getId()) == DockZone.CENTER && v[0].getPills().getPillCount() == 6
+                    && v[0].getPills().getLabel(0).equals("Spalten") && v[0].getPills().getLabel(2).equals("Profil")
+                    && v[0].getPills().getLabel(5).equals("DDL")
                     && dock[0].getViewTitle(v[0].getId()).equals("NETWORK_EDGES") && status.last.contains("Tabelle"));
             check("Zweites Öffnen holt dieselbe Ansicht nach vorn", views[0].open(table) == v[0]
                     && views[0].getOpenCount() == 1 && views[0].getActive() == v[0]);
@@ -492,8 +494,8 @@ public final class Phase3SmokeTest {
         ui(() -> {
             v[1] = views[0].open(viewNode);
             v[5] = views[0].open(seq);
-            check("View hat Spalten, Daten, DDL; Sequenz nur DDL", v[1].getPills().getPillCount() == 3
-                    && v[1].getPills().getLabel(2).equals("DDL") && v[5].getPills().getPillCount() == 1);
+            check("View hat Spalten, Daten, Profil, DDL; Sequenz nur DDL", v[1].getPills().getPillCount() == 4
+                    && v[1].getPills().getLabel(3).equals("DDL") && v[5].getPills().getPillCount() == 1);
             v[2] = views[0].open(pkg);
             check("Package hat Spezifikation und Body", v[2].getPills().getPillCount() == 2
                     && v[2].getPills().getLabel(1).equals("Body") && v[2].isSourceShowing());

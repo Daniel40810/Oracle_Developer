@@ -7,6 +7,7 @@ import com.dan.oradev.app.OraLook;
 import com.dan.oradev.conn.OraSession;
 import com.dan.oradev.editor.SqlEditor;
 import com.dan.oradev.grid.ResultGrid;
+import com.dan.oradev.profile.ProfileView;
 import com.dan.oradev.sql.OraError;
 import com.dan.oradev.sql.ResultCursor;
 import com.dan.oradev.sql.RunListener;
@@ -71,6 +72,7 @@ public final class ObjectView {
         if (Catalog.isRelation(type)) {
             add(new GridSection("Spalten", Catalog.columnsSql(owner, name)));
             add(new GridSection("Daten", Catalog.dataSql(owner, name)));
+            add(new ProfileSection("Profil", "VIEW".equals(type)));
             if (!"VIEW".equals(type)) {
                 add(new GridSection("Constraints", Catalog.constraintsSql(owner, name)));
                 add(new GridSection("Indizes", Catalog.indexesSql(owner, name)));
@@ -174,6 +176,16 @@ public final class ObjectView {
         return current() instanceof GridSection ? ((GridSection) current()).grid : null;
     }
 
+    /** Das Spaltenprofil, wenn die Ansicht eines hat (Tabellen und Views). */
+    public ProfileView getProfileView() {
+        for (Section s : sections) {
+            if (s instanceof ProfileSection) {
+                return ((ProfileSection) s).view;
+            }
+        }
+        return null;
+    }
+
     /** Editor des sichtbaren Abschnitts, wenn er Text zeigt. */
     public SqlEditor getCurrentEditor() {
         Section s = current();
@@ -239,6 +251,37 @@ public final class ObjectView {
         abstract JComponent component();
 
         abstract void load();
+    }
+
+    /** Das Spaltenprofil: Statistik sofort, „genau zählen“ auf Knopfdruck. */
+    private final class ProfileSection extends Section {
+        private final ProfileView view;
+
+        ProfileSection(String label, boolean isView) {
+            super(label);
+            final ProfileSection self = this;
+            view = new ProfileView(node.getOwner(), node.getName(), isView, runner, new ProfileView.Host() {
+                @Override
+                public void info(String text, boolean error) {
+                    ObjectView.this.info(self, text, error);
+                }
+
+                @Override
+                public void status(String text) {
+                    host.status(text);
+                }
+            });
+        }
+
+        @Override
+        JComponent component() {
+            return view;
+        }
+
+        @Override
+        void load() {
+            view.load();
+        }
     }
 
     /** Abschnitt, der das Ergebnis einer Abfrage als Grid zeigt. */

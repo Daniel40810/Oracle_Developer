@@ -62,6 +62,12 @@ public final class FakeDb {
     public boolean moreSegments;
     /** Weitere Sitzungen, die zwischen zwei Auffrischungen dazukommen (alle aktiv). */
     public volatile int extraSessions;
+    /** Ob NETWORK_EDGES Optimizer-Statistik hat (Spaltenprofil, Phase 16). */
+    public boolean profileStats = true;
+    /** Ob die Statistik von NETWORK_EDGES als veraltet gilt. */
+    public boolean profileStale;
+    /** Zahl der Abfragen des Spaltenprofils, die gezählt haben („genau zählen“ und Einzelheiten). */
+    public int profileCounts;
     /** Gesetzte Bindewerte vorbereiteter Anweisungen, z. B. {@code 1=BigDecimal:5}. */
     public final List<String> binds = new ArrayList<String>();
 
@@ -496,6 +502,99 @@ public final class FakeDb {
     }
 
     /** Antworten auf die Katalogabfragen des Werkzeugs; {@code null}, wenn die Abfrage keine ist. */
+    /** Die Straßen von NETWORK_EDGES mit ihrer Zahl laut Statistik (250 Zeilen) und gezählt (252 Zeilen). */
+    private static final String[][] PROFILE_STREETS = {
+        {"Am Kurpark", "25", "25"}, {"Bergstraße", "30", "31"}, {"Hafenstraße", "20", "20"}, {"Kurpromenade", "40", "40"},
+        {"Poststraße", "30", "30"}, {"Strandallee", "50", "51"}, {"Wiesenweg", "20", "20"}, {"Wohldstraße", "35", "35"}};
+
+    /**
+     * Die Abfragen des Spaltenprofils (Phase 16) für NETWORK_EDGES: Spalten
+     * mit Statistik, Tabellen-Statistik, Histogramme, „genau zählen“, häufigste
+     * Werte, Klassen und Monate. Eine Tabelle mit SLEEP im Namen hängt beim Zählen.
+     */
+    private ResultSet profileAnswer(String u) throws SQLException {
+        if (u.contains("FEHLER")) {
+            return null;   // ORA-00942 wie für jede Abfrage mit FEHLER
+        }
+        if (u.contains("FROM ALL_TAB_COLUMNS WHERE") && u.contains("NUM_DISTINCT")) {
+            String a = profileStats ? "2026-12-01 09:00:00" : null;
+            String[][] rows = {
+                {"EDGE_ID", "NUMBER", "1", "N", "250", "0", "NONE", "250", a, "1", "250", "C102", "C20333"},
+                {"STREET_NAME", "VARCHAR2", "2", "Y", "8", "0", "FREQUENCY", "250", a, "Am Kurpark", "Wohldstraße",
+                    "416D204B75727061726B", "576F686C6473747261C39F65"},
+                {"LENGTH_METERS", "NUMBER", "3", "Y", "240", "10", "NONE", "240", a, "12.5", "1980.75", "C10D33", "C214514C"},
+                {"ANGELEGT", "DATE", "4", "Y", "200", "0", "NONE", "250", a, null, null, "787C0101010101", "787E0C0C130101"},
+                {"GEOMETRY", "SDO_GEOMETRY", "5", "Y", null, null, "NONE", null, a, null, null, null, null}};
+            if (!profileStats) {
+                for (String[] r : rows) {
+                    for (int i = 4; i < r.length; i++) {
+                        r[i] = null;
+                    }
+                }
+            }
+            return named(new String[] {"A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M"}, rows);
+        }
+        if (u.contains("FROM ALL_TAB_STATISTICS")) {
+            return named(new String[] {"A", "B", "C"}, profileStats ? new String[][] {{"250", "2026-12-01 09:00:00", profileStale ? "YES" : "NO"}}
+                    : new String[0][]);
+        }
+        if (u.contains("FROM ALL_TAB_HISTOGRAMS")) {
+            if (!profileStats) {
+                return named(new String[] {"A", "B", "C", "D", "E"}, new String[0][]);
+            }
+            String[][] rows = new String[PROFILE_STREETS.length][];
+            int sum = 0;
+            for (int i = 0; i < rows.length; i++) {
+                sum += Integer.parseInt(PROFILE_STREETS[i][1]);
+                rows[i] = new String[] {"STREET_NAME", String.valueOf(sum), PROFILE_STREETS[i][0], "0", "FREQUENCY"};
+            }
+            return named(new String[] {"A", "B", "C", "D", "E"}, rows);
+        }
+        if (!u.contains(" PROFIL_T")) {
+            return null;
+        }
+        if (u.contains("SLEEP")) {
+            return null;   // hängt bis zum Abbruch
+        }
+        profileCounts++;
+        if (u.startsWith("SELECT COUNT(*)")) {
+            return named(new String[] {"A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R"},
+                    new String[][] {{"252", "252", "252", "1", "252", "252", "8", "Am Kurpark", "Wohldstraße",
+                        "241", "232", "12.5", "1990.25", "252", "205", "2024-01-01 00:00:00", "2026-12-12 18:00:00", "252"}});
+        }
+        if (u.contains("ROWNUM <=")) {
+            List<String[]> top = new ArrayList<String[]>();
+            for (String[] s : PROFILE_STREETS) {
+                top.add(new String[] {s[0], s[2]});
+            }
+            java.util.Collections.sort(top, (x, y) -> Integer.parseInt(y[1]) != Integer.parseInt(x[1])
+                    ? Integer.parseInt(y[1]) - Integer.parseInt(x[1]) : x[0].compareTo(y[0]));
+            return named(new String[] {"V", "N"}, top.toArray(new String[0][]));
+        }
+        if (u.contains("FLOOR((")) {
+            int[] n = {5, 9, 12, 15, 18, 30, 29, 17, 16, 14, 13, 12, 11, 10, 9, 8, 6, 4, 2, 1};
+            String[][] rows = new String[n.length][];
+            for (int k = 0; k < n.length; k++) {
+                rows[k] = new String[] {String.valueOf(k), String.valueOf(n[k])};
+            }
+            return named(new String[] {"K", "N"}, rows);
+        }
+        if (u.contains("TRUNC(PROFIL_T")) {
+            // je Jahr 84 Zeilen, im Sommer mehr als im Winter; März 2025 fehlt (keine Zeile)
+            int[] season = {4, 5, 6, 7, 8, 10, 11, 10, 8, 6, 5, 4};
+            List<String[]> months = new ArrayList<String[]>();
+            for (int m = 0; m < 36; m++) {
+                int n = season[m % 12] + (m == 15 ? 6 : 0);
+                if (m != 14) {
+                    months.add(new String[] {String.format("%04d-%02d", 2024 + m / 12, m % 12 + 1), String.valueOf(n)});
+                }
+            }
+            String[][] rows = months.toArray(new String[0][]);
+            return named(new String[] {"K", "N"}, rows);
+        }
+        return null;
+    }
+
     private ResultSet dictionary(String sql, String u) throws SQLException {
         if (u.contains(") DIAGRAMM_Q")) {
             return chartAnswer(sql);
@@ -506,6 +605,10 @@ public final class FakeDb {
         }
         if (!dba && (u.contains("V$") || u.contains("DBA_"))) {
             throw new SQLException("ORA-00942: Tabelle oder View nicht vorhanden", "42000", 942);
+        }
+        ResultSet profile = profileAnswer(u);
+        if (profile != null) {
+            return profile;
         }
         if (u.contains("GROUP BY T_OWNER, T_NAME")) {
             // die Eisberg-Abfrage des Cockpits: Segmente je Tabelle

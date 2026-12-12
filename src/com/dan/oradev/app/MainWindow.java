@@ -42,6 +42,7 @@ import com.dan.oradev.meta.Catalog;
 import com.dan.oradev.meta.CatalogNode;
 import com.dan.oradev.meta.ObjectView;
 import com.dan.oradev.meta.ObjectViews;
+import com.dan.oradev.grid.DataBars;
 import com.dan.oradev.grid.ResultGrid;
 import com.dan.oradev.gdal.GdalSetup;
 import com.dan.oradev.geo.Geometry;
@@ -373,6 +374,7 @@ public final class MainWindow implements ConnectionsView.Actions {
             }
         });
         cockpitView.restoreState(settings);
+        DataBars.setEnabled(settings.getInt("grid.datenbalken", 1) == 1);
         this.gdalSetup = new GdalSetup(settings);
         this.rasterView = new RasterView(new RasterHost(), gdalSetup);
         this.vectorView = new VectorView(new VectorHost(), gdalSetup);
@@ -630,6 +632,9 @@ public final class MainWindow implements ConnectionsView.Actions {
                 .hilfe("Zeigt das sichtbare Ergebnis als Diagramm; die Art schlägt das Programm aus den Spalten vor");
         neu("chart.image", "Ansicht", "Diagramm als Bild speichern …", null, () -> chartView.chooseAndSaveImage())
                 .hilfe("Schreibt das gezeigte Diagramm als PNG; der Knopf „Bild“ in der Ansicht legt es auch in die Zwischenablage");
+        neu("view.databars", "Ansicht", "Datenbalken im Grid", null, () -> DataBars.setEnabled(!DataBars.isEnabled()))
+                .schalter(DataBars::isEnabled)
+                .hilfe("Balken hinter den Zahlen jedes Grids; ihr Maßstab kommt aus den geladenen Zeilen");
         neu("view.plan", "Ansicht", "Plan-Graph", "alt 8", () -> openView(VIEW_PLAN))
                 .hilfe("Der Ausführungsplan als Graph. F10 im Worksheet füllt ihn");
         neu("view.cockpit", "Ansicht", "DBA-Cockpit", "alt 9", () -> {
@@ -1820,6 +1825,7 @@ public final class MainWindow implements ConnectionsView.Actions {
         try {
             dock.saveState(settings);
             cockpitView.saveState(settings);
+            settings.putInt("grid.datenbalken", DataBars.isEnabled() ? 1 : 0);
             settings.put("theme", Thema.aktuell().schluessel());
             settings.putInt("window.width", frame.getWidth());
             settings.putInt("window.height", frame.getHeight());

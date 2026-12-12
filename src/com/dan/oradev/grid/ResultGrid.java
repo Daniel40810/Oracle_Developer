@@ -18,6 +18,7 @@ import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.FontMetrics;
+import java.awt.GradientPaint;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
@@ -25,6 +26,7 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.AdjustmentEvent;
 import java.awt.event.AdjustmentListener;
+import java.awt.geom.RoundRectangle2D;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -79,7 +81,8 @@ public class ResultGrid extends JPanel {
         }
     };
     private final JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-    private final CellPainter painter = new CellPainter();
+    private final DataBars dataBars = new DataBars();
+    private final CellPainter painter = new CellPainter(dataBars);
     private transient Loader loader;
     private transient java.util.function.Consumer<ResultCursor> resultListener;
     private final transient java.util.List<java.util.function.Consumer<ResultCursor>> resultListeners =
@@ -349,6 +352,15 @@ public class ResultGrid extends JPanel {
         }
         loadAll.setVisible(c.hasMore());
         loadAll.setEnabled(!c.isLoading());
+        if (DataBars.isEnabled()) {
+            // neue Zeilen können den Maßstab der Balken ändern, auch für die schon gezeigten
+            table.repaint();
+        }
+    }
+
+    /** Die Datenbalken dieses Grids (Maßstab je Spalte aus den geladenen Zeilen). */
+    public DataBars getDataBars() {
+        return dataBars;
     }
 
     private void maybeFetch() {
@@ -512,11 +524,18 @@ public class ResultGrid extends JPanel {
     private static final class CellPainter extends JComponent implements TableCellRenderer {
         private static final long serialVersionUID = 1L;
 
+        private final transient DataBars bars;
         private String text = "";
         private Color fg;
         private Color bg;
         private boolean right;
         private boolean italic;
+        private float[] bar;
+        private boolean negative;
+
+        CellPainter(DataBars bars) {
+            this.bars = bars;
+        }
 
         @Override
         public Component getTableCellRendererComponent(JTable t, Object value, boolean selected, boolean focus,
@@ -525,6 +544,7 @@ public class ResultGrid extends JPanel {
             bg = selected ? FColors.blend(base, OraLook.primary(), 0.30f) : base;
             italic = false;
             right = false;
+            bar = null;
             if (column == 0) {
                 text = String.valueOf(value);
                 fg = OraLook.muted();
@@ -542,6 +562,10 @@ public class ResultGrid extends JPanel {
                         text = c.getText();
                         fg = OraLook.syntaxNumber();
                         right = true;
+                        if (DataBars.isEnabled() && t.getModel() instanceof ResultTableModel) {
+                            bar = bars.span(((ResultTableModel) t.getModel()).getCursor(), column - 1, c);
+                            negative = text.startsWith("-");
+                        }
                         break;
                     case DATE:
                         text = c.getText();
@@ -575,6 +599,9 @@ public class ResultGrid extends JPanel {
                 OraLook.hints(g2);
                 g2.setColor(bg);
                 g2.fillRect(0, 0, getWidth(), getHeight());
+                if (bar != null) {
+                    paintBar(g2);
+                }
                 Font f = OraLook.mono(12f);
                 g2.setFont(italic ? f.deriveFont(Font.ITALIC) : f);
                 FontMetrics fm = g2.getFontMetrics();
@@ -593,6 +620,35 @@ public class ResultGrid extends JPanel {
             } finally {
                 g2.dispose();
             }
+        }
+
+        /**
+         * Der Datenbalken: gläsern, zum Wert hin kräftiger; negative Werte in
+         * der Fehlerfarbe links der Nulllinie.
+         */
+        private void paintBar(Graphics2D g2) {
+            int w = getWidth() - 8;
+            int x0 = 4 + Math.round(bar[0] * w);
+            int x1 = 4 + Math.round(bar[1] * w);
+            if (x1 - x0 < 2 && bar[1] > bar[0]) {
+                x1 = x0 + 2;
+            }
+            if (x1 <= x0) {
+                return;
+            }
+            int y = 4;
+            int h = getHeight() - 8;
+            Color c = negative ? OraLook.error() : OraLook.primary();
+            Color weak = FColors.withAlpha(c, 22);
+            Color strong = FColors.withAlpha(c, 78);
+            g2.setPaint(negative ? new GradientPaint(x0, 0, strong, x1, 0, weak) : new GradientPaint(x0, 0, weak, x1, 0, strong));
+            RoundRectangle2D r = new RoundRectangle2D.Float(x0, y, x1 - x0, h, 6, 6);
+            g2.fill(r);
+            g2.setColor(FColors.withAlpha(c, 110));
+            g2.draw(new RoundRectangle2D.Float(x0 + 0.5f, y + 0.5f, x1 - x0 - 1, h - 1, 6, 6));
+            // Glanz oben, wie bei den Gläsern der übrigen Oberfläche
+            g2.setColor(FColors.withAlpha(java.awt.Color.WHITE, 26));
+            g2.fillRoundRect(x0 + 2, y + 2, Math.max(0, x1 - x0 - 4), Math.max(1, h / 3), 4, 4);
         }
 
         // Renderer-Komponenten brauchen keine Layout- und Repaint-Arbeit.

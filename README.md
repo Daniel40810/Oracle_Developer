@@ -32,7 +32,7 @@ Geschrieben in Java 21 mit Swing, auf den eigenen Bibliotheken [**FStyle**](http
 
 | Bereich | Was es kann |
 |---|---|
-| **SQL** | Worksheet mit Hervorhebung, Skriptlauf, Ergebnis seitenweise, Historie, Schemabaum, Objektansichten, PL/SQL mit Fehlerliste |
+| **SQL** | Worksheet mit Hervorhebung, Skriptlauf, Ergebnis seitenweise mit Datenbalken, Historie, Schemabaum, Objektansichten mit Spaltenprofil, PL/SQL mit Fehlerliste |
 | **Spatial** | Geometrien im Ergebnis erkannt, Karte mit Ebenen, Auswahl zwischen Tabelle und Karte gekoppelt, zehn Werkzeuge, die SQL erzeugen |
 | **Diagramm** | Jedes Ergebnis in elf Arten von Balken bis Gelände; die Art schlägt das Programm aus den Spalten vor, eine zweite Spalte teilt die Werte in Reihen auf, die Datenbank verdichtet und zählt, Auswahl zwischen Tabelle, Diagramm und Karte gekoppelt, das Diagramm als Bild |
 | **Raster** | Rasterdateien als GeoRaster laden, über die Sitzung oder mit GDAL; GeoRaster und Rasterdateien als Ebene auf der Karte, mit Farbverlauf und Schummerung; Katalog der GeoRaster, GDAL-Installationen des Rechners |
@@ -58,6 +58,10 @@ Datei. Die Ausgabe zeigt Rückmeldungen, `DBMS_OUTPUT` und Fehler mit Fundstelle
 - Verbindungen lassen sich aus einer `tnsnames.ora` übernehmen. Passwörter stehen nie in den Profilen
   ([Wo was liegt](#wo-was-liegt)).
 - Offene Worksheets und Skripte sind beim nächsten Start wieder da.
+- Hinter den Zahlen jedes Grids liegt ein **Datenbalken**. Sein Maßstab kommt aus den geladenen Zeilen und wächst
+  mit „Alle laden"; die Null steht da, wo sie hingehört, negative Werte reichen rot nach links. Spalten mit
+  „PROZENT", „ANTEIL" oder `_PCT` im Namen reichen bis 100. Schlüssel (`ID`, `…_ID`, `JAHR` …) bleiben ohne Balken.
+  „Datenbalken im Grid" im Menü Ansicht schaltet sie für alle Grids ab; die Wahl wird gemerkt.
 
 ### Schemabaum und Objektansichten
 
@@ -67,11 +71,30 @@ Datei. Die Ausgabe zeigt Rückmeldungen, `DBMS_OUTPUT` und Fehler mit Fundstelle
 
 Der Baum links lädt Tabellen, Views, Packages und die übrigen Objektarten erst beim Aufklappen. Tabellen mit
 Geometriespalte tragen das Kennzeichen „Geo", ungültige Objekte stehen rot. Ein Doppelklick öffnet die Ansicht des
-Objekts mit den Abschnitten **Spalten, Daten, Constraints, Indizes** und **DDL**.
+Objekts mit den Abschnitten **Spalten, Daten, Profil, Constraints, Indizes** und **DDL**.
 
 Packages, Prozeduren, Funktionen und Trigger öffnen sich als Quelltext. Strg+Enter kompiliert; Fehler erscheinen
 als Liste und als Markierung in der Zeile. Bei offener Transaktion kompiliert das Programm nicht, weil die
 Anweisung sie festschreiben würde.
+
+#### Spaltenprofil
+
+<p align="center">
+  <img src="docs/bilder/profil.png" width="920" alt="Spaltenprofil einer Tabelle: oben die Spalten mit Datenbalken, unten das Histogramm der gewählten Spalte">
+</p>
+
+Der Abschnitt **Profil** einer Tabelle oder View zeigt oben je Spalte, wie viele verschiedene Werte sie hat, ihren
+Anteil NULL, den kleinsten und den größten Wert und die Art ihres Histogramms. Unten steht das Bild der gewählten
+Spalte: eine Zahl mit vielen Werten als Histogramm mit Summenkurve, ein Datum als Zeilen je Tag, Monat oder Jahr
+(bei vielen Abschnitten als Verlauf, Lücken als 0), alles andere als Balken der häufigsten Werte.
+
+- **Sofort da** ist, was die Optimizer-Statistik weiß (`ALL_TAB_COLUMNS`, `ALL_TAB_STATISTICS`,
+  `ALL_TAB_HISTOGRAMS`); das Infofeld nennt ihren Stand und ob sie veraltet ist. Hat eine Spalte ein Häufigkeits-,
+  Top- oder Hybrid-Histogramm, schätzt das Bild daraus die häufigsten Werte.
+- **„Genau zählen"** zählt alle Spalten mit einer Abfrage – Zeilen, Werte ohne NULL, verschiedene, kleinster und
+  größter Wert; bei mehr als 200 Spalten mit einer je 200. „Abbrechen" hält sie an. Danach zählt die Datenbank für
+  die gewählte Spalte die häufigsten Werte oder die Verteilung, einmal je Spalte.
+- Alle Abfragen lesen nur; sie tragen den Alias `PROFIL_T`.
 
 ### Karte
 
@@ -518,7 +541,7 @@ Alles liegt lokal unter `%APPDATA%\OracleDeveloper`, damit das Programm auch ohn
 |---|---|
 | `connections.properties` | Verbindungsprofile, ohne Passwörter |
 | `vault.properties` | Passwörter, nur bei „Passwort merken", verschlüsselt über Windows DPAPI für den angemeldeten Benutzer |
-| `settings.properties` | Fenster, Zonen, Thema, offene Ansichten, von Hand genannte GDAL-Ordner (`gdal.dirs`) |
+| `settings.properties` | Fenster, Zonen, Thema, offene Ansichten, Datenbalken an oder aus, von Hand genannte GDAL-Ordner (`gdal.dirs`) |
 | `history.log` | Historie der Anweisungen |
 | `sheets`, `scripts` | ungespeicherte Worksheets und Skripte der letzten Sitzung |
 | `snippets` | eigene Schnipsel |
@@ -550,6 +573,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase13SmokeTest` | FScatterChart und FHistogram, Balken und Kurve unter null, Streuung und Histogramm im Rechenkern, die zählende Abfrage, Speicher oder Datenbank, beide Arten in der Diagramm-Ansicht, Diagramm als Bild | 73 |
 | `Phase14SmokeTest` | Auswahl und Klick in FRadarChart, FGravityBubbleChart, FDataTerrain und FPhongScatter3D, „Aufteilen" im Rechenkern, die Abfrage mit zwei Schlüsseln, Speicher oder Datenbank, Radar, Blasen, Gelände und Raum in der Diagramm-Ansicht | 57 |
 | `Phase15SmokeTest` | Auswahl, Klick und Test-Haken in FTubeRack, FDepthSounder, FIcebergChart und FNetworkGraph, ganzzahlige Achse in FBarChart; Verlauf, Eisberg-Abfrage, die sechs Bilder des Cockpits mit Kopplung ans Grid, Einklappen und Merken, eigene Sicht ohne DBA-Rechte | 69 |
+| `Phase16SmokeTest` | Datenbalken: Maßstab, Schlüssel, Prozent, negative Werte, Pixel im Grid, Schalter und Merken; Spaltenprofil: Abfragen, Statistik und Zählung lesen (auch über 200 Spalten), Zeitabschnitte, Ansicht mit Liste und Bild, Abbrechen, View, ohne Statistik, Fehler, Pille in der Objektansicht; Kurve von FCurveLineChart nicht unter null | 72 |
 | `SnippetSmokeTest` | Schnipsel und Programmsymbol | 36 |
 
 **Gegen die echte Umgebung** – das Passwort wird abgefragt, Profile mit SYSDBA-Rolle werden abgelehnt:
@@ -570,6 +594,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase13Check` | Histogramm: Die Datenbank zählt acht Verteilungen über 1000 erzeugte Zeilen (Dezimalstellen, Werte genau auf Klassengrenzen, Minus, NULL), das Programm zählt dieselben ganz geladen nach; `BINARY_DOUBLE`; Formen der Abfrage, sehr kleine und sehr große Werte, eine Spalte ohne Wert, gleichnamige Spalten; Streuung aus geladenen Zeilen; negative Summen für Balken und Kurve; `ALL_OBJECTS` | nichts; ohne Angabe nimmt der Lauf das Profil `DB02` |
 | `Phase14Check` | Aufteilen: Die Datenbank verdichtet zwölf Kreuztabellen über 1000 erzeugte Zeilen (NULL in beiden Richtungen, Datum und Zahl als aufteilende Spalte, gekürzte Reihen, Minimum mit negativen Werten), das Programm rechnet dieselben ganz geladen nach; `BINARY_DOUBLE` als aufteilende Spalte; Formen der Abfrage, gleichnamige Spalten; Raum aus geladenen Zeilen; `ALL_OBJECTS` | nichts; ohne Angabe nimmt der Lauf das Profil `DB02` |
 | `Phase15Check` | Cockpit: alle Abschnitte samt neuer Spalte TABELLE, Stichprobe gegen `*_INDEXES`; die Eisberg-Abfrage in allen Fassungen (alle Benutzer und eigene, mit und ohne Spatial), die größte Tabelle unabhängig nachgerechnet; die sechs Bilder mit echten Zahlen; der Verlauf | nichts; ohne Angabe nimmt der Lauf das Profil `DB02` |
+| `Phase16Check` | Spaltenprofil an einer eigenen Tabelle mit Statistik: kleinster und größter Wert gegen `DBMS_STATS.CONVERT_RAW_VALUE`, geschätzte häufigste Werte; „Genau zählen" gegen eigene Abfragen je Spalte; Histogramm, Zeitabschnitte und häufigste Werte gegen die Zahl der Werte; Abbrechen; Pille in der Objektansicht; eine View | nichts; ohne Angabe nimmt der Lauf das Profil `DB02` und sucht die Tabelle selbst, als zweite Angabe lässt sie sich nennen |
 
 ---
 
@@ -583,8 +608,9 @@ Alles liegt unter `com.dan.oradev`; Bezeichner sind englisch, Kommentare und Obe
 | `conn` | Profile, Verbindungsverwaltung, Passwort-Tresor, Schemabaum |
 | `dock` | Zonen mit verschiebbaren Reitern |
 | `sql` | Ausführung auf einem Faden je Sitzung, Skriptzerlegung, Ergebnis, Fehler, Bindevariablen |
-| `editor`, `grid`, `sheet` | Editor mit Hervorhebung, Ergebnis-Grid, Worksheets, Ausgabe, Historie |
+| `editor`, `grid`, `sheet` | Editor mit Hervorhebung, Ergebnis-Grid mit Datenbalken, Worksheets, Ausgabe, Historie |
 | `meta` | Katalogabfragen und Objektansichten |
+| `profile` | Spaltenprofil: Abfragen auf Statistik und zum Zählen, Lesen der Antworten (Grenzen aus `LOW_VALUE`/`HIGH_VALUE`, Histogramme), Ansicht mit Liste und Bild |
 | `geo`, `map`, `spatial` | Lesen von `SDO_GEOMETRY`, Karte mit Ebenen für Geometrien und Raster, Werkzeuge |
 | `chart` | Vorschlag aus den Spalten, Rechenkern mit Kreuztabelle, Klassen des Histogramms, verdichtende und zählende Abfrage, die elf Darstellungen um FStyle-Komponenten, Diagramm-Ansicht, Kopplung an die Grids |
 | `gdal` | GDAL-Installationen finden und prüfen, Umgebung je Lauf, Prozesslauf mit Fortschritt, JSON-Leser |
@@ -658,5 +684,13 @@ und Schnipsel, die etwas ändern, erzeugen Text; PowerShell-Rezepte dieser Art t
 - **Plan:** Für Abfragen auf Dictionary-Sichten verlangt Oracle Rechte auf die Tabellen dahinter (ORA-01039);
   ein Hinweis in der Ausgabe erklärt es.
 - **Cockpit:** nur lesend; ohne DBA-Rechte bleiben Sperren und teure Anweisungen leer.
+- **Datenbalken:** Der Maßstab gilt für die geladenen Zeilen; nach „Alle laden" kann sich die Länge eines Balkens
+  ändern. Ob eine Spalte ein Schlüssel ist, schließt das Programm aus ihrem Namen.
+- **Spaltenprofil:** Die Statistik ist so alt wie ihr letzter Lauf; Oracle hält bei Text nur den Anfang des
+  kleinsten und größten Werts fest, bei Zeitpunkten zeigt das Profil keine Bruchteile von Sekunden. Geschätzte
+  häufigste Werte gibt es nur aus Häufigkeits-, Top- und Hybrid-Histogrammen. „Genau zählen" liest die ganze
+  Tabelle oder View und zählt je Spalte die verschiedenen Werte; bei großen Tabellen dauert das. `LONG`-Spalten
+  zählt es nicht, LOBs und Objekttypen nur auf NULL. Es läuft auf der Sitzung der Verbindung, hinter dem, was dort
+  gerade läuft; „Abbrechen" hält die laufende Anweisung dieser Sitzung an.
 - **Oberfläche:** Bei schmalem Fenster rollt die Reiterleiste links, statt umzubrechen.
 - **`Steuerhaus.jar`** in `lib` ist eine Kopie und muss nach Änderungen an Steuerhaus von Hand erneuert werden.

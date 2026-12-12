@@ -31,7 +31,7 @@ public final class ChartBins {
      *               (zwischen gut zwei Dritteln und dem Anderthalbfachen)
      * @param mean   Mittelwert der Werte oder {@code NaN}
      */
-    static ChartBins over(int column, BigDecimal min, BigDecimal max, int wanted, double mean) {
+    public static ChartBins over(int column, BigDecimal min, BigDecimal max, int wanted, double mean) {
         BigDecimal range = max.subtract(min);
         BigDecimal width;
         if (range.signum() <= 0) {
