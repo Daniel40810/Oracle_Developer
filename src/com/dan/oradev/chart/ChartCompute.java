@@ -156,6 +156,22 @@ final class ChartCompute {
         return spec.getValues().length == 0 ? ChartAgg.ANZAHL : spec.getAgg();
     }
 
+    /**
+     * Die aufteilende Spalte, die für eine Vorgabe wirklich gilt, oder -1:
+     * Aufteilen kann nur, wer verdichtet, und nie nach der Kategorie selbst.
+     */
+    static int effectiveSplit(ResultCursor cursor, ChartSpec spec) {
+        int split = spec.getSplit();
+        if (split < 0 || split >= cursor.getColumns().size() || split == spec.getCategory() || !spec.getKind().supportsSplit()
+                || effectiveAgg(spec) == ChartAgg.KEINE) {
+            return -1;
+        }
+        return split;
+    }
+
+    /** Das Zeitraster, in dem eine aufteilende Datumsspalte Reihen bildet: immer das Jahr. */
+    static final ChartBucket SPLIT_BUCKET = ChartBucket.JAHR;
+
     /** Der Wert einer Zelle als Dezimalzahl; {@code null} bei NULL und allem, was keine endliche Zahl ist. */
     static BigDecimal decimal(Cell cell) {
         return cell == null || cell.isNull() ? null : decimal(cell.getText());
@@ -303,6 +319,10 @@ final class ChartCompute {
         boolean single = agg == ChartAgg.KEINE;
         boolean scatter = spec.getKind().isRowLevel();
         int skipped = 0;
+        int split = effectiveSplit(cursor, spec);
+        if (split >= 0) {
+            return pivotRows(cursor, subset, spec, split);
+        }
         List<Group> groups = new ArrayList<Group>();
         Map<String, Group> byKey = new LinkedHashMap<String, Group>();
         for (int i = 0; i < total; i++) {
@@ -334,12 +354,27 @@ final class ChartCompute {
         for (Group g : groups) {
             g.settle(agg, counting);
         }
-        ChartData data = finish(cursor, spec, groups, !single);
+        ChartData data = finish(cursor, spec, groups, !single, null, null);
         if (scatter && skipped > 0) {
             data.setNote((data.getNote().isEmpty() ? "" : data.getNote() + ", ") + skipped
                     + (skipped == 1 ? " Zeile" : " Zeilen") + " ohne Wert ausgelassen");
         }
         return data;
+    }
+
+    /** Ordnet Schlüssel nach ihrem Text, NULL ans Ende. */
+    private static int byName(String a, String b) {
+        boolean an = NULL_KEY.equals(a);
+        boolean bn = NULL_KEY.equals(b);
+        return an != bn ? (an ? 1 : -1) : a.compareTo(b);
+    }
+
+    private static double total(Group g) {
+        double t = 0;
+        for (double v : g.value) {
+            t += v;
+        }
+        return t;
     }
 
     private static boolean missing(Cell[] row, int[] vals) {
@@ -359,6 +394,32 @@ final class ChartCompute {
         int cat = spec.getCategory();
         Role role = cat < 0 ? Role.TEXT : ChartAdvisor.role(cursor.getColumns().get(cat));
         int ns = Math.max(1, spec.getValues().length);
+        int split = effectiveSplit(cursor, spec);
+        if (split >= 0) {
+            // je Zeile: Schlüssel der Kategorie, Schlüssel der aufteilenden Spalte, Wert
+            Role role2 = ChartAdvisor.role(cursor.getColumns().get(split));
+            Map<String, Group> cats = new LinkedHashMap<String, Group>();
+            Map<String, Map<String, double[]>> cells = new LinkedHashMap<String, Map<String, double[]>>();
+            for (String[] row : dbRows) {
+                String k1 = cat < 0 ? TOTAL : key(row[0], role, spec.getBucket());
+                String k2 = key(row.length > 1 ? row[1] : null, role2, SPLIT_BUCKET);
+                double v = row.length > 2 ? number(row[2]) : Double.NaN;
+                if (!cats.containsKey(k1)) {
+                    cats.put(k1, new Group(k1, 0));
+                    cells.put(k1, new LinkedHashMap<String, double[]>());
+                }
+                double[] cell = cells.get(k1).get(k2);
+                if (cell == null) {
+                    cell = new double[1];
+                    cells.get(k1).put(k2, cell);
+                }
+                cell[0] += Double.isNaN(v) ? 0 : v;
+            }
+            ChartData data = pivot(cursor, spec, split, new ArrayList<Group>(cats.values()), cells);
+            data.setFromDatabase(true);
+            data.attach(cursor);
+            return data;
+        }
         List<Group> groups = new ArrayList<Group>();
         Map<String, Group> byKey = new LinkedHashMap<String, Group>();
         for (String[] row : dbRows) {
@@ -374,9 +435,174 @@ final class ChartCompute {
                 g.value[s] += Double.isNaN(v) ? 0 : v;
             }
         }
-        ChartData data = finish(cursor, spec, groups, true);
+        ChartData data = finish(cursor, spec, groups, true, null, null);
         data.setFromDatabase(true);
         data.attach(cursor);
+        return data;
+    }
+
+    // ------------------------------------------------------------------ Aufteilen
+
+    /** Kreuztabelle aus geladenen Zeilen: je Kategorie und je Wert der aufteilenden Spalte eine Zelle. */
+    private static ChartData pivotRows(ResultCursor cursor, int[] subset, ChartSpec spec, int split) {
+        int total = subset == null ? cursor.getRowCount() : subset.length;
+        int cat = spec.getCategory();
+        Role role = cat < 0 ? Role.TEXT : ChartAdvisor.role(cursor.getColumns().get(cat));
+        Role role2 = ChartAdvisor.role(cursor.getColumns().get(split));
+        int[] vals = spec.getValues();
+        boolean counting = vals.length == 0;
+        ChartAgg agg = effectiveAgg(spec);
+        Map<String, Group> cats = new LinkedHashMap<String, Group>();
+        Map<String, Map<String, Group>> stats = new LinkedHashMap<String, Map<String, Group>>();
+        for (int i = 0; i < total; i++) {
+            int r = subset == null ? i : subset[i];
+            Cell[] row = cursor.getRow(r);
+            String k1 = cat < 0 ? TOTAL : key(row[cat], role, spec.getBucket());
+            String k2 = key(row[split], role2, SPLIT_BUCKET);
+            Group g = cats.get(k1);
+            if (g == null) {
+                g = new Group(k1, 0);
+                cats.put(k1, g);
+                stats.put(k1, new LinkedHashMap<String, Group>());
+            }
+            g.row(r);
+            Group cell = stats.get(k1).get(k2);
+            if (cell == null) {
+                cell = new Group(k2, 1);
+                stats.get(k1).put(k2, cell);
+            }
+            cell.rowCount++;
+            if (!counting) {
+                double v = number(row[vals[0]]);
+                if (!Double.isNaN(v)) {
+                    cell.accept(0, v);
+                }
+            }
+        }
+        Map<String, Map<String, double[]>> cells = new LinkedHashMap<String, Map<String, double[]>>();
+        for (Map.Entry<String, Map<String, Group>> e : stats.entrySet()) {
+            Map<String, double[]> line = new LinkedHashMap<String, double[]>();
+            for (Group cell : e.getValue().values()) {
+                cell.settle(agg, counting);
+                line.put(cell.key, new double[] {cell.value[0]});
+            }
+            cells.put(e.getKey(), line);
+        }
+        return pivot(cursor, spec, split, new ArrayList<Group>(cats.values()), cells);
+    }
+
+    /**
+     * Macht aus den Zellen einer Kreuztabelle die Reihen eines Diagramms: Die
+     * Werte der aufteilenden Spalte werden geordnet (Zeit und Zahlen
+     * aufsteigend, Text nach Größe) und auf die lesbare Anzahl gekürzt; eine
+     * fehlende Zelle zählt 0.
+     *
+     * @param cats  die Kategorien mit ihren Zeilen, in der Reihenfolge ihres Auftretens
+     * @param cells je Kategorie die Werte der Zellen, nach dem Schlüssel der aufteilenden Spalte
+     */
+    private static ChartData pivot(ResultCursor cursor, ChartSpec spec, int split, List<Group> cats,
+                                   Map<String, Map<String, double[]>> cells) {
+        ChartAgg agg = effectiveAgg(spec);
+        Role role2 = ChartAdvisor.role(cursor.getColumns().get(split));
+        final Map<String, double[]> totals = new LinkedHashMap<String, double[]>();
+        for (Map<String, double[]> line : cells.values()) {
+            for (Map.Entry<String, double[]> e : line.entrySet()) {
+                double[] t = totals.get(e.getKey());
+                if (t == null) {
+                    t = new double[1];
+                    totals.put(e.getKey(), t);
+                }
+                t[0] += e.getValue()[0];
+            }
+        }
+        List<String> keys = new ArrayList<String>(totals.keySet());
+        boolean ascending = role2 == Role.DATUM || role2 == Role.ZAHL
+                || (role2 == Role.TEXT && ChartAdvisor.timeLike(keys.toArray(new String[0])));
+        if (role2 == Role.ZAHL) {
+            Collections.sort(keys, new Comparator<String>() {
+                @Override
+                public int compare(String a, String b) {
+                    double x = number(a);
+                    double y = number(b);
+                    boolean an = Double.isNaN(x);
+                    boolean bn = Double.isNaN(y);
+                    return an || bn ? (an == bn ? 0 : an ? 1 : -1) : Double.compare(x, y);
+                }
+            });
+        } else if (ascending) {
+            Collections.sort(keys, new Comparator<String>() {
+                @Override
+                public int compare(String a, String b) {
+                    boolean an = NULL_KEY.equals(a);
+                    boolean bn = NULL_KEY.equals(b);
+                    return an != bn ? (an ? 1 : -1) : a.compareTo(b);
+                }
+            });
+        } else {
+            Collections.sort(keys, new Comparator<String>() {
+                @Override
+                public int compare(String a, String b) {
+                    // bei gleicher Summe entscheidet der Name: Datenbank und Speicher liefern die Zellen in
+                    // verschiedener Reihenfolge und müssen trotzdem auf dieselben Reihen kommen
+                    int bySize = Double.compare(totals.get(b)[0], totals.get(a)[0]);
+                    return bySize != 0 ? bySize : byName(a, b);
+                }
+            });
+        }
+        int all = keys.size();
+        int limit = spec.getKind().getMaxSplit();
+        String splitName = cursor.getColumns().get(split).getName();
+        String cut = "";
+        boolean rest = false;
+        List<String> shown = keys;
+        if (all > limit) {
+            if (ascending) {
+                shown = new ArrayList<String>(keys.subList(all - limit, all));
+                cut = splitName + ": die letzten " + limit + " von " + all;
+            } else if (agg.isAdditive()) {
+                shown = new ArrayList<String>(keys.subList(0, limit - 1));
+                rest = true;
+                cut = splitName + ": die größten " + (limit - 1) + " von " + all + ", der Rest zusammengefasst";
+            } else {
+                shown = new ArrayList<String>(keys.subList(0, limit));
+                cut = splitName + ": die größten " + limit + " von " + all;
+            }
+        }
+        int ns = shown.size() + (rest ? 1 : 0);
+        String[] names = new String[Math.max(1, ns)];
+        names[0] = COUNT;
+        for (int s = 0; s < shown.size(); s++) {
+            names[s] = label(shown.get(s));
+        }
+        if (rest) {
+            names[ns - 1] = REST + " (" + (all - limit + 1) + ")";
+        }
+        List<Group> groups = new ArrayList<Group>();
+        for (Group c : cats) {
+            Group g = new Group(c.key, names.length);
+            g.rows = c.rows;
+            g.rowsLen = c.rowsLen;
+            g.rowCount = c.rowCount;
+            Map<String, double[]> line = cells.get(c.key);
+            double other = 0;
+            for (Map.Entry<String, double[]> e : line.entrySet()) {
+                int s = shown.indexOf(e.getKey());
+                if (s >= 0) {
+                    g.value[s] = e.getValue()[0];
+                } else {
+                    other += e.getValue()[0];
+                }
+            }
+            if (rest) {
+                g.value[ns - 1] = other;
+            }
+            groups.add(g);
+        }
+        ChartData data = finish(cursor, spec, groups, true, names, splitName);
+        data.setSplitName(splitName);
+        if (!cut.isEmpty()) {
+            data.setNote(data.getNote().isEmpty() ? cut : data.getNote() + "  ·  " + cut);
+        }
         return data;
     }
 
@@ -387,8 +613,14 @@ final class ChartCompute {
         return t.isEmpty() ? "(leer)" : t;
     }
 
-    /** @param keyed {@code true}: Jede Gruppe steht für alle Zeilen mit ihrem Schlüssel */
-    private static ChartData finish(ResultCursor cursor, final ChartSpec spec, List<Group> groups, boolean keyed) {
+    /**
+     * @param keyed     {@code true}: Jede Gruppe steht für alle Zeilen mit ihrem Schlüssel
+     * @param names     Namen der Reihen einer Kreuztabelle; {@code null}: Die Reihen sind die Zahlenspalten
+     * @param splitName Name der aufteilenden Spalte zu {@code names}
+     */
+    private static ChartData finish(ResultCursor cursor, final ChartSpec spec, List<Group> groups, boolean keyed,
+                                    String[] names, String splitName) {
+        final boolean byTotal = names != null;
         int cat = spec.getCategory();
         Role role = cat < 0 ? Role.TEXT : ChartAdvisor.role(cursor.getColumns().get(cat));
         ChartAgg agg = effectiveAgg(spec);
@@ -428,7 +660,10 @@ final class ChartCompute {
                 Collections.sort(groups, new Comparator<Group>() {
                     @Override
                     public int compare(Group a, Group b) {
-                        return Double.compare(b.value[0], a.value[0]);
+                        // eine Kreuztabelle ordnet nach der Summe ihrer Zeile, sonst zählt die erste Reihe;
+                        // bei Gleichstand entscheidet dort der Name, damit Datenbank und Speicher gleich ordnen
+                        int bySize = Double.compare(byTotal ? total(b) : b.value[0], byTotal ? total(a) : a.value[0]);
+                        return bySize != 0 || !byTotal ? bySize : byName(a.key, b.key);
                     }
                 });
             }
@@ -479,7 +714,7 @@ final class ChartCompute {
         }
 
         int n = groups.size();
-        int ns = Math.max(1, vals.length);
+        int ns = names != null ? names.length : Math.max(1, vals.length);
         String[] categories = new String[n];
         String[] keys = keyed ? new String[n] : null;
         double[][] values = new double[ns][n];
@@ -499,10 +734,15 @@ final class ChartCompute {
             }
         }
         String[] series = new String[ns];
-        StringBuilder names = new StringBuilder();
+        StringBuilder list = new StringBuilder();
         for (int s = 0; s < ns; s++) {
-            series[s] = vals.length == 0 ? COUNT : cursor.getColumns().get(vals[s]).getName();
-            names.append(s == 0 ? "" : ", ").append(series[s]);
+            series[s] = names != null ? names[s] : vals.length == 0 ? COUNT : cursor.getColumns().get(vals[s]).getName();
+            list.append(s == 0 ? "" : ", ").append(series[s]);
+        }
+        if (names != null) {
+            // gerechnet wurde mit der ersten Zahlenspalte; die Reihen stehen in der Legende
+            list.setLength(0);
+            list.append(vals.length == 0 ? COUNT : cursor.getColumns().get(vals[0]).getName());
         }
         String catName = cat < 0 ? "" : cursor.getColumns().get(cat).getName();
         String per;
@@ -514,8 +754,12 @@ final class ChartCompute {
             per = " je " + catName;
         }
         String title = vals.length == 0 ? COUNT + per
-                : (agg == ChartAgg.KEINE ? "" : agg.getLabel() + " ") + names + per;
-        if (spec.getKind().isRowLevel() && vals.length >= 2) {
+                : (agg == ChartAgg.KEINE ? "" : agg.getLabel() + " ") + list + per;
+        if (names != null) {
+            title += ", aufgeteilt nach " + splitName;
+        } else if (spec.getKind() == ChartKind.RAUM && vals.length >= 3) {
+            title = series[2] + " über " + series[0] + " und " + series[1] + (vals.length > 3 ? ", gefärbt nach " + series[3] : "");
+        } else if (spec.getKind().isRowLevel() && vals.length >= 2) {
             title = series[1] + " gegen " + series[0] + (cat < 0 ? "" : " nach " + catName);
         } else if (spec.getKind().isRowLevel() && vals.length == 1) {
             title = series[0] + " je Zeile" + (cat < 0 ? "" : " nach " + catName);

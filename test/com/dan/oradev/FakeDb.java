@@ -313,7 +313,7 @@ public final class FakeDb {
     // ------------------------------------------------------------------ Diagramm (Phase 12)
 
     private static final Pattern CHART = Pattern.compile(
-            "(?s)^SELECT (.+?) AS K((?:, .+? AS V\\d+)+)\n  FROM \\(\n(.*)\n\\) DIAGRAMM_Q(?:\n GROUP BY (.+))?$");
+            "(?s)^SELECT (.+?) AS K(?:, (.+?) AS K2)?((?:, .+? AS V\\d+)+)\n  FROM \\(\n(.*)\n\\) DIAGRAMM_Q(?:\n GROUP BY (.+))?$");
     private static final Pattern CHART_VALUE = Pattern.compile("(SUM|COUNT|AVG|MIN|MAX)\\((\\*|DIAGRAMM_Q\\.\"(\\w+)\")\\) AS V\\d+");
 
     /** So oft hat die Diagramm-Ansicht die Datenbank verdichten lassen. */
@@ -390,6 +390,25 @@ public final class FakeDb {
      * Beantwortet die verdichtende Abfrage der Diagramm-Ansicht: gruppiert die
      * Demo-Zeilen der inneren Abfrage so, wie Oracle es täte.
      */
+    /** Der Schlüssel, den ein Gruppier-Ausdruck für eine Demo-Zeile ergibt. */
+    private static String demoKey(String keyExpr, int r) {
+        if (keyExpr.startsWith("'")) {
+            return keyExpr.substring(1, keyExpr.length() - 1);
+        }
+        if (keyExpr.contains("\"STREET_NAME\"")) {
+            return STREETS[(r - 1) % STREETS.length];
+        }
+        if (keyExpr.contains("\"ANGELEGT\"")) {
+            String day = "2026-07-" + String.format("%02d", 1 + (r % 28));
+            return keyExpr.contains("'YYYY-MM-DD'") ? day : keyExpr.contains("'YYYY-MM'") ? day.substring(0, 7)
+                    : keyExpr.contains("'YYYY'") ? day.substring(0, 4) : day + " 00:00:00";
+        }
+        if (keyExpr.contains("\"ID\"")) {
+            return String.valueOf(r);
+        }
+        return demoNumber("LENGTH_METERS", r).toPlainString();
+    }
+
     private ResultSet chartAnswer(String sql) throws SQLException {
         ResultSet histogram = histogramAnswer(sql.trim());
         if (histogram != null) {
@@ -401,7 +420,8 @@ public final class FakeDb {
         }
         chartQueries++;
         String keyExpr = m.group(1);
-        String inner = m.group(3);
+        String key2Expr = m.group(2);
+        String inner = m.group(4);
         // wie Oracle bei zwei gleichnamigen Spalten in der Unterabfrage
         if (inner.toUpperCase(Locale.ROOT).contains("DOPPELT")) {
             throw new SQLException("ORA-00918: Spalte nicht eindeutig definiert", "42000", 918);
@@ -409,27 +429,16 @@ public final class FakeDb {
         Matcher g = GEN.matcher(inner);
         int n = g.find() ? Integer.parseInt(g.group(1)) : defaultRows;
         List<String[]> values = new ArrayList<String[]>();
-        Matcher v = CHART_VALUE.matcher(m.group(2));
+        Matcher v = CHART_VALUE.matcher(m.group(3));
         while (v.find()) {
             values.add(new String[] {v.group(1), v.group(3)});
         }
         java.util.Map<String, BigDecimal[][]> groups = new java.util.LinkedHashMap<String, BigDecimal[][]>();
         java.util.Map<String, int[]> counts = new java.util.LinkedHashMap<String, int[]>();
+        // Kreuztabelle (Phase 14): Der zweite Schlüssel hängt mit einem Trennzeichen am ersten
+        final String sep = "\u0001";
         for (int r = 1; r <= n; r++) {
-            String key;
-            if (keyExpr.startsWith("'")) {
-                key = keyExpr.substring(1, keyExpr.length() - 1);
-            } else if (keyExpr.contains("\"STREET_NAME\"")) {
-                key = STREETS[(r - 1) % STREETS.length];
-            } else if (keyExpr.contains("\"ANGELEGT\"")) {
-                String day = "2026-07-" + String.format("%02d", 1 + (r % 28));
-                key = keyExpr.contains("'YYYY-MM-DD'") ? day : keyExpr.contains("'YYYY-MM'") ? day.substring(0, 7)
-                        : keyExpr.contains("'YYYY'") ? day.substring(0, 4) : day + " 00:00:00";
-            } else if (keyExpr.contains("\"ID\"")) {
-                key = String.valueOf(r);
-            } else {
-                key = demoNumber("LENGTH_METERS", r).toPlainString();
-            }
+            String key = demoKey(keyExpr, r) + (key2Expr == null ? "" : sep + demoKey(key2Expr, r));
             BigDecimal[][] acc = groups.get(key);
             if (acc == null) {
                 acc = new BigDecimal[values.size()][3];   // Summe, Minimum, Maximum
@@ -447,23 +456,30 @@ public final class FakeDb {
                 acc[i][2] = acc[i][2] == null ? x : acc[i][2].max(x);
             }
         }
-        String[] names = new String[1 + values.size()];
+        int lead = key2Expr == null ? 1 : 2;
+        String[] names = new String[lead + values.size()];
         names[0] = "K";
+        if (key2Expr != null) {
+            names[1] = "K2";
+        }
         String[][] rows = new String[groups.size()][];
         int at = 0;
         for (java.util.Map.Entry<String, BigDecimal[][]> e : groups.entrySet()) {
             String[] row = new String[names.length];
-            row[0] = e.getKey();
+            row[0] = key2Expr == null ? e.getKey() : e.getKey().substring(0, e.getKey().indexOf(sep));
+            if (key2Expr != null) {
+                row[1] = e.getKey().substring(e.getKey().indexOf(sep) + 1);
+            }
             int count = counts.get(e.getKey())[0];
             for (int i = 0; i < values.size(); i++) {
-                names[1 + i] = "V" + (i + 1);
+                names[lead + i] = "V" + (i + 1);
                 String f = values.get(i)[0];
                 BigDecimal[] a = e.getValue()[i];
                 BigDecimal out = "COUNT".equals(f) ? new BigDecimal(count) : "SUM".equals(f) ? a[0] : "MIN".equals(f) ? a[1]
                         : "MAX".equals(f) ? a[2] : a[0].divide(new BigDecimal(count), 20, java.math.RoundingMode.HALF_UP);
                 // wie der Oracle-Treiber: ohne führende Null und ohne angehängte Nullen
                 String text = out.stripTrailingZeros().toPlainString();
-                row[1 + i] = text.startsWith("0.") ? text.substring(1) : text;
+                row[lead + i] = text.startsWith("0.") ? text.substring(1) : text;
             }
             rows[at++] = row;
         }

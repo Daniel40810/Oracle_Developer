@@ -33,6 +33,9 @@ public class PillBar extends JComponent {
     private final List<String> labels = new ArrayList<String>();
     private final List<int[]> bounds = new ArrayList<int[]>();
     private int selected;
+    private boolean wrap;
+    private int rowsShown = 1;
+    private static final int ROW_PITCH = 27;
     private String info = "";
     private boolean infoIsError;
     private transient Listener listener;
@@ -49,10 +52,20 @@ public class PillBar extends JComponent {
             @Override
             public void mousePressed(MouseEvent e) {
                 for (int i = 0; i < bounds.size(); i++) {
-                    if (e.getX() >= bounds.get(i)[0] && e.getX() <= bounds.get(i)[1]) {
+                    int[] b = bounds.get(i);
+                    if (e.getX() >= b[0] && e.getX() <= b[1] && e.getY() >= b[2] && e.getY() <= b[3]) {
                         select(i);
                         return;
                     }
+                }
+            }
+        });
+        addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                // mit einer anderen Breite kann die Zahl der Zeilen wechseln
+                if (wrap && rows(getWidth()) != rowsShown) {
+                    revalidate();
                 }
             }
         });
@@ -102,9 +115,50 @@ public class PillBar extends JComponent {
     public String getInfo() { return info; }
     public boolean isInfoError() { return infoIsError; }
 
+    /**
+     * {@code true}: Passen die Abschnitte nicht in eine Zeile, brechen sie um
+     * und die Leiste wird höher. Vorgabe: eine Zeile, was nicht passt, fällt weg.
+     */
+    public void setWrap(boolean wrap) {
+        this.wrap = wrap;
+        revalidate();
+        repaint();
+    }
+
+    public boolean isWrap() { return wrap; }
+
+    /** So viele Zeilen brauchen die Abschnitte bei dieser Breite. */
+    private int rows(int width) {
+        if (!wrap || width <= 0) {
+            return 1;
+        }
+        FontMetrics fm = getFontMetrics(OraLook.font(FFontRole.CAPTION));
+        int rows = 1;
+        int x = 8;
+        for (int i = 0; i < labels.size(); i++) {
+            int pw = fm.stringWidth(labels.get(i)) + 22;
+            if (x > 8 && x + pw > width - 6) {
+                rows++;
+                x = 8;
+            }
+            x += pw + 6;
+        }
+        return rows;
+    }
+
+    /** Die Fläche eines Abschnitts aus der letzten Zeichnung oder {@code null}. */
+    public java.awt.Rectangle getPillBounds(int index) {
+        if (index < 0 || index >= bounds.size()) {
+            return null;
+        }
+        int[] b = bounds.get(index);
+        return new java.awt.Rectangle(b[0], b[2], b[1] - b[0], b[3] - b[2]);
+    }
+
     @Override
     public Dimension getPreferredSize() {
-        return new Dimension(300, 32);
+        int width = getWidth() > 0 ? getWidth() : getParent() != null ? getParent().getWidth() : 0;
+        return new Dimension(300, 32 + (rows(width) - 1) * ROW_PITCH);
     }
 
     @Override
@@ -120,20 +174,28 @@ public class PillBar extends JComponent {
             g2.drawLine(0, h - 1, w, h - 1);
             g2.setFont(OraLook.font(FFontRole.CAPTION));
             FontMetrics fm = g2.getFontMetrics();
-            int base = (h + fm.getAscent() - fm.getDescent()) / 2;
+            rowsShown = rows(w);
+            // die Höhe einer Zeile; umbrochen stehen die Zeilen im festen Abstand untereinander
+            int rh = wrap ? 32 : h;
+            int base = (rh + fm.getAscent() - fm.getDescent()) / 2;
             bounds.clear();
             int x = 8;
+            int top = 0;
             for (int i = 0; i < labels.size(); i++) {
                 int pw = fm.stringWidth(labels.get(i)) + 22;
+                if (wrap && x > 8 && x + pw > w - 6) {
+                    x = 8;
+                    top += ROW_PITCH;
+                }
                 if (i == selected) {
                     g2.setColor(FColors.withAlpha(OraLook.primary(), 60));
-                    g2.fillRoundRect(x, 5, pw, h - 11, h - 11, h - 11);
+                    g2.fillRoundRect(x, top + 5, pw, rh - 11, rh - 11, rh - 11);
                     g2.setColor(OraLook.primary());
-                    g2.drawRoundRect(x, 5, pw, h - 11, h - 11, h - 11);
+                    g2.drawRoundRect(x, top + 5, pw, rh - 11, rh - 11, rh - 11);
                 }
                 g2.setColor(i == selected ? OraLook.text() : OraLook.muted());
-                g2.drawString(labels.get(i), x + 11, base);
-                bounds.add(new int[] {x, x + pw});
+                g2.drawString(labels.get(i), x + 11, top + base);
+                bounds.add(new int[] {x, x + pw, wrap ? top + 3 : 0, wrap ? top + rh - 4 : h});
                 x += pw + 6;
             }
             if (!info.isEmpty()) {

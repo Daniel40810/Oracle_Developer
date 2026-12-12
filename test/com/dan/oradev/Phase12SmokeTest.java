@@ -783,13 +783,7 @@ public final class Phase12SmokeTest {
         check("Geladene Zeilen: " + view.getNoteText(), loadedOnly);
 
         // Vorschlag zurück, dann alles laden
-        ui(() -> {
-            for (java.awt.Component c : view.getCategoryBox().getParent().getComponents()) {
-                if (c instanceof FButton && "Vorschlag".equals(((FButton) c).getText())) {
-                    ((FButton) c).doClick();
-                }
-            }
-        });
+        ui(() -> view.getSuggestButton().doClick());
         check("„Vorschlag“ stellt Balken, Summe je Straße und das ganze Ergebnis wieder her", waitFor(() -> !view.isLoading()
                 && view.getFace().getKind() == ChartKind.BALKEN && view.getData().isFromDatabase(), 6000)
                 && view.getSpec().getBasis() == ChartBasis.ERGEBNIS && view.getData().getCategoryCount() == 8);

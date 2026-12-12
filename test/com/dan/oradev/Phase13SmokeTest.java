@@ -918,9 +918,10 @@ public final class Phase13SmokeTest {
         waitFor(() -> grid.getResult() != null && grid.getResult().getRowCount() == 200, 6000);
         ui(() -> w[0].getBefehle().finde("chart.add").ausfuehren());
         boolean opened = waitFor(() -> w[0].getDock().isOpen(MainWindow.VIEW_CHART) && view.getData() != null && !view.isLoading(), 6000);
-        check("Das Ergebnis steht als Balken da; die Leiste bietet sieben Arten, der Befehl „Diagramm als Bild speichern“ steht im Menü",
+        check("Das Ergebnis steht als Balken da; die Leiste bietet jede Art, der Befehl „Diagramm als Bild speichern“ steht im Menü",
                 opened && view.getFace().getKind() == ChartKind.BALKEN && view.getKinds().getPillCount() == ChartKind.values().length
-                && ChartKind.values().length == 7 && w[0].getBefehle().finde("chart.image") != null && !view.getBinsBox().isVisible()
+                && view.getKinds().getLabel(ChartKind.HISTOGRAMM.ordinal()).equals("Histogramm")
+                && w[0].getBefehle().finde("chart.image") != null && !view.getBinsBox().isVisible()
                 && view.getAggBox().isVisible());
         final int before = db.chartQueries;
 

@@ -15,6 +15,7 @@ public final class ChartSpec {
     private ChartBucket bucket = ChartBucket.OHNE;
     private ChartBasis basis = ChartBasis.ERGEBNIS;
     private int bins;
+    private int split = -1;
 
     public ChartSpec copy() {
         ChartSpec c = new ChartSpec();
@@ -25,6 +26,7 @@ public final class ChartSpec {
         c.bucket = bucket;
         c.basis = basis;
         c.bins = bins;
+        c.split = split;
         return c;
     }
 
@@ -52,6 +54,14 @@ public final class ChartSpec {
     public int getBins() { return bins; }
     public void setBins(int bins) { this.bins = Math.max(0, bins); }
 
+    /**
+     * Index der Spalte, die die Werte in Reihen aufteilt („Aufteilen"), oder
+     * -1. Mit ihr entsteht eine Kreuztabelle: je Wert dieser Spalte eine
+     * Reihe, gerechnet wird mit der ersten Zahlenspalte.
+     */
+    public int getSplit() { return split; }
+    public void setSplit(int split) { this.split = split < 0 ? -1 : split; }
+
     /** {@code true}, wenn die Spalte eine der Zahlenspalten ist. */
     public boolean hasValue(int column) {
         for (int v : values) {
@@ -64,6 +74,7 @@ public final class ChartSpec {
 
     @Override
     public String toString() {
-        return kind + " " + category + " " + Arrays.toString(values) + " " + agg + " " + bucket + " " + basis + (bins > 0 ? " " + bins : "");
+        return kind + " " + category + " " + Arrays.toString(values) + " " + agg + " " + bucket + " " + basis + (bins > 0 ? " " + bins : "")
+                + (split >= 0 ? " geteilt nach " + split : "");
     }
 }

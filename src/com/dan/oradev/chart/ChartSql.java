@@ -32,15 +32,15 @@ public final class ChartSql {
 
     /** Der Ausdruck, nach dem gruppiert wird; {@code null} ohne Kategorie. */
     static String keyExpression(ResultCursor cursor, ChartSpec spec) {
-        int cat = spec.getCategory();
-        if (cat < 0) {
-            return null;
-        }
-        String col = column(cursor, cat);
-        if (ChartAdvisor.role(cursor.getColumns().get(cat)) != Role.DATUM) {
+        return spec.getCategory() < 0 ? null : keyExpression(cursor, spec.getCategory(), spec.getBucket());
+    }
+
+    /** Der Schlüssel einer Spalte: sie selbst, ein Datum als Text im Zeitraster. */
+    static String keyExpression(ResultCursor cursor, int column, ChartBucket b) {
+        String col = column(cursor, column);
+        if (ChartAdvisor.role(cursor.getColumns().get(column)) != Role.DATUM) {
             return col;
         }
-        ChartBucket b = spec.getBucket();
         String value = b.getTrunc() == null ? col : "TRUNC(" + col + ", '" + b.getTrunc() + "')";
         return "TO_CHAR(" + value + ", '" + b.getFormat() + "')";
     }
@@ -84,6 +84,16 @@ public final class ChartSql {
         StringBuilder sb = new StringBuilder("SELECT ");
         sb.append(key == null ? "'" + ChartCompute.TOTAL + "'" : key).append(" AS K");
         int[] vals = spec.getValues();
+        int split = ChartCompute.effectiveSplit(cursor, spec);
+        if (split >= 0) {
+            // Kreuztabelle: ein zweiter Schlüssel, gerechnet wird mit der ersten Zahlenspalte
+            String key2 = keyExpression(cursor, split, ChartCompute.SPLIT_BUCKET);
+            sb.append(", ").append(key2).append(" AS K2, ");
+            sb.append(vals.length == 0 ? "COUNT(*)" : agg.getFunction() + "(" + column(cursor, vals[0]) + ")").append(" AS V1");
+            sb.append(inner(cursor));
+            sb.append("\n GROUP BY ").append(key == null ? "" : key + ", ").append(key2);
+            return sb.toString();
+        }
         if (vals.length == 0) {
             sb.append(", COUNT(*) AS V1");
         }

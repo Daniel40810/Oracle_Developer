@@ -30,6 +30,7 @@ public final class ChartData {
 
     private boolean database;
     private ChartBins bins;
+    private String splitName = "";
 
     /**
      * @param keys je Kategorie der Schlüssel, unter dem Zeilen in sie fallen; {@code null} für den Rest
@@ -57,6 +58,17 @@ public final class ChartData {
     public String getTitle() { return title; }
 
     public String getCategoryName() { return categoryName; }
+
+    /**
+     * Name der Spalte, die die Werte in Reihen aufgeteilt hat, oder leer. Dann
+     * sind die Reihen die Werte dieser Spalte und die Zahlen eine Kreuztabelle.
+     */
+    public String getSplitName() { return splitName; }
+
+    void setSplitName(String splitName) { this.splitName = splitName == null ? "" : splitName; }
+
+    /** {@code true}: Die Reihen sind die Werte einer aufteilenden Spalte. */
+    public boolean isSplit() { return !splitName.isEmpty(); }
 
     public int getCategoryCount() { return categories.length; }
 

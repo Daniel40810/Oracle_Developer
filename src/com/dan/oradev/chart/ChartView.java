@@ -62,7 +62,15 @@ public final class ChartView extends JPanel {
     private final JPanel header = new JPanel(new BorderLayout());
     private final WrapRow controls = new WrapRow();
     private final JLabel categoryLabel = new JLabel("Kategorie");
+    private final JLabel splitLabel = new JLabel("Aufteilen");
+    private final SplitLegend legend = new SplitLegend();
+    private final FComboBox splitBox = new FComboBox();
+    private final List<Integer> splitColumns = new ArrayList<Integer>();
+    private static final String NO_SPLIT = "(nicht)";
     private FButton imageButton;
+    private FButton suggestButton;
+    /** Was die Ansicht an der Vorgabe ändern musste; steht einmal in der Zeile unter dem Diagramm. */
+    private String fallback = "";
     private final JPanel stage = new JPanel(new BorderLayout());
     private final JLabel empty = new JLabel(EMPTY_TEXT, SwingConstants.CENTER);
     private final JPanel footer = new JPanel(new BorderLayout());
@@ -107,14 +115,18 @@ public final class ChartView extends JPanel {
         for (ChartKind k : ChartKind.values()) {
             kinds.addPill(k.getLabel());
         }
+        // elf Arten passen in der schmalen Ansicht nicht in eine Zeile
+        kinds.setWrap(true);
         kinds.setListener(index -> {
             if (!updating && spec != null) {
                 spec.setKind(ChartKind.values()[index]);
                 reload();
             }
         });
-        controls.add(categoryLabel);
-        controls.add(categoryBox);
+        // Beschriftung und Auswahl bleiben beim Umbrechen zusammen
+        controls.add(pair(categoryLabel, categoryBox));
+        controls.add(pair(splitLabel, splitBox));
+        splitBox.setToolTipText("Eine zweite Spalte teilt die Werte in Reihen auf: je Wert dieser Spalte eine Reihe");
         controls.add(aggBox);
         controls.add(bucketBox);
         controls.add(binsBox);
@@ -122,9 +134,11 @@ public final class ChartView extends JPanel {
         imageButton = button("Bild", this::imageMenu);
         imageButton.setToolTipText("Das Diagramm als PNG speichern oder in die Zwischenablage legen");
         button("Neu lesen", this::reread).setToolTipText("Liest die Zahlen neu, auch die aus der Datenbank");
-        button("Vorschlag", this::suggest).setToolTipText("Zurück zu dem Diagramm, das das Programm für dieses Ergebnis vorschlägt");
+        suggestButton = button("Vorschlag", this::suggest);
+        suggestButton.setToolTipText("Zurück zu dem Diagramm, das das Programm für dieses Ergebnis vorschlägt");
         controls.setBorder(BorderFactory.createEmptyBorder(4, 0, 4, 0));
         categoryBox.addActionListener(e -> controlChanged());
+        splitBox.addActionListener(e -> controlChanged());
         aggBox.addActionListener(e -> controlChanged());
         bucketBox.addActionListener(e -> controlChanged());
         basisBox.addActionListener(e -> controlChanged());
@@ -143,7 +157,8 @@ public final class ChartView extends JPanel {
         note.setBorder(BorderFactory.createEmptyBorder(0, 12, 5, 10));
         line.add(title);
         line.add(note);
-        footer.add(strip, BorderLayout.NORTH);
+        footer.add(legend, BorderLayout.NORTH);
+        footer.add(strip, BorderLayout.CENTER);
         footer.add(line, BorderLayout.SOUTH);
 
         add(header, BorderLayout.NORTH);
@@ -151,6 +166,22 @@ public final class ChartView extends JPanel {
         add(footer, BorderLayout.SOUTH);
         applyTheme();
         syncControls();
+    }
+
+    /** Eine Beschriftung mit ihrer Auswahl als ein Stück der umbrechenden Zeile; verborgen ist das Paar, wenn die Auswahl es ist. */
+    private static JPanel pair(final JLabel label, final FComboBox box) {
+        final JPanel p = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0)) {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public boolean isVisible() {
+                return box.isVisible();
+            }
+        };
+        p.setOpaque(false);
+        p.add(label);
+        p.add(box);
+        return p;
     }
 
     private FButton button(String label, Runnable action) {
@@ -182,6 +213,8 @@ public final class ChartView extends JPanel {
         line.setBackground(OraLook.surface());
         categoryLabel.setForeground(OraLook.muted());
         categoryLabel.setFont(OraLook.font(FFontRole.CAPTION));
+        splitLabel.setForeground(OraLook.muted());
+        splitLabel.setFont(OraLook.font(FFontRole.CAPTION));
         empty.setForeground(OraLook.muted());
         empty.setFont(OraLook.font(FFontRole.BODY));
         title.setForeground(OraLook.text());
@@ -305,6 +338,17 @@ public final class ChartView extends JPanel {
                 }
             }
             categoryBox.setModel(m);
+            DefaultComboBoxModel<Object> sm = new DefaultComboBoxModel<Object>();
+            splitColumns.clear();
+            sm.addElement(NO_SPLIT);
+            splitColumns.add(Integer.valueOf(-1));
+            if (cursor != null) {
+                for (int c : ChartAdvisor.categories(cursor)) {
+                    sm.addElement(cursor.getColumns().get(c).getName());
+                    splitColumns.add(Integer.valueOf(c));
+                }
+            }
+            splitBox.setModel(sm);
         } finally {
             updating = false;
         }
@@ -318,6 +362,19 @@ public final class ChartView extends JPanel {
         }
         int ci = categoryBox.getSelectedIndex();
         spec.setCategory(ci >= 0 && ci < categoryColumns.size() ? categoryColumns.get(ci) : -1);
+        if (splitBox.isVisible()) {
+            // nur wo die Auswahl zu sehen ist, gilt sie; sonst bleibt die Vorgabe für später stehen
+            int si = splitBox.getSelectedIndex();
+            int split = si >= 0 && si < splitColumns.size() ? splitColumns.get(si) : -1;
+            if (split >= 0 && split == spec.getCategory()) {
+                split = -1;
+            }
+            if (split >= 0 && spec.getSplit() < 0 && aggBox.getSelectedItem() == ChartAgg.KEINE) {
+                // aufteilen kann nur, wer verdichtet
+                aggBox.setSelectedItem(ChartAgg.SUMME);
+            }
+            spec.setSplit(split);
+        }
         spec.setAgg((ChartAgg) aggBox.getSelectedItem());
         spec.setBucket((ChartBucket) bucketBox.getSelectedItem());
         spec.setBasis((ChartBasis) basisBox.getSelectedItem());
@@ -331,23 +388,28 @@ public final class ChartView extends JPanel {
         try {
             boolean on = spec != null && cursor != null;
             categoryBox.setEnabled(on);
+            splitBox.setEnabled(on);
             aggBox.setEnabled(on);
             basisBox.setEnabled(on);
             ChartKind kind = on ? spec.getKind() : ChartKind.BALKEN;
             boolean time = on && !kind.isRowLevel() && !kind.isDistribution() && spec.getCategory() >= 0
                     && ChartAdvisor.role(cursor.getColumns().get(spec.getCategory())) == Role.DATUM;
             String shape = bucketBox.isVisible() + "/" + aggBox.isVisible() + "/" + binsBox.isVisible() + "/"
-                    + categoryBox.isVisible() + "/" + categoryLabel.getText();
+                    + categoryBox.isVisible() + "/" + categoryLabel.getText() + "/" + splitBox.isVisible();
             bucketBox.setVisible(time);
             // ein Streudiagramm verdichtet nicht, ein Histogramm zählt Klassen: Was nicht gilt, steht nicht da
             aggBox.setVisible(!kind.isRowLevel() && !kind.isDistribution());
             binsBox.setVisible(kind.isDistribution());
-            categoryBox.setVisible(!kind.isDistribution());
-            categoryLabel.setVisible(!kind.isDistribution());
+            boolean categorized = !kind.isDistribution() && kind != ChartKind.RAUM;
+            categoryBox.setVisible(categorized);
+            categoryLabel.setVisible(categorized);
             categoryLabel.setText(kind.isRowLevel() ? "Gruppe" : "Kategorie");
+            splitBox.setVisible(kind.supportsSplit());
+            splitLabel.setVisible(kind.supportsSplit());
             if (on) {
                 kinds.select(spec.getKind().ordinal());
                 categoryBox.setSelectedIndex(Math.max(0, categoryColumns.indexOf(Integer.valueOf(spec.getCategory()))));
+                splitBox.setSelectedIndex(Math.max(0, splitColumns.indexOf(Integer.valueOf(spec.getSplit()))));
                 aggBox.setSelectedItem(ChartCompute.effectiveAgg(spec));
                 bucketBox.setSelectedItem(spec.getBucket());
                 basisBox.setSelectedItem(spec.getBasis());
@@ -361,16 +423,21 @@ public final class ChartView extends JPanel {
                 for (int n : numbers) {
                     names.add(cursor.getColumns().get(n).getName());
                 }
-                strip.setColumns(numbers, names, spec.getValues(), spec.getKind().getMaxSeries(),
+                boolean splitting = ChartCompute.effectiveSplit(cursor, spec) >= 0;
+                strip.setColumns(numbers, names, spec.getValues(), splitting ? 1 : spec.getKind().getMaxSeries(),
                         numbers.isEmpty() ? "Keine Zahlenspalte: Es werden Zeilen gezählt"
                                 : "Keine Zahlenspalte gewählt: Es werden Zeilen gezählt");
-                strip.setToolTipText(kind.isRowLevel() ? "Die erste gewählte Spalte geht nach rechts, die zweite nach oben"
-                        : kind == ChartKind.EISBERG ? "Die erste gewählte Spalte liegt über, die zweite unter der Wasserlinie" : null);
+                strip.setToolTipText(kind == ChartKind.RAUM
+                        ? "Die erste gewählte Spalte geht nach rechts, die zweite nach hinten, die dritte nach oben; eine vierte färbt"
+                        : kind.isRowLevel() ? "Die erste gewählte Spalte geht nach rechts, die zweite nach oben"
+                        : kind == ChartKind.EISBERG ? "Die erste gewählte Spalte liegt über, die zweite unter der Wasserlinie"
+                        : splitting ? "Aufgeteilt wird die eine gewählte Zahlenspalte; die Reihen sind die Werte der aufteilenden Spalte"
+                        : null);
             } else {
                 strip.setColumns(new ArrayList<Integer>(), new ArrayList<String>(), new int[0], 1, "");
             }
             if (!shape.equals(bucketBox.isVisible() + "/" + aggBox.isVisible() + "/" + binsBox.isVisible() + "/"
-                    + categoryBox.isVisible() + "/" + categoryLabel.getText())) {
+                    + categoryBox.isVisible() + "/" + categoryLabel.getText() + "/" + splitBox.isVisible())) {
                 controls.revalidate();
                 controls.repaint();
             }
@@ -381,6 +448,23 @@ public final class ChartView extends JPanel {
 
     /** Macht die Vorgabe stimmig: nicht mehr Reihen, als die Art zeigt, und keine Spalte doppelt belegt. */
     private void normalize() {
+        if (spec.getKind() == ChartKind.RAUM) {
+            // drei Zahlenspalten braucht der Raum; mit zweien bleibt die Streuung in der Fläche
+            int numbers = ChartAdvisor.numbers(cursor).size();
+            if (numbers < 3) {
+                spec.setKind(numbers >= 1 ? ChartKind.STREUUNG : ChartKind.BALKEN);
+                fallback = "für den Raum fehlt eine dritte Zahlenspalte, deshalb " + spec.getKind().getLabel();
+            } else {
+                spec.setCategory(-1);
+            }
+        }
+        if (spec.getSplit() >= cursor.getColumns().size() || spec.getSplit() == spec.getCategory()) {
+            spec.setSplit(-1);
+        }
+        if (spec.getSplit() >= 0 && spec.getKind().supportsSplit() && spec.getAgg() == ChartAgg.KEINE && spec.getValues().length > 0) {
+            // aufteilen kann nur, wer verdichtet
+            spec.setAgg(ChartAgg.SUMME);
+        }
         int[] values = spec.getValues();
         List<Integer> keep = new ArrayList<Integer>();
         for (int v : values) {
@@ -389,7 +473,8 @@ public final class ChartView extends JPanel {
                 keep.add(Integer.valueOf(v));
             }
         }
-        while (keep.size() > spec.getKind().getMaxSeries()) {
+        int most = ChartCompute.effectiveSplit(cursor, spec) >= 0 ? 1 : spec.getKind().getMaxSeries();
+        while (keep.size() > most) {
             keep.remove(keep.size() - 1);
         }
         int[] out = new int[keep.size()];
@@ -397,7 +482,7 @@ public final class ChartView extends JPanel {
             out[i] = keep.get(i);
         }
         // Streuung und Histogramm leben von Zahlenspalten: fehlende nimmt das Programm selbst dazu
-        int wanted = spec.getKind().isRowLevel() ? 2 : spec.getKind().isDistribution() ? 1 : 0;
+        int wanted = spec.getKind().getMinSeries();
         if (out.length < wanted) {
             List<Integer> have = new ArrayList<Integer>();
             for (int v : out) {
@@ -516,10 +601,20 @@ public final class ChartView extends JPanel {
         if (kind == ChartKind.KURVE && d.getCategoryCount() < 2) {
             kind = ChartKind.BALKEN;
             extra = "  ·  für eine Kurve zu wenig Punkte, deshalb Balken";
+        } else if (kind == ChartKind.RADAR && d.getCategoryCount() < 3) {
+            kind = ChartKind.BALKEN;
+            extra = "  ·  ein Radar braucht mindestens drei Kategorien, deshalb Balken";
+        } else if (kind == ChartKind.GELAENDE && (d.getSeriesCount() < 2 || d.getCategoryCount() < 2)) {
+            kind = ChartKind.BALKEN;
+            extra = "  ·  ein Gelände braucht zwei Richtungen: „Aufteilen“ oder mehrere Zahlenspalten; deshalb Balken";
         } else if (kind == ChartKind.EISBERG && d.getSeriesCount() < 2) {
             extra = "  ·  eine zweite Zahlenspalte käme unter die Wasserlinie";
         } else if (kind == ChartKind.STREUUNG && d.getSeriesCount() < 2) {
             extra = "  ·  mit einer zweiten Zahlenspalte stünde sie nach oben, die erste nach rechts";
+        }
+        if (!fallback.isEmpty()) {
+            extra += "  ·  " + fallback;
+            fallback = "";
         }
         data = d;
         ChartFace next = faces.get(kind);
@@ -536,6 +631,13 @@ public final class ChartView extends JPanel {
             stage.revalidate();
         }
         face.show(d);
+        // aufgeteilte Reihen stehen nicht in der Reihenliste: Balken, Kurve und Blasen bekommen ihre Legende
+        boolean ownLegend = kind == ChartKind.RADAR || kind == ChartKind.GELAENDE;
+        String[] splitNames = new String[d.isSplit() && !ownLegend ? d.getSeriesCount() : 0];
+        for (int i = 0; i < splitNames.length; i++) {
+            splitNames[i] = d.getSeriesName(i);
+        }
+        legend.setItems(d.getSplitName(), splitNames);
         title.setText(d.getTitle() + (sourceName.isEmpty() ? "" : "  ·  " + sourceName));
         note.setText(d.getNote() + extra);
         note.setToolTipText(d.getNote() + extra);
@@ -551,9 +653,8 @@ public final class ChartView extends JPanel {
     /**
      * Das Diagramm als Bild: die Zeichenfläche, darunter Reihenliste, Titel
      * und die Zeile zur Herkunft der Zahlen. In doppelter Auflösung, damit es
-     * auch vergrößert sauber bleibt. Balken, Kurve, Kreis, Streuung und
-     * Histogramm beenden dafür ihr Einfahren; Prisma und Eisberg malen sich,
-     * wie sie gerade stehen.
+     * auch vergrößert sauber bleibt. Die Arten beenden dafür ihr Einfahren;
+     * nur Prisma und Eisberg malen sich, wie sie gerade stehen.
      *
      * @return {@code null}, solange kein Diagramm gezeigt wird
      */
@@ -704,6 +805,10 @@ public final class ChartView extends JPanel {
     public FComboBox getBucketBox() { return bucketBox; }
     public FComboBox getBasisBox() { return basisBox; }
     public FComboBox getBinsBox() { return binsBox; }
+    public FComboBox getSplitBox() { return splitBox; }
+    /** Der Knopf „Vorschlag". */
+    public FButton getSuggestButton() { return suggestButton; }
+    public SplitLegend getLegend() { return legend; }
     /** Die Beschriftung vor der Kategorie-Auswahl: „Kategorie" oder, in der Streuung, „Gruppe". */
     public String getCategoryLabelText() { return categoryLabel.getText(); }
     /** Die Fläche, auf der das Diagramm steht. */
