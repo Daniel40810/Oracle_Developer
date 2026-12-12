@@ -164,6 +164,93 @@ public final class VectorGdal {
         return c;
     }
 
+    /**
+     * Wandelt die GeoJSON-Zwischendatei eines Exports ins Zielformat.
+     *
+     * @param sourceEpsg EPSG-Nummer der Koordinaten; 0: unbekannt
+     * @param targetEpsg EPSG-Nummer der Datei; 0 oder gleich: nicht umrechnen
+     * @param sorts      die gefundenen Geometriesorten ({@link ExportRows}); bestimmt den Typ der Ebene, wo das Format einen verlangt
+     * @param z          die Geometrien tragen Höhen
+     */
+    public static GdalCommand export(GdalInstall g, File geojson, File target, ExportFormat format, String layer, int sourceEpsg,
+                                     int targetEpsg, int sorts, boolean z) {
+        GdalCommand c = new GdalCommand(g, "ogr2ogr");
+        c.arg("-f", format.getDriver() == null ? "GeoJSON" : format.getDriver(), "-progress");
+        boolean transform = targetEpsg > 0 && sourceEpsg > 0 && targetEpsg != sourceEpsg;
+        if (transform) {
+            c.arg("-s_srs", "EPSG:" + sourceEpsg, "-t_srs", "EPSG:" + targetEpsg);
+        } else if (sourceEpsg > 0) {
+            c.arg("-a_srs", "EPSG:" + sourceEpsg);
+        }
+        String nlt = layerType(format, sorts);
+        if (nlt != null) {
+            c.arg("-nlt", nlt);
+            if (z) {
+                c.arg("-dim", "XYZ");
+            }
+        }
+        switch (format) {
+            case SHP:
+                c.arg("-lco", "ENCODING=UTF-8");
+                break;
+            case GPX:
+                // ohne das schreibt GPX nur seine eigenen Felder (name, ele …) und verwirft die übrigen
+                c.arg("-dsco", "GPX_USE_EXTENSIONS=YES");
+                break;
+            case GEOJSON:
+                c.arg("-lco", "RFC7946=NO", "-lco", "WRITE_BBOX=NO");
+                break;
+            default:
+                break;
+        }
+        if (format != ExportFormat.GPX) {
+            c.arg("-nln", layer);
+        }
+        c.arg(target.getPath(), geojson.getPath());
+        return c;
+    }
+
+    /**
+     * Der Typ, den die Ebene bekommen muss, damit das Format alle gefundenen Geometrien nimmt; {@code null}: GDAL
+     * entscheidet. Shapefile trennt Punkt und Mehrfachpunkt, GPX verlangt den Typ ausdrücklich.
+     */
+    static String layerType(ExportFormat format, int sorts) {
+        boolean points = (sorts & ExportRows.POINT) != 0;
+        boolean multiPoints = (sorts & ExportRows.MULTIPOINT) != 0;
+        if (format == ExportFormat.SHP) {
+            return points && multiPoints ? "MULTIPOINT" : null;
+        }
+        if (format == ExportFormat.GPX) {
+            return points ? "POINT" : (sorts & ExportRows.MULTILINE) != 0 ? "MULTILINESTRING" : (sorts & ExportRows.LINE) != 0
+                    ? "LINESTRING" : null;
+        }
+        return null;
+    }
+
+    /**
+     * Warum das Format die gefundenen Geometrien nicht fassen kann; {@code null}, wenn es geht.
+     * GeoPackage, GeoJSON, KML und CSV nehmen alles.
+     */
+    static String formatProblem(ExportFormat format, int sorts) {
+        int classes = ((sorts & (ExportRows.POINT | ExportRows.MULTIPOINT)) != 0 ? 1 : 0)
+                + ((sorts & (ExportRows.LINE | ExportRows.MULTILINE)) != 0 ? 1 : 0) + ((sorts & ExportRows.POLYGON) != 0 ? 1 : 0);
+        boolean collection = (sorts & ExportRows.COLLECTION) != 0;
+        if (format == ExportFormat.SHP && (classes > 1 || collection)) {
+            return "Ein Shapefile fasst nur eine Sorte von Geometrien; gefunden: " + ExportRows.sortNames(sorts)
+                    + ". GeoPackage wählen oder die Quelle auf eine Sorte eingrenzen";
+        }
+        if (format == ExportFormat.GPX) {
+            if ((sorts & (ExportRows.POLYGON | ExportRows.COLLECTION | ExportRows.MULTIPOINT)) != 0) {
+                return "GPX kennt nur einzelne Punkte und Linien; gefunden: " + ExportRows.sortNames(sorts)
+                        + ". KML oder GeoPackage wählen";
+            }
+            if (classes > 1) {
+                return "GPX hält Punkte und Linien getrennt: beide Sorten einzeln exportieren, oder KML wählen";
+            }
+        }
+        return null;
+    }
+
     private static String num(double v) {
         return java.math.BigDecimal.valueOf(Math.rint(v * 1000) / 1000).stripTrailingZeros().toPlainString();
     }

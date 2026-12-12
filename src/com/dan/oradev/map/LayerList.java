@@ -40,6 +40,7 @@ public final class LayerList extends JComponent implements MapModel.Listener {
     private transient Consumer<MapLayer> fix;
     private transient Consumer<RasterLayer> rasterZoom;
     private transient Consumer<String> scriptTarget;
+    private transient Consumer<MapLayer> export;
     private int hoverRow = -1;
 
     public LayerList(MapModel model) {
@@ -150,14 +151,36 @@ public final class LayerList extends JComponent implements MapModel.Listener {
         return out;
     }
 
+    /** Wer eine Ebene als Vektordatei exportiert; ohne ihn fehlt der Eintrag im Menü. */
+    public void setExport(Consumer<MapLayer> export) {
+        this.export = export;
+    }
+
+    /** Die Einträge des Menüs einer Ebene mit Geometrien, als Beschriftung und Aktion; {@code null} trennt Gruppen. */
+    public List<Object[]> layerActions(final MapLayer l) {
+        List<Object[]> out = new ArrayList<Object[]>();
+        if (zoom != null) {
+            out.add(new Object[] {"Auf die Ebene zoomen", (Runnable) () -> zoom.accept(l)});
+        }
+        if (export != null) {
+            out.add(new Object[] {"Ebene exportieren …", (Runnable) () -> export.accept(l)});
+        }
+        if (!out.isEmpty()) {
+            out.add(null);
+        }
+        out.add(new Object[] {"Entfernen", (Runnable) () -> model.remove(l)});
+        return out;
+    }
+
     private void menu(int x, int y) {
         List<Object> rows = rows();
         int r = y / ROW;
-        if (y < 0 || r >= rows.size() || !(rows.get(r) instanceof RasterLayer)) {
+        if (y < 0 || r >= rows.size()) {
             return;
         }
         JPopupMenu menu = OraLook.popup();
-        for (Object[] a : rasterActions((RasterLayer) rows.get(r))) {
+        for (Object[] a : rows.get(r) instanceof RasterLayer ? rasterActions((RasterLayer) rows.get(r))
+                : layerActions((MapLayer) rows.get(r))) {
             if (a == null) {
                 menu.addSeparator();
             } else {

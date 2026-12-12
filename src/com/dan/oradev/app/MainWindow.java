@@ -249,6 +249,16 @@ public final class MainWindow implements ConnectionsView.Actions {
                 // dieselben Installationen, die die Rasteransicht zeigt
                 return rasterView.getSetup();
             }
+
+            @Override
+            public boolean canExport() {
+                return true;
+            }
+
+            @Override
+            public void exportResult(ResultCursor cursor, String name) {
+                openVectorExport(cursor, name, false);
+            }
         });
         mapLink.attach(sheets.getResultView(),
                 () -> sheets.getActive() == null ? "Ergebnis" : sheets.getActive().getName());
@@ -369,6 +379,7 @@ public final class MainWindow implements ConnectionsView.Actions {
         mapView.getCanvas().setViewListener(spatialView::viewChanged);
         mapView.getCanvas().setContextHandler(this::mapMenu);
         mapView.getLayerList().setFix(this::offerTransform);
+        mapView.getLayerList().setExport(layer -> openVectorExport(layer.getCursor(), layer.getName(), true));
         mapView.getLayerList().setScriptTarget(sql -> {
             Worksheet ws = sheets.newWorksheet(null);
             ws.getEditor().insert(sql);
@@ -620,6 +631,8 @@ public final class MainWindow implements ConnectionsView.Actions {
             openVector();
             vectorView.lookAtFile();
         }).hilfe("Zeigt die gewählte Datei auf der Karte und im Ergebnis-Grid, ohne sie zu laden");
+        neu("vector.export", "Vektor", "Als Vektordatei exportieren …", null, () -> openVectorExport(null, null, false))
+                .hilfe("Tabelle, Abfrage oder geladene Zeilen als GeoPackage, Shapefile, GeoJSON, KML, GPX oder CSV mit WKT schreiben");
         for (final SpatialTool tool : SpatialTool.values()) {
             neu("spatial." + tool.name().toLowerCase(java.util.Locale.ROOT), "Spatial", tool.getTitle(), null,
                     () -> openTool(tool)).hilfe(tool.getHint());
@@ -812,6 +825,35 @@ public final class MainWindow implements ConnectionsView.Actions {
         }
     }
 
+    /**
+     * Öffnet den Abschnitt „Export" des Werkzeugkastens für Vektordaten.
+     *
+     * @param cursor das Ergebnis, das exportiert werden soll; {@code null}: Der Abschnitt nimmt, was die Ergebnisfläche zeigt
+     * @param layer  {@code true}: die Zeilen einer Kartenebene, so wie sie im Speicher liegen
+     */
+    public void openVectorExport(ResultCursor cursor, String name, boolean layer) {
+        // vor dem Öffnen festhalten: Liegt die Ansicht Vektor gleich vor dem Worksheet, zeigt die Ergebnisfläche dessen Ergebnis nicht mehr
+        ResultCursor subject = cursor != null ? cursor : sheets.getResultView().getResult();
+        String subjectName = cursor != null ? name : sheets.getActive() == null ? "Ergebnis" : sheets.getActive().getName();
+        boolean wasOpen = dock.isOpen(VIEW_VECTOR);
+        openView(VIEW_VECTOR);
+        if (!wasOpen) {
+            vectorView.connectionChanged();
+        }
+        if (subject == null) {
+            vectorView.selectPill(VectorView.PILL_EXPORT);
+            vectorView.getExportPanel().takeCurrent();
+            return;
+        }
+        // das Ergebnis bleibt in der Ergebnisfläche stehen, damit sich dort Zeilen für „nur die Auswahl" wählen lassen
+        sheets.showForeign(subject);
+        if (layer) {
+            vectorView.exportLayer(subject, subjectName);
+        } else {
+            vectorView.exportResult(subject, subjectName);
+        }
+    }
+
     /** Was der Werkzeugkasten für Vektordaten braucht; Verbindung, Passwort und Worksheets teilt er mit dem für Raster. */
     private final class VectorHost implements VectorView.Host {
 
@@ -855,6 +897,42 @@ public final class MainWindow implements ConnectionsView.Actions {
         @Override
         public void changed() {
             sheets.refreshTransactionState();
+        }
+
+        @Override
+        public ResultCursor currentResult() {
+            return sheets.getResultView().getResult();
+        }
+
+        @Override
+        public String resultName() {
+            return sheets.getActive() == null ? "Ergebnis" : sheets.getActive().getName();
+        }
+
+        @Override
+        public int[] selectedRows(ResultCursor cursor) {
+            if (cursor == null) {
+                return null;
+            }
+            ResultGrid grid = sheets.getResultView();
+            if (grid.getResult() == cursor) {
+                int[] rows = grid.getTable().getSelectedRows();
+                if (rows.length > 0) {
+                    return rows;
+                }
+            }
+            // sonst die Auswahl der Karte, wenn sie in dieser Ebene liegt
+            com.dan.oradev.map.MapLayer selected = mapView.getModel().getSelectedLayer();
+            if (selected != null && selected.getCursor() == cursor && mapView.getModel().getSelectedRow() >= 0) {
+                return new int[] {mapView.getModel().getSelectedRow()};
+            }
+            return null;
+        }
+
+        @Override
+        public boolean confirmReplace(java.io.File file) {
+            return FOptionPane.showConfirmDialog(frame, "Die Datei „" + file.getName() + "“ gibt es schon. Ersetzen?", "Exportieren",
+                    FOptionPane.YES_NO_OPTION) == FOptionPane.YES_OPTION;
         }
 
         @Override

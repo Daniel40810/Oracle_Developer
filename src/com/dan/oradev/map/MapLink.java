@@ -48,6 +48,14 @@ public final class MapLink implements MapModel.Listener {
         default GdalSetup gdal() {
             return null;
         }
+
+        /** {@code true}: Ergebnisse mit Geometrie bekommen den Knopf „Export". */
+        default boolean canExport() {
+            return false;
+        }
+
+        /** Übergibt ein Ergebnis dem Export für Vektordateien. */
+        default void exportResult(ResultCursor cursor, String name) { }
     }
 
     private final MapModel model;
@@ -57,6 +65,7 @@ public final class MapLink implements MapModel.Listener {
     private final Map<ResultGrid, ListSelectionListener> selectionListeners =
             new IdentityHashMap<ResultGrid, ListSelectionListener>();
     private final Map<ResultGrid, FButton> rasterButtons = new IdentityHashMap<ResultGrid, FButton>();
+    private final Map<ResultGrid, FButton> exportButtons = new IdentityHashMap<ResultGrid, FButton>();
     private final Set<String> pending = new HashSet<String>();
     private boolean syncing;
 
@@ -80,9 +89,19 @@ public final class MapLink implements MapModel.Listener {
         raster.setToolTipText("Legt das GeoRaster der gewählten Zeile auf die Karte");
         raster.setVisible(grid.getResult() != null && grid.getResult().hasRasters());
         rasterButtons.put(grid, raster);
+        final FButton export = host.canExport() ? grid.addFooterButton("Export", () -> host.exportResult(grid.getResult(), name.get()))
+                : null;
+        if (export != null) {
+            export.setToolTipText("Schreibt das Ergebnis als Vektordatei: GeoPackage, Shapefile, GeoJSON, KML, GPX oder CSV mit WKT");
+            export.setVisible(grid.getResult() != null && grid.getResult().geometryColumn() >= 0);
+            exportButtons.put(grid, export);
+        }
         grid.setResultListener(cursor -> {
             boolean geo = cursor != null && cursor.geometryColumn() >= 0;
             button.setVisible(geo);
+            if (export != null) {
+                export.setVisible(geo);
+            }
             raster.setVisible(cursor != null && cursor.hasRasters());
             if (!geo) {
                 return;
@@ -113,6 +132,11 @@ public final class MapLink implements MapModel.Listener {
     }
 
     /** Der Knopf „Raster" eines angemeldeten Grids oder {@code null}. */
+    /** Der Knopf „Export" eines angemeldeten Grids oder {@code null}. */
+    public FButton getExportButton(ResultGrid grid) {
+        return exportButtons.get(grid);
+    }
+
     public FButton getRasterButton(ResultGrid grid) {
         return rasterButtons.get(grid);
     }
@@ -121,6 +145,7 @@ public final class MapLink implements MapModel.Listener {
     public void detach(ResultGrid grid) {
         grids.remove(grid);
         rasterButtons.remove(grid);
+        exportButtons.remove(grid);
         ListSelectionListener l = selectionListeners.remove(grid);
         if (l != null) {
             grid.getTable().getSelectionModel().removeListSelectionListener(l);

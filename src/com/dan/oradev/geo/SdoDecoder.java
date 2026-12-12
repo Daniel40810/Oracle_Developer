@@ -45,7 +45,8 @@ public final class SdoDecoder {
             if (a[2] instanceof Struct) {
                 Object[] p = ((Struct) a[2]).getAttributes();
                 if (p != null && p.length >= 2 && p[0] != null && p[1] != null) {
-                    parts.add(new Geometry.Part(Geometry.Part.Type.POINT, new double[] {number(p[0]), number(p[1])}, false));
+                    double[] pz = p.length >= 3 && p[2] != null && zIndex(gtype) >= 0 ? new double[] {number(p[2])} : null;
+                    parts.add(new Geometry.Part(Geometry.Part.Type.POINT, new double[] {number(p[0]), number(p[1])}, pz, false));
                 }
             }
             return new Geometry(gtype, srid, parts);
@@ -54,6 +55,9 @@ public final class SdoDecoder {
         if (dim < 2 || dim > 4) {
             dim = 2;
         }
+        // Höhen laufen neben den Stützpunkten mit, solange ein Teil aus geraden Stücken besteht;
+        // aufgelöste Bögen, Kreise und Rechtecke bleiben ohne
+        final int zi = zIndex(gtype);
         int n = info.length / 3;
         int i = 0;
         while (i < n) {
@@ -66,7 +70,8 @@ public final class SdoDecoder {
                     if (interp >= 1) {
                         double[] c = slice(ord, off, Math.min(end, off + interp * dim), dim);
                         if (c.length >= 2) {
-                            parts.add(new Geometry.Part(Geometry.Part.Type.POINT, c, false));
+                            parts.add(new Geometry.Part(Geometry.Part.Type.POINT, c,
+                                    heights(ord, off, Math.min(end, off + interp * dim), dim, zi), false));
                         }
                     }
                     i++;
@@ -77,7 +82,8 @@ public final class SdoDecoder {
                         c = arcs(c);
                     }
                     if (c.length >= 4) {
-                        parts.add(new Geometry.Part(Geometry.Part.Type.LINE, c, false));
+                        parts.add(new Geometry.Part(Geometry.Part.Type.LINE, c, interp == 1 ? heights(ord, off, end, dim, zi) : null,
+                                false));
                     }
                     i++;
                     break;
@@ -94,7 +100,8 @@ public final class SdoDecoder {
                         c = circle(c);
                     }
                     if (c.length >= 6) {
-                        parts.add(new Geometry.Part(Geometry.Part.Type.RING, c, etype == 2003));
+                        parts.add(new Geometry.Part(Geometry.Part.Type.RING, c, interp == 1 ? heights(ord, off, end, dim, zi) : null,
+                                etype == 2003));
                     }
                     i++;
                     break;
@@ -107,6 +114,8 @@ public final class SdoDecoder {
                     // mit dem ersten Punkt des folgenden enden.
                     int k = Math.max(0, Math.min(interp, n - i - 1));
                     List<double[]> pieces = new ArrayList<double[]>();
+                    List<double[]> pieceZ = new ArrayList<double[]>();
+                    boolean straight = zi >= 0;
                     int total = 0;
                     for (int s = 1; s <= k; s++) {
                         int sOff = (int) info[3 * (i + s)] - 1;
@@ -120,27 +129,37 @@ public final class SdoDecoder {
                         double[] c = slice(ord, sOff, sEnd, dim);
                         if (sInterp == 2) {
                             c = arcs(c);
+                            straight = false;
                         }
                         pieces.add(c);
+                        pieceZ.add(straight ? heights(ord, sOff, sEnd, dim, zi) : null);
                         total += c.length;
                     }
                     double[] all = new double[total];
+                    double[] allZ = straight ? new double[total / 2] : null;
                     int len = 0;
-                    for (double[] c : pieces) {
+                    for (int q = 0; q < pieces.size(); q++) {
+                        double[] c = pieces.get(q);
                         int from = 0;
                         if (len >= 2 && c.length >= 2 && all[len - 2] == c[0] && all[len - 1] == c[1]) {
                             from = 2;
                         }
                         System.arraycopy(c, from, all, len, c.length - from);
+                        if (allZ != null && pieceZ.get(q) != null) {
+                            System.arraycopy(pieceZ.get(q), from / 2, allZ, len / 2, (c.length - from) / 2);
+                        } else {
+                            allZ = null;
+                        }
                         len += c.length - from;
                     }
                     double[] joined = java.util.Arrays.copyOf(all, len);
+                    double[] joinedZ = allZ == null ? null : java.util.Arrays.copyOf(allZ, len / 2);
                     if (etype == 4) {
                         if (joined.length >= 4) {
-                            parts.add(new Geometry.Part(Geometry.Part.Type.LINE, joined, false));
+                            parts.add(new Geometry.Part(Geometry.Part.Type.LINE, joined, joinedZ, false));
                         }
                     } else if (joined.length >= 6) {
-                        parts.add(new Geometry.Part(Geometry.Part.Type.RING, joined, etype == 2005));
+                        parts.add(new Geometry.Part(Geometry.Part.Type.RING, joined, joinedZ, etype == 2005));
                     }
                     i += k + 1;
                     break;
@@ -179,6 +198,37 @@ public final class SdoDecoder {
             return out;
         }
         return null;
+    }
+
+    /**
+     * Wo im Koordinatentupel die Höhe steht: an dritter Stelle, außer dort steht ein Maß (lineare
+     * Referenzierung, mittlere Ziffer des Typs); {@code -1}, wenn die Geometrie keine Höhen trägt.
+     */
+    private static int zIndex(int gtype) {
+        int dim = gtype / 1000;
+        int measure = (gtype / 100) % 10;
+        if (dim == 3) {
+            return measure == 3 ? -1 : 2;
+        }
+        if (dim == 4) {
+            return measure == 3 ? 3 : 2;
+        }
+        return -1;
+    }
+
+    /** Die Höhen der Koordinatentupel zwischen zwei Positionen; {@code null} ohne Höhen. */
+    private static double[] heights(double[] ord, int from, int to, int dim, int zi) {
+        if (zi < 0) {
+            return null;
+        }
+        int start = Math.max(0, from);
+        int stop = Math.min(ord.length, to);
+        int count = Math.max(0, (stop - start) / dim);
+        double[] out = new double[count];
+        for (int k = 0; k < count; k++) {
+            out[k] = ord[start + k * dim + zi];
+        }
+        return out;
     }
 
     /** X und Y der Koordinatentupel zwischen zwei Positionen im Ordinatenfeld. */

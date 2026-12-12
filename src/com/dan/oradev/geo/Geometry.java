@@ -24,11 +24,20 @@ public final class Geometry {
 
         private final Type type;
         private final double[] xy;
+        private final double[] z;
         private final boolean hole;
 
         public Part(Type type, double[] xy, boolean hole) {
+            this(type, xy, null, hole);
+        }
+
+        /**
+         * @param z Höhen, eine je Punkt, oder {@code null}, wenn der Teil keine trägt
+         */
+        public Part(Type type, double[] xy, double[] z, boolean hole) {
             this.type = type;
             this.xy = xy;
+            this.z = z != null && z.length == xy.length / 2 ? z : null;
             this.hole = hole;
         }
 
@@ -36,6 +45,9 @@ public final class Geometry {
 
         /** Koordinaten als x, y, x, y … */
         public double[] getXy() { return xy; }
+
+        /** Höhen, eine je Punkt, oder {@code null}. Die Karte braucht sie nicht; der Export schreibt sie mit. */
+        public double[] getZ() { return z; }
 
         /** {@code true} bei einem Innenring (Loch). */
         public boolean isHole() { return hole; }
@@ -77,6 +89,19 @@ public final class Geometry {
     public List<Part> getParts() { return parts; }
     public int getPointCount() { return pointCount; }
     public boolean isEmpty() { return pointCount == 0; }
+
+    /** {@code true}, wenn jeder Teil Höhen trägt. */
+    public boolean hasZ() {
+        if (parts.isEmpty()) {
+            return false;
+        }
+        for (Part p : parts) {
+            if (p.getZ() == null) {
+                return false;
+            }
+        }
+        return true;
+    }
     public double getMinX() { return minX; }
     public double getMinY() { return minY; }
     public double getMaxX() { return maxX; }
@@ -231,22 +256,36 @@ public final class Geometry {
         return new BigDecimal(Double.toString(d)).stripTrailingZeros().toPlainString();
     }
 
-    private static void coords(StringBuilder sb, double[] c) {
+    private static void coords(StringBuilder sb, double[] c, double[] z) {
         sb.append('(');
         for (int i = 0; i + 1 < c.length; i += 2) {
             if (i > 0) {
                 sb.append(", ");
             }
             sb.append(exact(c[i])).append(' ').append(exact(c[i + 1]));
+            if (z != null) {
+                sb.append(' ').append(exact(z[i / 2]));
+            }
         }
         sb.append(')');
     }
 
     /** Die Geometrie als WKT (zweidimensional), für Export und Zwischenablage. */
     public String toWkt() {
+        return toWkt(false);
+    }
+
+    /**
+     * Die Geometrie als WKT.
+     *
+     * @param withZ mit Höhen, wenn die Geometrie welche trägt (POINT Z, LINESTRING Z …)
+     */
+    public String toWkt(boolean withZ) {
         if (isEmpty()) {
             return "GEOMETRYCOLLECTION EMPTY";
         }
+        final boolean three = withZ && hasZ();
+        final String tag = three ? "Z " : "";
         List<String> points = new ArrayList<String>();
         List<String> lines = new ArrayList<String>();
         List<String> polygons = new ArrayList<String>();
@@ -262,16 +301,16 @@ public final class Geometry {
                 } else {
                     poly.append(", ");
                 }
-                coords(poly, c);
+                coords(poly, c, three ? p.getZ() : null);
                 continue;
             }
             if (p.getType() == Part.Type.LINE) {
                 StringBuilder sb = new StringBuilder();
-                coords(sb, c);
+                coords(sb, c, three ? p.getZ() : null);
                 lines.add(sb.toString());
             } else {
                 for (int i = 0; i + 1 < c.length; i += 2) {
-                    points.add("(" + exact(c[i]) + " " + exact(c[i + 1]) + ")");
+                    points.add("(" + exact(c[i]) + " " + exact(c[i + 1]) + (three ? " " + exact(p.getZ()[i / 2]) : "") + ")");
                 }
             }
         }
@@ -280,15 +319,16 @@ public final class Geometry {
         }
         List<String> all = new ArrayList<String>();
         if (!points.isEmpty()) {
-            all.add(points.size() == 1 ? "POINT " + points.get(0) : "MULTIPOINT (" + String.join(", ", points) + ")");
+            all.add(points.size() == 1 ? "POINT " + tag + points.get(0) : "MULTIPOINT " + tag + "(" + String.join(", ", points) + ")");
         }
         if (!lines.isEmpty()) {
-            all.add(lines.size() == 1 ? "LINESTRING " + lines.get(0) : "MULTILINESTRING (" + String.join(", ", lines) + ")");
+            all.add(lines.size() == 1 ? "LINESTRING " + tag + lines.get(0) : "MULTILINESTRING " + tag + "(" + String.join(", ", lines) + ")");
         }
         if (!polygons.isEmpty()) {
-            all.add(polygons.size() == 1 ? "POLYGON " + polygons.get(0) : "MULTIPOLYGON (" + String.join(", ", polygons) + ")");
+            all.add(polygons.size() == 1 ? "POLYGON " + tag + polygons.get(0)
+                    : "MULTIPOLYGON " + tag + "(" + String.join(", ", polygons) + ")");
         }
-        return all.size() == 1 ? all.get(0) : "GEOMETRYCOLLECTION (" + String.join(", ", all) + ")";
+        return all.size() == 1 ? all.get(0) : "GEOMETRYCOLLECTION " + tag + "(" + String.join(", ", all) + ")";
     }
 
     @Override

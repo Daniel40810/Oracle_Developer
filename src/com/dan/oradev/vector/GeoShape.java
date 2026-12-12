@@ -63,7 +63,7 @@ public final class GeoShape {
 
     /** Die Geometrie, wie Karte und Grid sie zeigen (ohne Höhe). */
     public Geometry toGeometry(int srid) {
-        return new Geometry(2000 + kind, srid, parts);
+        return new Geometry(dim * 1000 + kind, srid, parts);
     }
 
     /** Der Name des Typs in Worten, etwa „Fläche" oder „Mehrfachlinie". */
@@ -117,6 +117,18 @@ public final class GeoShape {
             }
             System.arraycopy(xyz, 0, ord, ordCount, xyz.length);
             ordCount += xyz.length;
+        }
+
+        /** Die Höhen der Punkte oder {@code null}, wenn zweidimensional gelesen wird. */
+        double[] heights(double[] xyz) {
+            if (dim == 2) {
+                return null;
+            }
+            double[] z = new double[xyz.length / 3];
+            for (int i = 0; i < z.length; i++) {
+                z[i] = xyz[3 * i + 2];
+            }
+            return z;
         }
 
         double[] flat(double[] xyz) {
@@ -216,7 +228,7 @@ public final class GeoShape {
         double[] xyz = coords(positions, b.dim);
         b.element(1, positions.size());
         b.put(xyz);
-        b.parts.add(new Geometry.Part(Geometry.Part.Type.POINT, b.flat(xyz), false));
+        b.parts.add(new Geometry.Part(Geometry.Part.Type.POINT, b.flat(xyz), b.heights(xyz), false));
         b.points += positions.size();
     }
 
@@ -227,7 +239,7 @@ public final class GeoShape {
         double[] xyz = coords(positions, b.dim);
         b.element(2, 1);
         b.put(xyz);
-        b.parts.add(new Geometry.Part(Geometry.Part.Type.LINE, b.flat(xyz), false));
+        b.parts.add(new Geometry.Part(Geometry.Part.Type.LINE, b.flat(xyz), b.heights(xyz), false));
         b.lines++;
     }
 
@@ -268,7 +280,7 @@ public final class GeoShape {
             }
             b.element(outer ? 1003 : 2003, 1);
             b.put(xyz);
-            b.parts.add(new Geometry.Part(Geometry.Part.Type.RING, b.flat(xyz), !outer));
+            b.parts.add(new Geometry.Part(Geometry.Part.Type.RING, b.flat(xyz), b.heights(xyz), !outer));
             if (outer) {
                 b.polygons++;
             }

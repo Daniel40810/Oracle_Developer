@@ -85,14 +85,35 @@ public final class VectorView extends JPanel {
 
         /** Legt eine Tabelle als Ebene auf die Karte. */
         default void tableToMap(String table) { }
+
+        /** Das Ergebnis, das die Ergebnisfläche gerade zeigt, oder {@code null}. */
+        default ResultCursor currentResult() {
+            return null;
+        }
+
+        /** Wie dieses Ergebnis heißt („SQL 1"). */
+        default String resultName() {
+            return "Ergebnis";
+        }
+
+        /** Die ausgewählten Zeilen dieses Ergebnisses, in der Ergebnisfläche oder auf der Karte; {@code null}: keine. */
+        default int[] selectedRows(ResultCursor cursor) {
+            return null;
+        }
+
+        /** Fragt, ob der Export eine vorhandene Datei ersetzen darf. */
+        default boolean confirmReplace(File file) {
+            return true;
+        }
     }
 
     public static final int PILL_IMPORT = 0;
-    public static final int PILL_LOG = 1;
+    public static final int PILL_EXPORT = 1;
+    public static final int PILL_LOG = 2;
     /** So viele Objekte zeigt „Datei ansehen" höchstens. */
     public static final int PREVIEW_LIMIT = 20000;
 
-    private static final String[] CARDS = {"import", "log"};
+    private static final String[] CARDS = {"import", "export", "log"};
     private static final String NEW_TABLE = "Neue Tabelle …";
     private static final int WIDE_FROM = 760;
     private static final int FORM_WIDTH = 420;
@@ -138,6 +159,7 @@ public final class VectorView extends JPanel {
 
     private final transient OutputLog log = new OutputLog();
     private final OutputView logView = new OutputView();
+    private final ExportPanel exportPanel;
 
     private transient VectorFile fileInfo;
     private transient VectorTarget target = VectorTarget.fresh("");
@@ -166,14 +188,17 @@ public final class VectorView extends JPanel {
         this.host = host;
         this.setup = setup;
         pills.addPill("Import");
+        pills.addPill("Export");
         pills.addPill("Verlauf");
+        exportPanel = new ExportPanel(new ExportHost(), setup);
         pills.setListener(index -> showCard(index));
         typing = new Timer(350, e -> probeTarget());
         typing.setRepeats(false);
         buildImport();
         logView.showLog(log, "Vektor");
-        logView.setInfoText("Verlauf der Importe");
+        logView.setInfoText("Verlauf der Importe und Exporte");
         body.add(importCard, CARDS[PILL_IMPORT]);
+        body.add(exportPanel, CARDS[PILL_EXPORT]);
         body.add(logView, CARDS[PILL_LOG]);
         add(pills, BorderLayout.NORTH);
         add(body, BorderLayout.CENTER);
@@ -351,7 +376,7 @@ public final class VectorView extends JPanel {
     }
 
     /** Hält das Formular oben und so breit wie die Rollfläche. */
-    private static final class FormHolder extends JPanel implements javax.swing.Scrollable {
+    static final class FormHolder extends JPanel implements javax.swing.Scrollable {
         private static final long serialVersionUID = 1L;
 
         FormHolder() {
@@ -420,6 +445,64 @@ public final class VectorView extends JPanel {
 
     private void showCard(int index) {
         cards.show(body, CARDS[Math.max(0, Math.min(CARDS.length - 1, index))]);
+        if (index == PILL_EXPORT) {
+            // das Ergebnis und seine Auswahl können sich geändert haben, seit der Abschnitt zuletzt zu sehen war
+            exportPanel.refresh();
+        }
+    }
+
+    /** Reicht dem Abschnitt „Export" durch, was er vom Hauptfenster braucht, und schreibt seinen Verlauf mit. */
+    private final class ExportHost implements ExportPanel.Host {
+        @Override
+        public SqlRunner runner() {
+            return host.runner();
+        }
+
+        @Override
+        public void toWorksheet(String title, String sql, boolean run) {
+            host.toWorksheet(title, sql, run);
+        }
+
+        @Override
+        public void status(String text) {
+            lastStatus = text;
+            host.status(text);
+        }
+
+        @Override
+        public Window window() {
+            return host.window();
+        }
+
+        @Override
+        public ResultCursor currentResult() {
+            return host.currentResult();
+        }
+
+        @Override
+        public String resultName() {
+            return host.resultName();
+        }
+
+        @Override
+        public int[] selectedRows(ResultCursor cursor) {
+            return host.selectedRows(cursor);
+        }
+
+        @Override
+        public boolean confirmReplace(File file) {
+            return host.confirmReplace(file);
+        }
+
+        @Override
+        public void log(String text, int tone) {
+            if (tone == ExportPanel.LOG_HEAD) {
+                log.append(RunListener.Tone.ECHO, "── " + new SimpleDateFormat("HH:mm:ss").format(new Date()) + "  Export: " + text);
+                return;
+            }
+            log.append(tone == ExportPanel.LOG_ERROR ? RunListener.Tone.ERROR : tone == ExportPanel.LOG_WARN ? RunListener.Tone.WARN
+                    : tone == ExportPanel.LOG_OK ? RunListener.Tone.OK : RunListener.Tone.INFO, text);
+        }
     }
 
     private void layoutForm() {
@@ -623,6 +706,7 @@ public final class VectorView extends JPanel {
         updating = false;
         pills.setInfo(host.runner() == null ? "nicht verbunden" : (items.size() - 1) + (items.size() == 2 ? " Tabelle" : " Tabellen")
                 + " mit Geometrie", false);
+        exportPanel.setTables(tableRows);
         layoutForm();
         probeTarget();
         refreshPlan();
@@ -1008,6 +1092,7 @@ public final class VectorView extends JPanel {
             updating = false;
         }
         target = NEW_TABLE.equals(targetBox.getSelectedItem()) ? VectorTarget.fresh(newTable.getText()) : target;
+        exportPanel.refresh();
         reloadTargets();
     }
 
@@ -1015,7 +1100,22 @@ public final class VectorView extends JPanel {
 
     public void setSetup(GdalSetup setup) {
         this.setup = setup;
+        exportPanel.setSetup(setup);
         refreshPlan();
+    }
+
+    public ExportPanel getExportPanel() { return exportPanel; }
+
+    /** Öffnet den Abschnitt „Export" mit einem Ergebnis: seine Abfrage, wenn es eine hat, sonst seine geladenen Zeilen. */
+    public void exportResult(ResultCursor cursor, String name) {
+        selectPill(PILL_EXPORT);
+        exportPanel.exportResult(cursor, name);
+    }
+
+    /** Öffnet den Abschnitt „Export" mit den Zeilen einer Kartenebene. */
+    public void exportLayer(ResultCursor cursor, String name) {
+        selectPill(PILL_EXPORT);
+        exportPanel.exportLayer(cursor, name);
     }
 
     public void selectPill(int index) {

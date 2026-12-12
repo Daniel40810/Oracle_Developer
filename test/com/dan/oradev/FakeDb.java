@@ -49,6 +49,8 @@ public final class FakeDb {
     public boolean autoCommit = true;
     /** Zeilenzahl einer Abfrage, die weder {@code gen_n} noch {@code dual} nennt. */
     public int defaultRows = 3;
+    /** So lange braucht jede Zeile eines Ergebnisses; für Abbrüche mitten im Lesen. */
+    public volatile int rowMillis;
     /** Ob der angemeldete Benutzer die V$- und DBA-Sichten lesen darf. */
     public boolean dba = true;
     /** Gesetzte Bindewerte vorbereiteter Anweisungen, z. B. {@code 1=BigDecimal:5}. */
@@ -471,6 +473,13 @@ public final class FakeDb {
                     if (row[0] >= n) {
                         return Boolean.FALSE;
                     }
+                    if (rowMillis > 0) {
+                        try {
+                            Thread.sleep(rowMillis);
+                        } catch (InterruptedException ex) {
+                            Thread.currentThread().interrupt();
+                        }
+                    }
                     row[0]++;
                     return Boolean.TRUE;
                 }
@@ -526,6 +535,31 @@ public final class FakeDb {
     public static Struct geometry(int r, String u) {
         if (u.contains("OHNE") && r % 2 == 0) {
             return null;
+        }
+        if (u.contains("HOEHEN")) {
+            // dreidimensional in SRID 25832: ungerade Zeilen Linien, gerade Zeilen Punkte in SDO_POINT
+            double x = 600000 + 100.0 * r;
+            double y = 5980000 + 50.0 * r;
+            if (u.contains("LINIEN") || r % 2 == 1) {
+                return sdo(3002, 25832, null, new int[] {1, 2, 1}, new double[] {x, y, 10 + r, x + 40, y + 20, 11.5 + r});
+            }
+            return sdo(3001, 25832, new double[] {x, y, 7.25 * r}, null, null);
+        }
+        if (u.contains("GEMISCHT")) {
+            // Punkte und Linien durcheinander
+            if (r % 2 == 0) {
+                return sdo(2001, 8307, new double[] {r6(10.80 + 0.01 * r), r6(54.00 + 0.005 * r)}, null, null);
+            }
+        }
+        if (u.contains("MEHRPUNKT")) {
+            // einzelne Punkte und Mehrfachpunkte
+            if (r % 2 == 0) {
+                return sdo(2005, 8307, null, new int[] {1, 1, 2}, new double[] {10.8, 54.0, r6(10.8 + 0.01 * r), 54.1});
+            }
+            return sdo(2001, 8307, new double[] {r6(10.80 + 0.01 * r), r6(54.00 + 0.005 * r)}, null, null);
+        }
+        if (u.contains("ZWEISRID") && r % 2 == 0) {
+            return sdo(2001, 25832, new double[] {600000 + r, 5980000 + r}, null, null);
         }
         if (u.contains("NODES")) {
             return sdo(2001, 8307, new double[] {r6(10.80 + 0.01 * r), r6(54.00 + 0.005 * r)}, null, null);

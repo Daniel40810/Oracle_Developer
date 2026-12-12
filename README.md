@@ -35,7 +35,7 @@ Geschrieben in Java 21 mit Swing, auf den eigenen Bibliotheken [**FStyle**](http
 | **SQL** | Worksheet mit Hervorhebung, Skriptlauf, Ergebnis seitenweise, Historie, Schemabaum, Objektansichten, PL/SQL mit Fehlerliste |
 | **Spatial** | Geometrien im Ergebnis erkannt, Karte mit Ebenen, Auswahl zwischen Tabelle und Karte gekoppelt, zehn Werkzeuge, die SQL erzeugen |
 | **Raster** | Rasterdateien als GeoRaster laden, über die Sitzung oder mit GDAL; GeoRaster und Rasterdateien als Ebene auf der Karte, mit Farbverlauf und Schummerung; Katalog der GeoRaster, GDAL-Installationen des Rechners |
-| **Vektor** | Vektordateien (GeoPackage, Shapefile, GeoJSON …) als Tabelle mit `SDO_GEOMETRY` laden, über die Sitzung oder mit GDAL; Dateien ohne Laden auf Karte und im Grid ansehen |
+| **Vektor** | Vektordateien (GeoPackage, Shapefile, GeoJSON …) als Tabelle mit `SDO_GEOMETRY` laden, über die Sitzung oder mit GDAL; Dateien ohne Laden auf Karte und im Grid ansehen; Tabellen, Abfragen und Auswahlen als GeoPackage, Shapefile, GeoJSON, KML, GPX oder CSV mit WKT exportieren |
 | **PowerShell** | Skripte und Konsole in einer bleibenden Sitzung; `sql '…'` fragt die offene Verbindung ab, `Out-OraGrid` füllt die Ergebnisfläche |
 | **Dazu** | 225 Schnipsel mit Standardanweisungen, Plan-Graph, DBA-Cockpit, Befehlspalette, zwei Themen, Paketierung als `.exe` |
 
@@ -228,6 +228,45 @@ ganzen Plan: jeden GDAL-Aufruf, das `INSERT`, die Zuordnung der Felder zu Spalte
 - **Ohne GDAL** liest das Programm GeoJSON selbst: Auskunft, Ansehen und der Weg über die Sitzung gehen dann für
   `.geojson` und `.json`, auch als Folge von Objekten mit einem je Zeile.
 
+### Vektordateien exportieren
+
+<p align="center">
+  <img src="docs/bilder/vektor_export.png" width="920" alt="Abschnitt Export mit dem Plan eines Exports">
+</p>
+
+Der Abschnitt „Export" im Werkzeugkasten Vektor schreibt Geometrien mit ihren Attributen in eine Datei. Er liest nur:
+Nichts wird festgeschrieben, kein DDL. Dorthin führen auch der Knopf „Export" in der Fußzeile jedes Ergebnisses mit
+Geometrie und „Ebene exportieren …" im Menü einer Kartenebene (Rechtsklick).
+
+| Quelle | Was in die Datei geht |
+|---|---|
+| Tabelle oder View | alle Zeilen, auf Wunsch mit Bedingung; gelesen über die offene Sitzung |
+| Abfrage des Ergebnisses | Die Abfrage läuft für den Export neu und wird ganz gelesen, nicht nur die geladenen Seiten |
+| Geladene Zeilen | was schon im Speicher liegt: ein Ergebnis, eine Kartenebene, eine angesehene Datei – ganz oder nur die ausgewählten Zeilen |
+
+| Format | Schreibt | Besonderheit |
+|---|---|---|
+| GeoPackage | GDAL | fasst alles: gemischte Typen, Höhen, Zeilen ohne Geometrie |
+| Shapefile | GDAL | eine Sorte von Geometrien je Datei; Feldnamen bis zehn Zeichen, das Programm kürzt sie selbst und zeigt sie im Plan |
+| GeoJSON | das Programm | geht ohne GDAL; SRID 8307 steht als WGS 84 (CRS84) in der Datei |
+| KML | GDAL | nur WGS 84: GDAL rechnet um |
+| GPX | GDAL | nur WGS 84, nur einzelne Punkte oder Linien; die Höhe eines Punkts geht als `ele` in die Datei |
+| CSV mit WKT | das Programm | geht ohne GDAL; Semikolon, UTF-8 mit BOM, die Geometrie in der Spalte `WKT`; kein Koordinatensystem |
+
+- **Ablauf:** Zeilen lesen → GeoJSON-Zwischendatei → GDAL wandelt ins Zielformat. Der Plan zeigt die Abfrage, die
+  Felder und den GDAL-Aufruf vorher; den Geometrietyp und das Koordinatensystem trägt der Lauf ein, sobald er
+  gelesen hat. Geschrieben wird in einen Arbeitsordner; erst wenn alles gelungen ist, kommt die Datei an ihr Ziel.
+  Scheitert der Lauf oder brichst du ab, bleibt eine vorhandene Zieldatei, wie sie war.
+- **Über die Sitzung:** Der Export liest mit der Verbindung der Worksheets und sieht deshalb auch, was noch nicht
+  festgeschrieben ist. Ein Passwort braucht er nicht.
+- **Attribute:** Zahlen exakt, `DATE` als Tag oder Zeitpunkt, `TIMESTAMP` als Zeitpunkt nach ISO 8601 (GDAL erkennt
+  daraus wieder Datumsfelder), `CLOB` als Text. `BLOB`, `RAW`, Objektspalten und weitere Geometriespalten bleiben
+  weg; der Plan nennt sie.
+- **Geometrie:** Höhen bleiben erhalten. Bögen, Kreise und Rechtecke kommen als Stützpunkte in die Datei. Hat die
+  Quelle mehrere Geometriespalten, wählt „Geometriespalte" eine; leer nimmt die erste.
+- **Koordinatensystem:** Die Datei behält das System der Daten. „EPSG der Datei" rechnet um; das macht GDAL. Tragen
+  die Zeilen verschiedene SRID, entsteht keine Datei: Eine Abfrage mit `SDO_CS.TRANSFORM` vereinheitlicht sie.
+
 ### PowerShell und die Brücke zur Datenbank
 
 <p align="center">
@@ -393,6 +432,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase8SmokeTest` | GDAL-Unterbau, Datei-Auskunft, Importwege, Werkzeugkasten Raster | 120 |
 | `Phase9SmokeTest` | Zellen lesen, Darstellung, GeoRaster und Datei als Quelle, Rasterebene, Karte, Kopplung ans Grid | 127 |
 | `Phase10SmokeTest` | Geometrien für Oracle, GeoJSON lesen, Felder und Spalten, Datei-Auskunft, Plan, Import auf beiden Wegen, Datei ansehen, Werkzeugkasten Vektor | 106 |
+| `Phase11SmokeTest` | Höhen im Geometrie-Leser, GeoJSON und CSV schreiben, Formate, Quellen, Plan, Export aus Abfrage und Speicher, Abschnitt Export | 88 |
 | `SnippetSmokeTest` | Schnipsel und Programmsymbol | 36 |
 
 **Gegen die echte Umgebung** – das Passwort wird abgefragt, Profile mit SYSDBA-Rolle werden abgelehnt:
@@ -408,6 +448,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase8Check` | GDAL-Installationen, Datei-Auskunft, Vorstufe; Katalog; beide Importwege | fragt vor dem Schreiben; legt dann `ORADEV_P8_CHECK` mit Rasterdatentabelle, Sequence und Trigger an, lädt zwei kleine Raster und räumt alles wieder ab |
 | `Phase9Check` | Dateien als Quelle der Karte; die vorhandenen GeoRaster, gelesen wie von der Karte; Zellwerte und Lage gegen Raster mit bekanntem Inhalt, auf Stufe 0 und in den Pyramiden | fragt vor dem Schreiben; legt dann `ORADEV_P9_CHECK` mit Rasterdatentabelle, Sequence und Trigger an, lädt vier kleine Raster und räumt alles wieder ab |
 | `Phase10Check` | Vektordateien gegen das echte GDAL (GeoPackage, Shapefile, Auskunft, Zwischendatei); Import über die Sitzung und über GDAL: Werte, Umlaute, Koordinaten, Umrechnen, Gültigkeit der Geometrien laut Oracle, Metadaten, Index, Schlüssel | fragt vor dem Schreiben; legt dann Tabellen `ORADEV_P10_…` mit Sequence, Trigger, Metadaten und Index an, lädt kleine Dateien und räumt alles wieder ab |
+| `Phase11Check` | Export aus dem Speicher in jedes Format, mit GDAL zurückgelesen: Anzahl, Koordinatensystem, Felder, Werte, Koordinaten, Höhen, Umrechnen; Export aus Tabelle und Abfrage, auch nicht Festgeschriebenes; Kreis und Rechteck; dass der Export nichts festschreibt | fragt vor dem Schreiben; legt dann `ORADEV_P11_ORTE` und `ORADEV_P11_HOEHEN` mit Sequence und Trigger an, lädt kleine Dateien ohne festzuschreiben und räumt alles wieder ab |
 
 ---
 
@@ -426,7 +467,7 @@ Alles liegt unter `com.dan.oradev`; Bezeichner sind englisch, Kommentare und Obe
 | `geo`, `map`, `spatial` | Lesen von `SDO_GEOMETRY`, Karte mit Ebenen für Geometrien und Raster, Werkzeuge |
 | `gdal` | GDAL-Installationen finden und prüfen, Umgebung je Lauf, Prozesslauf mit Fortschritt, JSON-Leser |
 | `raster` | Datei-Auskunft, TIFF-Kopf, SQL für GeoRaster, Plan und Ausführung eines Imports, Werkzeugkasten; Zellen lesen aus GeoRaster und TIFF, Farbverlauf und Schummerung |
-| `vector` | Datei-Auskunft für Vektordateien, GeoJSON-Leser, Geometrien als `SDO_GEOMETRY`, Felder und Zieltabelle, SQL, Plan und Ausführung eines Imports, Werkzeugkasten |
+| `vector` | Datei-Auskunft für Vektordateien, GeoJSON-Leser, Geometrien als `SDO_GEOMETRY`, Felder und Zieltabelle, SQL, Plan und Ausführung eines Imports; GeoJSON- und CSV-Schreiber, Formate, Quellen, Plan und Ausführung eines Exports; Werkzeugkasten |
 | `ps` | PowerShell-Prozess, Sitzung, Konsole, Skripte, Brücke |
 | `snip` | Schnipsel: Bibliothek, Ansicht, Auswahl an der Schreibmarke |
 | `plan`, `dba` | Plan-Graph, Cockpit |
@@ -471,6 +512,13 @@ und Schnipsel, die etwas ändern, erzeugen Text; PowerShell-Rezepte dieser Art t
   Befehlszeile des Prozesses, ein Passwort mit `/`, `@`, `:`, Anführungszeichen oder Leerraum kann der Treiber
   nicht trennen, und Typen und Namen der Spalten einer neuen Tabelle wählt GDAL. „Datei ansehen" zeigt höchstens
   20 000 Objekte und hält sie im Speicher.
+- **Vektordateien exportieren:** nur über die Sitzung, nicht mit GDAL unmittelbar aus der Datenbank. Aus dem
+  Speicher gehen nur die geladenen Zeilen, und von einem `CLOB` liegt dort nur der Anfang: Die Spalte bleibt dann
+  weg; „Abfrage des Ergebnisses" liest beides ganz. Aufgelöste Bögen und Kreise tragen keine Höhen. CSV rechnet
+  nicht um. Bei einem Shapefile bleiben fremde Begleitdateien gleichen Namens (etwa `.qix`) liegen, wenn eine
+  vorhandene Datei ersetzt wird. Wie KML und GPX die Felder benennen, bestimmt GDAL (`NAME` wird der Name des
+  Objekts, übrige Felder stehen bei GPX als Erweiterung). Ein SRID, das keine EPSG-Nummer ist, kennt GDAL nicht;
+  nur 8307 übersetzt das Programm (nach 4326).
 - **PowerShell:** keine Rückfragen (`Read-Host` meldet einen Fehler). Es läuft der Text des Editors, nicht die
   Datei: `$PSScriptRoot` ist leer, das Profil wird nicht geladen. Programme, die auf Eingaben warten, hängen bis zum
   Abbruch; `$null |` davor hilft. Windows PowerShell 5.1 ist vorgesehen, aber nicht geprüft.

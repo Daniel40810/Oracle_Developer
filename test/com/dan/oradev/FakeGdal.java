@@ -10,6 +10,7 @@ import java.io.OutputStreamWriter;
 import java.io.PrintStream;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -380,6 +381,109 @@ public final class FakeGdal {
         return sb.toString();
     }
 
+    private static String option(List<String> a, String name) {
+        int i = a.indexOf(name);
+        return i >= 0 && i + 1 < a.size() ? a.get(i + 1) : null;
+    }
+
+    /**
+     * Export: aus der GeoJSON-Zwischendatei des Programms wird die Zieldatei. Geschrieben wird ein Textprotokoll
+     * (Format, Zahl der Objekte, Aufruf) und dahinter die Zwischendatei, damit ein Test beides prüfen kann. Wie das
+     * echte GDAL lehnt der Stellvertreter ab, was das Format nicht fasst.
+     */
+    private static int vectorExport(List<String> a, String format, File dst, File src) throws Exception {
+        String text = new String(Files.readAllBytes(src.toPath()), StandardCharsets.UTF_8);
+        if (!Arrays.asList("GPKG", "ESRI Shapefile", "KML", "GPX", "GeoJSON").contains(format)) {
+            err.println("ERROR 1: Unable to find driver `" + format + "'.");
+            return 1;
+        }
+        if (dst.exists()) {
+            err.println("ERROR 1: " + format + " driver failed to create " + dst.getPath());
+            return 1;
+        }
+        if (dst.getName().contains("langsam")) {
+            out.print("0...10...20");
+            out.flush();
+            Thread.sleep(20000);
+        }
+        if (dst.getName().contains("kaputt")) {
+            err.println("ERROR 1: sqlite3_exec(CREATE TABLE gpkg_contents) failed: disk I/O error");
+            return 1;
+        }
+        int features = 0;
+        boolean points = false;
+        boolean multiPoints = false;
+        boolean lines = false;
+        boolean polygons = false;
+        boolean longName = false;
+        for (String line : text.split("\n")) {
+            if (!line.startsWith("{ \"type\": \"Feature\"")) {
+                continue;
+            }
+            features++;
+            points |= line.contains("\"geometry\": { \"type\": \"Point\"");
+            multiPoints |= line.contains("\"geometry\": { \"type\": \"MultiPoint\"");
+            lines |= line.contains("LineString\", \"coordinates\"");
+            polygons |= line.contains("Polygon\", \"coordinates\"");
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"([^\"]{11,})\": ").matcher(
+                    line.substring(0, Math.max(0, line.indexOf("\"geometry\""))));
+            longName |= m.find();
+        }
+        String nlt = option(a, "-nlt");
+        int sorts = (points || multiPoints ? 1 : 0) + (lines ? 1 : 0) + (polygons ? 1 : 0);
+        if ("ESRI Shapefile".equals(format)) {
+            if (sorts > 1) {
+                err.println("ERROR 1: Attempt to write non-point (LINESTRING) geometry to point shapefile.");
+                err.println("ERROR 1: Unable to write feature 2 from layer zwischen.");
+                return 1;
+            }
+            if (points && multiPoints && !"MULTIPOINT".equals(nlt)) {
+                err.println("ERROR 1: Attempt to write non-point (MULTIPOINT) geometry to point shapefile.");
+                return 1;
+            }
+            if (longName) {
+                err.println("Warning 6: Normalized/laundered field name: a name was truncated to 10 characters");
+            }
+        }
+        if ("GPX".equals(format)) {
+            if (nlt == null) {
+                err.println("ERROR 1: Cannot create GPX layer zwischen with unknown geometry type");
+                return 1;
+            }
+            if (polygons || multiPoints || sorts > 1) {
+                err.println("ERROR 6: Geometry type of `Polygon' not supported in GPX.");
+                return 1;
+            }
+        }
+        if (("KML".equals(format) || "GPX".equals(format)) && text.contains("EPSG::25832") && !"EPSG:4326".equals(option(a, "-t_srs"))) {
+            // das echte GPX schriebe Meter als Grad; der Stellvertreter macht den Fehler sichtbar
+            err.println("ERROR 1: fake: " + format + " ohne Umrechnen nach WGS 84 aufgerufen");
+            return 1;
+        }
+        String record = "FAKE " + format + "\nfeatures=" + features + "\nargs=" + String.join(" ", a) + "\n";
+        List<File> files = new ArrayList<File>();
+        files.add(dst);
+        if ("ESRI Shapefile".equals(format)) {
+            String base = dst.getPath().substring(0, dst.getPath().length() - 4);
+            files.add(new File(base + ".shx"));
+            files.add(new File(base + ".dbf"));
+            files.add(new File(base + ".cpg"));
+            if (option(a, "-a_srs") != null || option(a, "-t_srs") != null) {
+                files.add(new File(base + ".prj"));
+            }
+        }
+        for (File f : files) {
+            try (Writer w = new OutputStreamWriter(new FileOutputStream(f), StandardCharsets.UTF_8)) {
+                w.write(record);
+                if (f == dst) {
+                    w.write(text);
+                }
+            }
+        }
+        out.println("0...10...20...30...40...50...60...70...80...90...100 - done.");
+        return 0;
+    }
+
     private static int vectorConvert(List<String> a) throws Exception {
         String format = a.indexOf("-f") >= 0 ? a.get(a.indexOf("-f") + 1) : "";
         // die Angaben ohne Schalter am Ende: Ziel, Quelle, vielleicht die Ebene
@@ -403,6 +507,9 @@ public final class FakeGdal {
         if (!src.isFile()) {
             err.println("ERROR 4: Unable to open datasource `" + src.getPath() + "'");
             return 1;
+        }
+        if (plain.size() == 2 && src.getName().equals("zwischen.geojson")) {
+            return vectorExport(a, format, new File(plain.get(0)), src);
         }
         String layer = plain.size() > 2 ? plain.get(2) : layersOf(src)[0];
         if (!Arrays.asList(layersOf(src)).contains(layer)) {
