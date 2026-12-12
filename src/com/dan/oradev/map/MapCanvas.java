@@ -6,6 +6,9 @@ import com.dan.fstyle.FFontRole;
 import com.dan.oradev.app.OraLook;
 import com.dan.oradev.sql.Cell;
 import com.dan.oradev.sql.ResultCursor;
+import com.dan.oradev.tiles.Basemap;
+import com.dan.oradev.tiles.TileKey;
+import com.dan.oradev.tiles.TileMath;
 
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -70,6 +73,12 @@ public final class MapCanvas extends JComponent implements MapModel.Listener {
     private final Timer pingTimer;
     /** Wartet nach dem letzten Schieben oder Zoomen kurz, bevor die Rasterebenen nachladen. */
     private final Timer rasterTimer;
+    /** Wo die Namensnennung der Kacheln steht (ein Klick öffnet ihre Seite); leer ohne Kacheln. */
+    private final java.awt.Rectangle attributionBounds = new java.awt.Rectangle();
+    private transient Consumer<String> linkHandler;
+    /** Kacheln, die beim letzten Zeichnen zu sehen waren (Stufe 0 … oder Ersatz aus gröberer Stufe). */
+    private int tilesDrawn;
+    private int tilesStandIn;
 
     public MapCanvas(MapModel model) {
         this.model = model;
@@ -84,6 +93,7 @@ public final class MapCanvas extends JComponent implements MapModel.Listener {
         });
         rasterTimer = new Timer(180, e -> refreshRasters());
         rasterTimer.setRepeats(false);
+        model.getBasemap().addListener(this::repaint);
         MouseAdapter mouse = new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
@@ -541,8 +551,24 @@ public final class MapCanvas extends JComponent implements MapModel.Listener {
         return null;
     }
 
+    /** Was ein Klick auf die Namensnennung öffnet (Webseite); ohne Empfänger geschieht nichts. */
+    public void setLinkHandler(Consumer<String> handler) {
+        this.linkHandler = handler;
+    }
+
+    /** Wo die Namensnennung steht; leer, solange keine Kacheln zu sehen sind. */
+    public java.awt.Rectangle getAttributionBounds() {
+        return new java.awt.Rectangle(attributionBounds);
+    }
+
     /** Klick auf die Karte: wählt die getroffene Geometrie oder hebt die Auswahl auf. */
     public void click(int x, int y) {
+        if (!attributionBounds.isEmpty() && attributionBounds.contains(x, y)) {
+            if (linkHandler != null) {
+                linkHandler.accept(com.dan.oradev.tiles.TileSource.COPYRIGHT_PAGE);
+            }
+            return;
+        }
         Object[] h = hit(x, y);
         if (h == null) {
             model.clearSelection(this);
@@ -709,16 +735,18 @@ public final class MapCanvas extends JComponent implements MapModel.Listener {
                 fitPending = false;
                 viewMoved();
             }
+            attributionBounds.setBounds(0, 0, 0, 0);
             if (!model.hasSpace()) {
                 paintHint(g2, w, h);
                 return;
             }
             AffineTransform at = new AffineTransform(scale, 0, 0, -scale, w / 2.0 - cx * scale, h / 2.0 + cy * scale);
+            boolean tiles = paintBasemap(g2, w, h, sea);
             // Die Küstenlinie aus FStyle ist grob (Weltübersicht). Beim Hineinzoomen blendet sie aus,
-            // statt in Straßennähe eine falsche Küste zu behaupten.
+            // statt in Straßennähe eine falsche Küste zu behaupten. Unter Kacheln bleibt sie weg.
             double span = w / scale;
             float coastAlpha = (float) Math.max(0, Math.min(1, (span - 1.5) / 4.5));
-            if (model.isGeodetic() && coastAlpha > 0 && coast() != null) {
+            if (!tiles && model.isGeodetic() && coastAlpha > 0 && coast() != null) {
                 Shape land = at.createTransformedShape(coast());
                 g2.setColor(FColors.withAlpha(FColors.blend(OraLook.bg(), OraLook.surface(), 0.75f),
                         Math.round(255 * coastAlpha)));
@@ -751,13 +779,160 @@ public final class MapCanvas extends JComponent implements MapModel.Listener {
             }
             paintMeasure(g2);
             paintScaleBar(g2, h);
-            paintCorner(g2, w, h);
+            int lift = paintAttribution(g2, w, h);
+            paintCorner(g2, w, h - lift);
             if (hoverLayer != null && hoverAt != null) {
                 paintPopup(g2, w, h);
             }
         } finally {
             g2.dispose();
         }
+    }
+
+    // ------------------------------------------------------------------ Kacheln
+
+    /**
+     * Zeichnet den Kachelhintergrund unter alle Ebenen: in der Stufe, die zum
+     * Maßstab passt; fehlt eine Kachel noch, steht ein Ausschnitt einer
+     * gröberen an ihrer Stelle. Danach dunkelt eine Fläche in der Farbe des
+     * Meeres ab. Was der Ausschnitt braucht (samt einem Rand von einer Kachel),
+     * geht an den Hintergrund, der es holt.
+     *
+     * @return {@code true}, wenn mindestens eine Kachel zu sehen ist
+     */
+    private boolean paintBasemap(Graphics2D g2, int w, int h, Color sea) {
+        tilesDrawn = 0;
+        tilesStandIn = 0;
+        Basemap b = model.getBasemap();
+        TileMath.Space space = model.tileSpace();
+        if (!b.isEnabled() || space == null || w <= 0 || h <= 0) {
+            return false;
+        }
+        double device = g2.getTransform().getScaleX();
+        if (!(device > 0) || Double.isInfinite(device)) {
+            device = 1;
+        }
+        int z = TileMath.zoomFor(space, scale * device, b.getSource().getMaxZoom());
+        int n = 1 << z;
+        double u0 = TileMath.u(space, wx(0));
+        double u1 = TileMath.u(space, wx(w));
+        double v0 = TileMath.v(space, wy(0));
+        double v1 = TileMath.v(space, wy(h));
+        if (u1 <= 0 || u0 >= 1 || v1 <= 0 || v0 >= 1) {
+            b.want(new ArrayList<TileKey>(), z, 0);
+            return false;
+        }
+        int x0 = Math.max(0, (int) Math.floor(u0 * n));
+        int x1 = Math.min(n - 1, (int) Math.floor(u1 * n));
+        int y0 = Math.max(0, (int) Math.floor(v0 * n));
+        int y1 = Math.min(n - 1, (int) Math.floor(v1 * n));
+        if ((long) (x1 - x0 + 1) * (y1 - y0 + 1) > 400) {
+            return false;
+        }
+        // erst die sichtbaren Kacheln, von der Mitte nach außen; dann der Rand
+        final double mx = (u0 + u1) / 2 * n - 0.5;
+        final double my = (v0 + v1) / 2 * n - 0.5;
+        List<TileKey> visible = new ArrayList<TileKey>();
+        for (int ty = y0; ty <= y1; ty++) {
+            for (int tx = x0; tx <= x1; tx++) {
+                visible.add(new TileKey(z, tx, ty));
+            }
+        }
+        java.util.Collections.sort(visible, (a, c) -> Double.compare(Math.hypot(a.getX() - mx, a.getY() - my),
+                Math.hypot(c.getX() - mx, c.getY() - my)));
+        List<TileKey> wanted = new ArrayList<TileKey>(visible);
+        for (int ty = y0 - 1; ty <= y1 + 1; ty++) {
+            for (int tx = x0 - 1; tx <= x1 + 1; tx++) {
+                if (tx < x0 || tx > x1 || ty < y0 || ty > y1) {
+                    TileKey k = new TileKey(z, tx, ty);
+                    if (k.isValid()) {
+                        wanted.add(k);
+                    }
+                }
+            }
+        }
+        Graphics2D t = (Graphics2D) g2.create();
+        try {
+            t.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            for (TileKey k : visible) {
+                int ax = (int) Math.floor(sx(TileMath.left(space, z, k.getX())));
+                int bx = (int) Math.floor(sx(TileMath.left(space, z, k.getX() + 1)));
+                int ay = (int) Math.floor(sy(TileMath.top(space, z, k.getY())));
+                int by = (int) Math.floor(sy(TileMath.top(space, z, k.getY() + 1)));
+                java.awt.image.BufferedImage img = b.image(k);
+                if (img != null) {
+                    t.drawImage(img, ax, ay, bx - ax, by - ay, null);
+                    tilesDrawn++;
+                    continue;
+                }
+                // Ersatz: der passende Ausschnitt einer gröberen Kachel, vergrößert
+                for (int up = 1; up <= Math.min(z, 7); up++) {
+                    java.awt.image.BufferedImage parent = b.image(k.ancestor(up));
+                    if (parent == null) {
+                        continue;
+                    }
+                    int part = TileMath.SIZE >> up;
+                    int px = (k.getX() & ((1 << up) - 1)) * part;
+                    int py = (k.getY() & ((1 << up) - 1)) * part;
+                    t.drawImage(parent, ax, ay, bx, by, px, py, px + part, py + part, null);
+                    tilesStandIn++;
+                    break;
+                }
+            }
+            int dim = b.getDim();
+            if (dim > 0 && tilesDrawn + tilesStandIn > 0) {
+                // die ganze Fläche der Welt im Ausschnitt, auch was noch lädt: sonst flackert es hell
+                int ax = (int) Math.floor(Math.max(0, sx(TileMath.x(space, 0))));
+                int bx = (int) Math.ceil(Math.min(w, sx(TileMath.x(space, 1))));
+                int ay = (int) Math.floor(Math.max(0, sy(TileMath.y(space, 0))));
+                int by = (int) Math.ceil(Math.min(h, sy(TileMath.y(space, 1))));
+                t.setColor(FColors.withAlpha(sea, Math.round(255 * 0.9f * dim / 100f)));
+                t.fillRect(ax, ay, bx - ax, by - ay);
+            }
+        } finally {
+            t.dispose();
+        }
+        b.want(wanted, z, visible.size());
+        return tilesDrawn + tilesStandIn > 0;
+    }
+
+    /** Kacheln beim letzten Zeichnen: eigene der Stufe. */
+    public int getTilesDrawn() {
+        return tilesDrawn;
+    }
+
+    /** Kacheln beim letzten Zeichnen, für die eine gröbere einsprang. */
+    public int getTilesStandIn() {
+        return tilesStandIn;
+    }
+
+    /**
+     * Die Namensnennung unten rechts, solange der Hintergrund an ist und die
+     * Karte Kacheln zeigen kann: Sie steht immer da, nicht erst wenn Kacheln
+     * geladen sind, und nichts liegt über ihr.
+     *
+     * @return wie viel höher die Zeile mit den Koordinaten rücken muss
+     */
+    private int paintAttribution(Graphics2D g2, int w, int h) {
+        Basemap b = model.getBasemap();
+        if (!b.isEnabled() || model.tileSpace() == null) {
+            attributionBounds.setBounds(0, 0, 0, 0);
+            return 0;
+        }
+        String text = b.getSource().getAttribution();
+        g2.setFont(OraLook.font(FFontRole.CAPTION));
+        FontMetrics fm = g2.getFontMetrics();
+        int tw = fm.stringWidth(text);
+        int bw = tw + 12;
+        int bh = fm.getHeight() + 4;
+        int x = w - bw - 4;
+        int y = h - bh - 4;
+        g2.setColor(FColors.withAlpha(OraLook.bg(), 215));
+        g2.fillRoundRect(x, y, bw, bh, 8, 8);
+        g2.setColor(OraLook.text());
+        g2.drawString(text, x + 6, y + 2 + fm.getAscent());
+        attributionBounds.setBounds(x, y, bw, bh);
+        return bh + 6;
     }
 
     private void paintHint(Graphics2D g2, int w, int h) {

@@ -33,7 +33,7 @@ Geschrieben in Java 21 mit Swing, auf den eigenen Bibliotheken [**FStyle**](http
 | Bereich | Was es kann |
 |---|---|
 | **SQL** | Worksheet mit Hervorhebung, Skriptlauf, Ergebnis seitenweise mit Datenbalken, Historie, Schemabaum, Objektansichten mit Spaltenprofil, Schema-Profil mit Bojenfeld, PL/SQL mit Fehlerliste |
-| **Spatial** | Geometrien im Ergebnis erkannt, Karte mit Ebenen, Auswahl zwischen Tabelle und Karte gekoppelt, zehn Werkzeuge, die SQL erzeugen |
+| **Spatial** | Geometrien im Ergebnis erkannt, Karte mit Ebenen über einem Kachelhintergrund von OpenStreetMap, Auswahl zwischen Tabelle und Karte gekoppelt, zehn Werkzeuge, die SQL erzeugen |
 | **Diagramm** | Jedes Ergebnis in elf Arten von Balken bis Gelände; die Art schlägt das Programm aus den Spalten vor, eine zweite Spalte teilt die Werte in Reihen auf, eine dritte in kleine Bilder mit gemeinsamem Maßstab, ein Datum je Stunde bis Jahr oder als Monat im Jahr und Wochentag; die Datenbank verdichtet und zählt, Auswahl zwischen Tabelle, Diagramm und Karte gekoppelt, das Diagramm als Bild |
 | **Raster** | Rasterdateien als GeoRaster laden, über die Sitzung oder mit GDAL; GeoRaster und Rasterdateien als Ebene auf der Karte, mit Farbverlauf und Schummerung; Katalog der GeoRaster, GDAL-Installationen des Rechners |
 | **Vektor** | Vektordateien (GeoPackage, Shapefile, GeoJSON …) als Tabelle mit `SDO_GEOMETRY` laden, über die Sitzung oder mit GDAL; Dateien ohne Laden auf Karte und im Grid ansehen; Tabellen, Abfragen und Auswahlen als GeoPackage, Shapefile, GeoJSON, KML, GPX oder CSV mit WKT exportieren |
@@ -132,6 +132,31 @@ eigene Ebene mit eigener Farbe.
 - Punkte, Linien, Flächen mit Löchern, Rechtecke, Kreise und Bögen werden gelesen, ohne Oracle-Bibliotheken auf
   dem Klassenpfad.
 - Im Baum bringt „Auf Karte zeigen" eine Tabelle direkt auf die Karte.
+
+**Kachelhintergrund**
+
+<p align="center">
+  <img src="docs/bilder/karte_kacheln.png" width="920" alt="Orte an der Lübecker Bucht aus der Datenbank über abgedunkelten Kacheln von OpenStreetMap">
+</p>
+
+Unter den Ebenen kann die Karte Kacheln von OpenStreetMap zeigen. Eingeschaltet wird der Hintergrund mit dem
+Kästchen in seiner Zeile, der untersten der Ebenenliste, oder mit Karte › Kachelhintergrund. Beim ersten Start ist er
+aus, denn jeder Ausschnitt geht an den Kachelserver. Danach merkt sich das Programm den Schalter.
+
+| | |
+|---|---|
+| Woher | `https://tile.openstreetmap.org/{z}/{x}/{y}.png`; im Menü der Zeile („Adresse der Kacheln …“) lässt sich eine andere Vorlage mit `{z}`, `{x}`, `{y}` eintragen, etwa ein eigener Kachelserver |
+| Unter welchen Daten | Länge/Breite (8307, 4326 …): Die Karte zeichnet sie schon in Mercator, also genau im Raster der Kacheln. Dazu Web-Mercator (SRID 3857). Bei anderen ebenen Systemen (UTM …) bleibt die Karte ohne Kacheln, die Zeile sagt warum |
+| Stufe | die zum Maßstab passende; eine Kachel wird auf 71 % bis 141 % ihrer Größe gezeichnet. Bis eine Kachel da ist, steht ein vergrößerter Ausschnitt einer gröberen an ihrer Stelle |
+| Aussehen | abgedunkelt in der Farbe des Meeres, damit die Ebenen vorn bleiben; der Regler in der Zeile reicht von Originalfarben bis fast schwarz, das Menü hat vier Stufen |
+| Namensnennung | „© OpenStreetMap contributors“ unten rechts, solange der Hintergrund an ist; ein Klick öffnet openstreetmap.org/copyright. Das Kartenmenü (Rechtsklick) meldet einen Fehler in der Karte bei openstreetmap.org (fixthemap) |
+| Zwischenspeicher | `%LOCALAPPDATA%\OracleDeveloper\Kacheln`, je Adresse ein Ordner, bis 256 MB; was am längsten nicht gebraucht wurde, geht zuerst. Wie lange eine Kachel gilt, sagen die Antwortköpfe des Servers (`Cache-Control`, `Expires`), sonst sieben Tage. Abgelaufene Kacheln zeigt die Karte sofort und fragt mit `If-None-Match`/`If-Modified-Since` nach. Das Menü leert ihn |
+| Abruf | nur der Ausschnitt und ein Rand von einer Kachel, das Wichtigste zuerst, höchstens vier zugleich, mit eigenem User-Agent (`Oracle_Developer/… (+github.com/Daniel40810/Oracle_Developer)`). Wechselt der Ausschnitt, fällt Wartendes weg |
+| Ohne Netz, bei Absage | Bricht ein Abruf mitten in der Antwort ab, holt ein zweiter Versuch die Kachel; scheitert auch er, wartet nur diese Kachel zehn Sekunden. Lässt sich keine Verbindung aufbauen, kommt, was im Zwischenspeicher liegt, sonst bleibt die grobe Küstenlinie; nach 20 Sekunden fragt der Hintergrund wieder. Lehnt der Server ab (403, 429), wartet er (fünf Minuten oder so lange, wie `Retry-After` sagt). Endet eine Pause, fragt die Karte von selbst nach dem, was noch fehlt; „Jetzt wieder versuchen“ im Menü hebt die Pause sofort auf |
+
+So verlangen es die [Nutzungsregeln von tile.openstreetmap.org](https://operations.osmfoundation.org/policies/tiles/):
+eigener User-Agent, sichtbare Namensnennung, Zwischenspeicher nach den Antwortköpfen, kein Vorabladen ganzer Gebiete
+und keine Nutzung ohne Netz. Darum lädt das Programm nichts auf Vorrat.
 
 **Raster auf der Karte**
 
@@ -623,6 +648,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase15SmokeTest` | Auswahl, Klick und Test-Haken in FTubeRack, FDepthSounder, FIcebergChart und FNetworkGraph, ganzzahlige Achse in FBarChart; Verlauf, Eisberg-Abfrage, die sechs Bilder des Cockpits mit Kopplung ans Grid, Einklappen und Merken, eigene Sicht ohne DBA-Rechte | 69 |
 | `Phase16SmokeTest` | Datenbalken: Maßstab, Schlüssel, Prozent, negative Werte, Pixel im Grid, Schalter und Merken; Spaltenprofil: Abfragen, Statistik und Zählung lesen (auch über 200 Spalten), Zeitabschnitte, Ansicht mit Liste und Bild, Abbrechen, View, ohne Statistik, Fehler, Pille in der Objektansicht; Kurve von FCurveLineChart nicht unter null | 72 |
 | `Phase17SmokeTest` | Kegel, Kegelstumpf und Reagenzglas in `MeshFactory` samt Komponenten, die sie brauchen; FBuoyField mit Auswahl, Test-Haken, logarithmischem Tiefgang, Bildrate und Pause im Verborgenen; Schema-Profil: Abfrage, Skript, Antwort lesen, welche Tabellen schwimmen, Bild und Liste gekoppelt, Profil der Tabelle öffnen, Fehler, Verwaltung der Ansichten, Hauptfenster | 59 |
+| `Phase19SmokeTest` | Kachelrechnung (Länge/Breite in Mercator und 3857 gegen die Formel der Kachelserver, Stufe zum Maßstab), Quelle und User-Agent, Zwischenspeicher (Ablauf aus den Antwortköpfen, ETag, Aufräumen, Leeren), Abruf von einem Kachelserver auf 127.0.0.1 (nur Ausschnitt und Rand, höchstens vier zugleich, 304, 404, Absage, abgebrochene Antwort mit zweitem Versuch, kein Netz, Wecken nach einer Pause, Wechsel des Ausschnitts), Zeichnen mit Ersatz aus gröberer Stufe, Kanten, Abdunkeln, Namensnennung, 3857 und UTM, Ebenenliste mit Regler und Menü, Dialog der Adresse, Hauptfenster mit Merken | 65 |
 | `Phase18SmokeTest` | Zeitstufen: Speicher gegen die Formatmasken für 80 Zeitpunkte (KW 53, KW 1 im Dezember, Schalttag, jede Stunde), Beschriftungen, Reihenfolge, Vorschlag je Zahl der Reihen und Bilder; kleine Bilder im Speicher (Ordnung, „Übrige", Mittelwert, Rest der Kategorien und Reihen, Zeilen, „Nur die Auswahl"), aus der Datenbank mit zwei Abfragen gegen den Speicher, Bereich in FBarChart und FCurveLineChart, Bezug in Blasen und Eisberg, gemeinsamer Maßstab der Darstellungen, Raster, Hauptfenster | 73 |
 | `SnippetSmokeTest` | Schnipsel und Programmsymbol | 36 |
 
@@ -646,6 +672,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase15Check` | Cockpit: alle Abschnitte samt neuer Spalte TABELLE, Stichprobe gegen `*_INDEXES`; die Eisberg-Abfrage in allen Fassungen (alle Benutzer und eigene, mit und ohne Spatial), die größte Tabelle unabhängig nachgerechnet; die sechs Bilder mit echten Zahlen; der Verlauf | nichts; ohne Angabe nimmt der Lauf das Profil `DB02` |
 | `Phase16Check` | Spaltenprofil an einer eigenen Tabelle mit Statistik: kleinster und größter Wert gegen `DBMS_STATS.CONVERT_RAW_VALUE`, geschätzte häufigste Werte; „Genau zählen" gegen eigene Abfragen je Spalte; Histogramm, Zeitabschnitte und häufigste Werte gegen die Zahl der Werte; Abbrechen; Pille in der Objektansicht; eine View | nichts; ohne Angabe nimmt der Lauf das Profil `DB02` und sucht die Tabelle selbst, als zweite Angabe lässt sie sich nennen |
 | `Phase17Check` | Schema-Profil des eigenen Schemas gegen `USER_TABLES`, `USER_TAB_STATISTICS` und `USER_TAB_COLUMNS`: Tabellen, Zeilen, Zustand und Sperre der Statistik, Spalten, NULL-Anteile nachgerechnet; welche Tabellen schwimmen, Klick ins Bild; das Skript für die Tabellen mit Handlungsbedarf (wird nicht ausgeführt); ein fremdes Schema | nichts; ohne Angabe nimmt der Lauf das Profil `DB02` |
+| `Phase19Check` | Kacheln von tile.openstreetmap.org (Bild, User-Agent, Ablauf aus den Antwortköpfen, bedingter Abruf); fünf Orte aus der Datenbank in 8307 über den Kacheln: Zahl der Abrufe, echte Karte, jeder Ort in seiner Kachel; dieselben Orte von Oracle nach 3857 (dieselben Kacheln, in Stufe 18 dieselbe Kachel je Ort) und nach 25832 (keine Kacheln). Braucht Internet; etwa 40 Abrufe in einen eigenen Zwischenspeicher im Temp-Ordner | nichts in der Datenbank; schreibt `docs/bilder/karte_kacheln.png`, wenn der Lauf im Projektordner startet; ohne Angabe nimmt der Lauf das Profil `DB02` |
 | `Phase18Check` | Zeitstufen: Die Datenbank verdichtet alle neun Stufen für DATE mit und ohne Uhrzeit und TIMESTAMP über 1500 erzeugte Zeilen (Jahreswechsel mit KW 53 und KW 1), das Programm rechnet sie ganz geladen nach; sechs Kreuztabellen nach Quartal, Wochentag, Monat im Jahr, Woche, Tag und Stunde; sechs Diagramme mit kleinen Bildern (NULL, „Übrige", Mittelwert, mit Aufteilen) gegen den Speicher; Woche und Wochentag unter dem NLS-Gebiet AMERICA | nichts; stellt nur das NLS-Gebiet der eigenen Sitzung kurz um und zurück; ohne Angabe nimmt der Lauf das Profil `DB02` |
 
 ---
@@ -664,6 +691,7 @@ Alles liegt unter `com.dan.oradev`; Bezeichner sind englisch, Kommentare und Obe
 | `meta` | Katalogabfragen und Objektansichten |
 | `profile` | Spaltenprofil: Abfragen auf Statistik und zum Zählen, Lesen der Antworten (Grenzen aus `LOW_VALUE`/`HIGH_VALUE`, Histogramme), Ansicht mit Liste und Bild; Schema-Profil: Abfrage je Schema, Skript `DBMS_STATS`, Bojenfeld, Ansicht und ihre Verwaltung |
 | `geo`, `map`, `spatial` | Lesen von `SDO_GEOMETRY`, Karte mit Ebenen für Geometrien und Raster, Werkzeuge |
+| `tiles` | Kachelhintergrund: Kachelrechnung, Quelle mit Vorlage und User-Agent, Zwischenspeicher auf der Platte, Abruf im Hintergrund, Dialog der Adresse |
 | `chart` | Vorschlag aus den Spalten, Zeitstufen, Rechenkern mit Kreuztabelle und kleinen Bildern, Klassen des Histogramms, verdichtende und zählende Abfrage, die elf Darstellungen um FStyle-Komponenten, Raster der kleinen Bilder, Diagramm-Ansicht, Kopplung an die Grids |
 | `gdal` | GDAL-Installationen finden und prüfen, Umgebung je Lauf, Prozesslauf mit Fortschritt, JSON-Leser |
 | `raster` | Datei-Auskunft, TIFF-Kopf, SQL für GeoRaster, Plan und Ausführung eines Imports, Werkzeugkasten; Zellen lesen aus GeoRaster und TIFF, Farbverlauf und Schummerung |
@@ -689,9 +717,14 @@ und Schnipsel, die etwas ändern, erzeugen Text; PowerShell-Rezepte dieser Art t
 
 ## Grenzen
 
-- **Karte:** kein Kachelhintergrund, nur eine grobe Küstenlinie zur Orientierung. Geometrien verschiedener
-  Koordinatensysteme werden nicht am Bildschirm umgerechnet; dafür gibt es das Werkzeug „Umrechnen". Gemessen wird
-  auf der Kugel.
+- **Karte:** Geometrien verschiedener Koordinatensysteme werden nicht am Bildschirm umgerechnet; dafür gibt es das
+  Werkzeug „Umrechnen". Gemessen wird auf der Kugel.
+- **Kachelhintergrund:** nur unter Länge/Breite und Web-Mercator (3857); unter UTM und anderen ebenen Systemen gibt
+  es keine Kacheln (dort hilft „Umrechnen" nach 8307). Nur Rasterkacheln im Web-Mercator-Raster (`{z}/{x}/{y}`), keine
+  Vektorkacheln, kein WMS. Ohne Netz zeigt die Karte nur, was schon im Zwischenspeicher liegt; Gebiete vorab
+  herunterladen gibt es nicht, weil die Nutzungsregeln von OpenStreetMap es verbieten. Jenseits von 85° Breite zeichnet
+  die Karte nicht. Die Karte zoomt stufenlos, die Kacheln in Stufen: Zwischen zwei Stufen sind sie etwas vergrößert
+  oder verkleinert.
 - **Raster auf der Karte:** Raster werden nicht am Bildschirm umgerechnet: Ein GeoRaster in einem anderen
   Koordinatensystem als die Karte wird nicht dargestellt (Dateien rechnet GDAL um). Jedes Raster liegt
   achsparallel in seiner Ausdehnung; ein gedrehtes, nicht entzerrtes läge schief. Der Farbverlauf spannt sich

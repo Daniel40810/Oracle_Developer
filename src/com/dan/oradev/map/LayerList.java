@@ -4,6 +4,7 @@ import com.dan.fstyle.FColors;
 import com.dan.fstyle.FFontRole;
 import com.dan.oradev.app.OraLook;
 import com.dan.oradev.raster.RasterStyle;
+import com.dan.oradev.tiles.Basemap;
 
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -24,9 +25,11 @@ import javax.swing.JPopupMenu;
 
 /**
  * Ebenenliste unter der Karte, oberste Ebene zuerst: erst die Geometrien,
- * darunter die Raster. Das Kästchen links blendet ein und aus, das Kreuz
- * rechts entfernt, ein Doppelklick zoomt auf die Ebene. Rasterebenen haben
- * ein Menü (Rechtsklick) für Farbverlauf, Schummerung und Deckkraft.
+ * darunter die Raster, zuunterst der Kachelhintergrund. Das Kästchen links
+ * blendet ein und aus, das Kreuz rechts entfernt, ein Doppelklick zoomt auf
+ * die Ebene. Rasterebenen haben ein Menü (Rechtsklick) für Farbverlauf,
+ * Schummerung und Deckkraft; der Hintergrund hat statt des Kreuzes einen
+ * Regler fürs Abdunkeln und ein Menü für Adresse und Zwischenspeicher.
  */
 public final class LayerList extends JComponent implements MapModel.Listener {
 
@@ -34,6 +37,8 @@ public final class LayerList extends JComponent implements MapModel.Listener {
     private static final int ROW = 28;
     private static final int LEFT = 34;
     private static final int RIGHT = 30;
+    /** Breite des Reglers fürs Abdunkeln in der Zeile des Hintergrunds. */
+    private static final int SLIDER = 84;
 
     private final transient MapModel model;
     private transient Consumer<MapLayer> zoom;
@@ -41,11 +46,15 @@ public final class LayerList extends JComponent implements MapModel.Listener {
     private transient Consumer<RasterLayer> rasterZoom;
     private transient Consumer<String> scriptTarget;
     private transient Consumer<MapLayer> export;
+    private transient Runnable sourceEditor;
+    private transient Consumer<String> linkHandler;
     private int hoverRow = -1;
+    private boolean sliding;
 
     public LayerList(MapModel model) {
         this.model = model;
         model.addListener(this);
+        model.getBasemap().addListener(this::repaint);
         MouseAdapter mouse = new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
@@ -58,8 +67,16 @@ public final class LayerList extends JComponent implements MapModel.Listener {
 
             @Override
             public void mouseReleased(MouseEvent e) {
+                sliding = false;
                 if (e.isPopupTrigger()) {
                     menu(e.getX(), e.getY());
+                }
+            }
+
+            @Override
+            public void mouseDragged(MouseEvent e) {
+                if (sliding) {
+                    slide(e.getX());
                 }
             }
 
@@ -107,13 +124,74 @@ public final class LayerList extends JComponent implements MapModel.Listener {
         return !model.fits(l) && l.getSrid() != 0 && model.hasSpace() && model.getSrid() != 0;
     }
 
-    /** Die Ebenen in Anzeigereihenfolge, oberste zuerst: Geometrien, dann Raster. */
+    /** Die Ebenen in Anzeigereihenfolge, oberste zuerst: Geometrien, dann Raster, zuunterst der Hintergrund. */
     private List<Object> rows() {
         List<Object> out = new ArrayList<Object>(model.getLayers());
         Collections.reverse(out);
         List<RasterLayer> rasters = new ArrayList<RasterLayer>(model.getRasters());
         Collections.reverse(rasters);
         out.addAll(rasters);
+        if (!out.isEmpty()) {
+            out.add(model.getBasemap());
+        }
+        return out;
+    }
+
+    /** Wer die Adresse der Kacheln abfragt (Dialog) und wer eine Webseite öffnet. */
+    public void setBasemapActions(Runnable sourceEditor, Consumer<String> linkHandler) {
+        this.sourceEditor = sourceEditor;
+        this.linkHandler = linkHandler;
+    }
+
+    /** Zeile des Hintergrunds in der Liste oder -1, solange die Liste leer ist (für Tests). */
+    public int basemapRow() {
+        return rows().indexOf(model.getBasemap());
+    }
+
+    /** Linker Rand des Reglers fürs Abdunkeln (für Tests). */
+    public int sliderX() {
+        return getWidth() - SLIDER - 12;
+    }
+
+    /** Breite des Reglers (für Tests). */
+    public int sliderWidth() {
+        return SLIDER;
+    }
+
+    private boolean sliderShown() {
+        return model.getBasemap().isEnabled() && model.tileSpace() != null;
+    }
+
+    private void slide(int x) {
+        double f = (x - sliderX()) / (double) SLIDER;
+        model.getBasemap().setDim((int) Math.round(Math.max(0, Math.min(1, f)) * 100));
+    }
+
+    /** Die Einträge des Menüs des Hintergrunds, als Beschriftung und Aktion; {@code null} trennt Gruppen. */
+    public List<Object[]> basemapActions() {
+        final Basemap b = model.getBasemap();
+        List<Object[]> out = new ArrayList<Object[]>();
+        out.add(new Object[] {b.isEnabled() ? "Kacheln ausblenden" : "Kacheln einblenden", (Runnable) () -> b.setEnabled(!b.isEnabled())});
+        out.add(null);
+        int[] steps = {0, 30, 60, 85};
+        String[] names = {"Originalfarben", "Leicht abgedunkelt", "Abgedunkelt", "Stark abgedunkelt"};
+        for (int i = 0; i < steps.length; i++) {
+            final int p = steps[i];
+            out.add(new Object[] {(b.getDim() == p ? "● " : "○ ") + names[i] + (p == 0 ? "" : " (" + p + " %)"), (Runnable) () -> b.setDim(p)});
+        }
+        out.add(null);
+        if (sourceEditor != null) {
+            out.add(new Object[] {"Adresse der Kacheln …", sourceEditor});
+        }
+        if (b.isOffline() || b.isBlocked() || !b.getProblem().isEmpty()) {
+            out.add(new Object[] {"Jetzt wieder versuchen", (Runnable) b::retry});
+        }
+        out.add(new Object[] {"Zwischenspeicher dieser Quelle leeren", (Runnable) b::clearCache});
+        if (linkHandler != null) {
+            out.add(null);
+            out.add(new Object[] {"Namensnennung und Lizenz (openstreetmap.org)",
+                (Runnable) () -> linkHandler.accept(com.dan.oradev.tiles.TileSource.COPYRIGHT_PAGE)});
+        }
         return out;
     }
 
@@ -179,8 +257,9 @@ public final class LayerList extends JComponent implements MapModel.Listener {
             return;
         }
         JPopupMenu menu = OraLook.popup();
-        for (Object[] a : rows.get(r) instanceof RasterLayer ? rasterActions((RasterLayer) rows.get(r))
-                : layerActions((MapLayer) rows.get(r))) {
+        Object row = rows.get(r);
+        for (Object[] a : row instanceof Basemap ? basemapActions() : row instanceof RasterLayer ? rasterActions((RasterLayer) row)
+                : layerActions((MapLayer) row)) {
             if (a == null) {
                 menu.addSeparator();
             } else {
@@ -195,6 +274,16 @@ public final class LayerList extends JComponent implements MapModel.Listener {
         List<Object> rows = rows();
         int r = y / ROW;
         if (y < 0 || r >= rows.size()) {
+            return;
+        }
+        if (rows.get(r) instanceof Basemap) {
+            Basemap b = (Basemap) rows.get(r);
+            if (x < LEFT) {
+                b.setEnabled(!b.isEnabled());
+            } else if (sliderShown() && x >= sliderX() - 6 && x <= sliderX() + SLIDER + 6) {
+                sliding = true;
+                slide(x);
+            }
             return;
         }
         if (rows.get(r) instanceof RasterLayer) {
@@ -276,7 +365,12 @@ public final class LayerList extends JComponent implements MapModel.Listener {
 
     @Override
     public Dimension getPreferredSize() {
-        return new Dimension(200, (model.getLayers().size() + model.getRasters().size()) * ROW);
+        return new Dimension(200, rows().size() * ROW);
+    }
+
+    /** Text rechts in der Zeile des Hintergrunds. */
+    public String stateText(Basemap b) {
+        return b.stateText(model.tileSpace() != null, model.spaceText());
     }
 
     @Override
@@ -301,6 +395,10 @@ public final class LayerList extends JComponent implements MapModel.Listener {
             List<Object> rows = rows();
             for (int r = 0; r < rows.size(); r++) {
                 int y = r * ROW;
+                if (rows.get(r) instanceof Basemap) {
+                    paintBasemapRow(g2, (Basemap) rows.get(r), r, y, w);
+                    continue;
+                }
                 final RasterLayer raster = rows.get(r) instanceof RasterLayer ? (RasterLayer) rows.get(r) : null;
                 final MapLayer l = raster == null ? (MapLayer) rows.get(r) : null;
                 boolean fits = raster != null ? model.fits(raster) && raster.getProblem().isEmpty() : model.fits(l);
@@ -361,6 +459,67 @@ public final class LayerList extends JComponent implements MapModel.Listener {
             }
         } finally {
             g2.dispose();
+        }
+    }
+
+    private void paintBasemapRow(Graphics2D g2, Basemap b, int r, int y, int w) {
+        boolean supported = model.tileSpace() != null;
+        boolean on = b.isEnabled();
+        if (r == hoverRow) {
+            g2.setColor(FColors.withAlpha(OraLook.primary(), 26));
+            g2.fillRect(0, y, w, ROW);
+        }
+        g2.setColor(OraLook.hairline());
+        g2.drawLine(0, y, w, y);
+        // Kästchen: vier Kacheln, gefüllt = an
+        Color c = OraLook.accent();
+        for (int i = 0; i < 4; i++) {
+            int qx = 12 + (i % 2) * 7;
+            int qy = y + 8 + (i / 2) * 7;
+            if (on && supported) {
+                g2.setColor(FColors.withAlpha(c, i == 0 || i == 3 ? 230 : 150));
+                g2.fillRect(qx, qy, 6, 6);
+            } else {
+                g2.setColor(FColors.withAlpha(c, on ? 120 : 150));
+                g2.drawRect(qx, qy, 5, 5);
+            }
+        }
+        g2.setFont(OraLook.font(FFontRole.BODY));
+        FontMetrics fm = g2.getFontMetrics();
+        int base = y + (ROW + fm.getAscent() - fm.getDescent()) / 2;
+        String name = b.getSource().getName();
+        g2.setColor(on ? OraLook.text() : OraLook.muted());
+        g2.drawString(name, LEFT, base);
+        int nameEnd = LEFT + fm.stringWidth(name) + 12;
+        boolean slider = on && supported;
+        int right = slider ? sliderX() - 14 : w - 12;
+        g2.setFont(OraLook.font(FFontRole.CAPTION));
+        FontMetrics cf = g2.getFontMetrics();
+        String state = stateText(b);
+        int avail = right - nameEnd;
+        while (state.length() > 4 && cf.stringWidth(state) > avail) {
+            state = state.substring(0, state.length() - 2) + "…";
+        }
+        if (cf.stringWidth(state) <= avail) {
+            boolean trouble = on && (!supported || b.isOffline() || b.isBlocked());
+            g2.setColor(trouble ? OraLook.warn() : OraLook.muted());
+            g2.drawString(state, right - cf.stringWidth(state), base);
+        }
+        if (slider) {
+            // Regler fürs Abdunkeln: links hell (Original), rechts dunkel
+            int sx = sliderX();
+            int my = y + ROW / 2;
+            g2.setStroke(new BasicStroke(3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g2.setColor(FColors.withAlpha(OraLook.muted(), 90));
+            g2.drawLine(sx, my, sx + SLIDER, my);
+            int kx = sx + Math.round(SLIDER * b.getDim() / 100f);
+            g2.setColor(FColors.withAlpha(OraLook.primary(), 200));
+            g2.drawLine(sx, my, kx, my);
+            g2.setStroke(new BasicStroke(1.4f));
+            g2.setColor(OraLook.surface());
+            g2.fillOval(kx - 6, my - 6, 12, 12);
+            g2.setColor(OraLook.primary());
+            g2.drawOval(kx - 6, my - 6, 12, 12);
         }
     }
 }

@@ -416,6 +416,9 @@ public final class MainWindow implements ConnectionsView.Actions {
         });
         mapView.getCanvas().setViewListener(spatialView::viewChanged);
         mapView.getCanvas().setContextHandler(this::mapMenu);
+        restoreBasemap();
+        mapView.getCanvas().setLinkHandler(this::openLink);
+        mapView.getLayerList().setBasemapActions(this::editTileSource, this::openLink);
         mapView.getLayerList().setFix(this::offerTransform);
         mapView.getLayerList().setExport(layer -> openVectorExport(layer.getCursor(), layer.getName(), true));
         mapView.getLayerList().setScriptTarget(sql -> {
@@ -665,6 +668,16 @@ public final class MainWindow implements ConnectionsView.Actions {
             }
         });
         neu("map.clear", "Karte", "Karte leeren", null, () -> mapView.getModel().clear());
+        neu("map.tiles", "Karte", "Kachelhintergrund (OpenStreetMap)", null, () -> {
+            com.dan.oradev.tiles.Basemap b = mapView.getModel().getBasemap();
+            b.setEnabled(!b.isEnabled());
+            if (b.isEnabled()) {
+                openView(VIEW_MAP);
+                status.setMessage(mapView.getModel().tileSpace() != null ? "Kachelhintergrund an: " + b.getSource().getHost()
+                        : "Kachelhintergrund an; er erscheint unter Daten in Länge/Breite oder SRID 3857");
+            }
+        }).schalter(() -> mapView.getModel().getBasemap().isEnabled())
+                .hilfe("Kacheln von OpenStreetMap unter den Ebenen der Karte; nur für den gezeigten Ausschnitt, mit Zwischenspeicher");
         neu("map.measure", "Karte", "Messen", "ctrl M", () -> {
             openView(VIEW_MAP);
             mapView.getCanvas().setMeasuring(!mapView.getCanvas().isMeasuring());
@@ -1268,6 +1281,67 @@ public final class MainWindow implements ConnectionsView.Actions {
         status.setMessage(layer.getName() + " lässt sich nach SRID " + srid + " umrechnen: „Ausführen“ im Werkzeug");
     }
 
+    // ------------------------------------------------------------------ Kachelhintergrund
+
+    /** Stellt den Kachelhintergrund her, wie er beim letzten Beenden war; beim ersten Mal ist er aus. */
+    private void restoreBasemap() {
+        com.dan.oradev.tiles.Basemap b = mapView.getModel().getBasemap();
+        String address = settings.get("karte.kacheln.adresse", "");
+        try {
+            b.setSource(com.dan.oradev.tiles.TileSource.of(address));
+        } catch (IllegalArgumentException ex) {
+            status.setMessage("Adresse der Kacheln verworfen (" + ex.getMessage() + "); es gilt OpenStreetMap");
+        }
+        b.setDim(settings.getInt("karte.kacheln.dunkel", 60));
+        b.setEnabled(settings.getInt("karte.kacheln", 0) == 1);
+    }
+
+    private void saveBasemap() {
+        com.dan.oradev.tiles.Basemap b = mapView.getModel().getBasemap();
+        settings.putInt("karte.kacheln", b.isEnabled() ? 1 : 0);
+        settings.putInt("karte.kacheln.dunkel", b.getDim());
+        settings.put("karte.kacheln.adresse", b.getSource().isOsm() ? "" : b.getSource().getTemplate());
+    }
+
+    /** Fragt die Adresse der Kacheln ab und übernimmt sie. */
+    private void editTileSource() {
+        com.dan.oradev.tiles.Basemap b = mapView.getModel().getBasemap();
+        com.dan.oradev.tiles.TileSource next = com.dan.oradev.tiles.TileSourceDialog.ask(frame, b.getSource());
+        if (next != null && !next.equals(b.getSource())) {
+            b.setSource(next);
+            status.setMessage("Kacheln kommen jetzt von " + next.getHost() + (next.isOsm() ? " (Standard)" : ""));
+        }
+    }
+
+    /** Öffnet eine Webseite im Browser des Systems. */
+    private void openLink(String address) {
+        try {
+            if (java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.BROWSE)) {
+                java.awt.Desktop.getDesktop().browse(java.net.URI.create(address));
+                status.setMessage("Im Browser geöffnet: " + address);
+                return;
+            }
+        } catch (IOException | RuntimeException ex) {
+            status.setMessage("Browser nicht erreichbar (" + ex.getMessage() + "): " + address);
+            return;
+        }
+        status.setMessage("Kein Browser erreichbar: " + address);
+    }
+
+    /** Die Seite von OpenStreetMap, auf der man einen Fehler in der Karte meldet, für die Mitte des Ausschnitts. */
+    public String fixTheMapAddress() {
+        com.dan.oradev.tiles.TileMath.Space space = mapView.getModel().tileSpace();
+        double[] c = mapView.getCanvas().getCenterPoint();
+        if (space == null || c == null) {
+            return null;
+        }
+        double[] ll = space == com.dan.oradev.tiles.TileMath.Space.GEO ? c
+                : com.dan.oradev.tiles.TileMath.toLonLat(space, c[0], c[1]);
+        int zoom = Math.max(1, Math.min(19, mapView.getModel().getBasemap().getLastZoom()));
+        return String.format(java.util.Locale.ROOT, "https://www.openstreetmap.org/fixthemap?lat=%.5f&lon=%.5f&zoom=%d", ll[1], ll[0],
+                zoom);
+    }
+
     /** Rechtsklick auf die Karte. */
     private void mapMenu(java.awt.Point at, Object[] hit) {
         JPopupMenu menu = OraLook.popup();
@@ -1284,6 +1358,12 @@ public final class MainWindow implements ConnectionsView.Actions {
         menu.add(OraLook.menuItem(mapView.getCanvas().isMeasuring() ? "Messen beenden" : "Messen",
                 () -> mapView.getCanvas().setMeasuring(!mapView.getCanvas().isMeasuring())));
         menu.add(OraLook.menuItem("Alles zeigen", () -> mapView.getCanvas().fit()));
+        final String fix = mapView.getModel().getBasemap().isEnabled() && mapView.getModel().getBasemap().getSource().isOsm()
+                ? fixTheMapAddress() : null;
+        if (fix != null) {
+            menu.addSeparator();
+            menu.add(OraLook.menuItem("Fehler in der Karte melden (openstreetmap.org) …", () -> openLink(fix)));
+        }
         menu.show(mapView.getCanvas(), at.x, at.y);
     }
 
@@ -1875,6 +1955,7 @@ public final class MainWindow implements ConnectionsView.Actions {
             cockpitView.saveState(settings);
             settings.putInt("grid.datenbalken", DataBars.isEnabled() ? 1 : 0);
             settings.putInt("schema.bild", SchemaProfileView.isPictureDefault() ? 1 : 0);
+            saveBasemap();
             settings.put("theme", Thema.aktuell().schluessel());
             settings.putInt("window.width", frame.getWidth());
             settings.putInt("window.height", frame.getHeight());
@@ -1891,6 +1972,7 @@ public final class MainWindow implements ConnectionsView.Actions {
             System.err.println("Einstellungen nicht gespeichert: " + ex.getMessage());
         }
         sheets.shutdown();
+        mapView.getModel().getBasemap().shutdown();
         psSession.shutdown();
         manager.shutdown();
         if (tasten != null) {

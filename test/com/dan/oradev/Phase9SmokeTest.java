@@ -866,8 +866,9 @@ public final class Phase9SmokeTest {
             photo[0] = model.showRaster("raster:5", "Luftbild", s5);
         });
         waitFor(() -> photo[0].getOverview() != null && !photo[0].isLoading(), 5000);
+        // seit Phase 19 steht zuunterst noch die Zeile des Kachelhintergrunds
         check("Ebenenliste: Geometrien oben, darunter die Raster, das zuletzt geladene zuerst", list.rowOf(photo[0]) == 1 && list.rowOf(l[0]) == 2
-                && list.getPreferredSize().height == 3 * 28);
+                && list.getPreferredSize().height == 4 * 28 && list.basemapRow() == 3);
         check("Die Zeile eines Rasters sagt, was es ist", list.stateText(l[0]).equals("2400 × 1600 · 1 Band Float32 · SRID 25832 · 2 Pyramidenstufen")
                 && list.stateText(photo[0]).startsWith("300 × 200 · 3 Bänder Byte"));
         ui(() -> list.press(15, 1 * 28 + 10, 1));

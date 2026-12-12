@@ -2,6 +2,8 @@ package com.dan.oradev.map;
 
 import com.dan.oradev.raster.RasterSource;
 import com.dan.oradev.sql.ResultCursor;
+import com.dan.oradev.tiles.Basemap;
+import com.dan.oradev.tiles.TileMath;
 
 import java.awt.Color;
 import java.util.ArrayList;
@@ -32,6 +34,41 @@ public final class MapModel {
     private MapLayer selectedLayer;
     private int selectedRow = -1;
     private int colorIndex;
+    private final Basemap basemap;
+
+    public MapModel() {
+        this(new Basemap());
+    }
+
+    /** Ein Modell mit eigenem Kachelhintergrund (Tests: eigener Zwischenspeicher, eigener Server). */
+    public MapModel(Basemap basemap) {
+        this.basemap = basemap;
+    }
+
+    /** Der Kachelhintergrund; er liegt unter allen Ebenen und bleibt beim Leeren der Karte. */
+    public Basemap getBasemap() {
+        return basemap;
+    }
+
+    /**
+     * Wie die Kacheln zu den Koordinaten der Karte stehen: Länge/Breite (in
+     * Mercator gezeichnet) oder Web-Mercator in Metern; {@code null}, wenn die
+     * Karte kein System hat oder ein anderes ebenes (dort gibt es keine Kacheln).
+     */
+    public TileMath.Space tileSpace() {
+        if (!hasSpace()) {
+            return null;
+        }
+        if (isGeodetic()) {
+            return TileMath.Space.GEO;
+        }
+        return TileMath.isWebMercator(getSrid()) ? TileMath.Space.WEB_MERCATOR : null;
+    }
+
+    /** {@code true}, wenn die Liste der Ebenen etwas zeigt (dann steht auch der Hintergrund darin). */
+    public boolean isEmpty() {
+        return layers.isEmpty() && rasters.isEmpty();
+    }
 
     public void addListener(Listener l) {
         listeners.add(l);

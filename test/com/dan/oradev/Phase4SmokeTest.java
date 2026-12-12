@@ -469,7 +469,8 @@ public final class Phase4SmokeTest {
 
             LayerList list = view.getLayerList();
             list.setSize(640, list.getPreferredSize().height);
-            check("Ebenenliste: eine Zeile je Ebene, Zustand in Worten", list.getPreferredSize().height == 3 * 28
+            // seit Phase 19 steht zuunterst noch die Zeile des Kachelhintergrunds
+            check("Ebenenliste: eine Zeile je Ebene, Zustand in Worten", list.getPreferredSize().height == 4 * 28
                     && list.stateText(n).equals("3 Geometrien") && list.stateText(l).equals("3 Geometrien"));
             BufferedImage li = new BufferedImage(640, 84, BufferedImage.TYPE_INT_ARGB);
             Graphics2D lg = li.createGraphics();
