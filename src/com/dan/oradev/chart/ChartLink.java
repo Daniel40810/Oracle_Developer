@@ -148,6 +148,15 @@ public final class ChartLink {
             int[] rows = data.getRows(category);
             current.selectRows(rows);
             String what = (data.getCategoryName().isEmpty() ? "" : data.getCategoryName() + " = ") + data.getCategory(category);
+            if (data.getBins() != null) {
+                // eine Klasse reicht von ihrer unteren Grenze bis unter die obere
+                what = data.getCategoryName() + " von " + ChartBins.plain(data.getBins().edge(category)) + " bis unter "
+                        + ChartBins.plain(data.getBins().edge(category + 1));
+            } else if (data.getSpec().getKind().isRowLevel() && rows.length == 1) {
+                // ein Punkt ist eine Zeile
+                host.status("Zeile " + (rows[0] + 1) + " im Grid gewählt" + (data.getSpec().getCategory() < 0 ? "" : "  ·  " + what));
+                return;
+            }
             if (rows.length == 0) {
                 host.status(what + ": Von diesen Zeilen ist noch keine geladen. „Alle laden“ im Grid holt sie.");
             } else {

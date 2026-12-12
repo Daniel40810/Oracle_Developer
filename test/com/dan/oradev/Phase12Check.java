@@ -335,7 +335,7 @@ public final class Phase12Check {
         check("Die Notizen nennen, was gekürzt wurde: " + db[8].getNote() + " | " + db[16].getNote(),
                 db[8].getNote().endsWith("die letzten 366 von 900") && db[16].getNote().endsWith("die größten 8 von 13, der Rest zusammengefasst")
                 && db[17].getNote().endsWith("die größten 9 von 13") && db[14].getNote().contains("die letzten 24 von 260")
-                && db[2].getNote().endsWith("negative Werte stehen bei 0") && !db[3].getNote().contains("negativ"));
+                && !db[2].getNote().contains("negativ") && db[2].hasNegatives() && !db[3].hasNegatives());
     }
 
     private static ChartSpec basis(ChartSpec s, ChartBasis b) {

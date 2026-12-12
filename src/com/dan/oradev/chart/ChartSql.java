@@ -45,6 +45,32 @@ public final class ChartSql {
         return "TO_CHAR(" + value + ", '" + b.getFormat() + "')";
     }
 
+    private static String inner(ResultCursor cursor) {
+        // Die Abfrage steht auf eigenen Zeilen: Ein Zeilenkommentar an ihrem Ende darf die Klammer nicht verschlucken
+        return "\n  FROM (\n" + cursor.getStatement().getText().trim() + "\n) " + ALIAS;
+    }
+
+    /**
+     * Fragt für ein Histogramm nach dem Wertebereich einer Zahlenspalte:
+     * kleinster und größter Wert, Zahl der Werte, Zahl der Zeilen, Mittelwert.
+     */
+    public static String range(ResultCursor cursor, int column) {
+        String c = column(cursor, column);
+        return "SELECT MIN(" + c + "), MAX(" + c + "), COUNT(" + c + "), COUNT(*), AVG(" + c + ")" + inner(cursor);
+    }
+
+    /**
+     * Zählt die Werte je Klasse eines Histogramms: erste Spalte die Nummer
+     * der Klasse ab 0, zweite die Zahl der Werte.
+     */
+    public static String histogram(ResultCursor cursor, ChartBins bins) {
+        String c = column(cursor, bins.getColumn());
+        String lower = ChartBins.plain(bins.getLower());
+        String k = "FLOOR((" + c + " - " + (lower.startsWith("-") ? "(" + lower + ")" : lower) + ") / "
+                + ChartBins.plain(bins.getStep()) + ")";
+        return "SELECT " + k + " AS K, COUNT(*) AS V1" + inner(cursor) + "\n WHERE " + c + " IS NOT NULL\n GROUP BY " + k;
+    }
+
     /**
      * Die verdichtende Abfrage: erste Spalte der Schlüssel der Kategorie
      * (ohne Kategorie eine Konstante), danach je Reihe ein Wert.
@@ -64,8 +90,7 @@ public final class ChartSql {
         for (int i = 0; i < vals.length; i++) {
             sb.append(", ").append(agg.getFunction()).append('(').append(column(cursor, vals[i])).append(") AS V").append(i + 1);
         }
-        // Die Abfrage steht auf eigenen Zeilen: Ein Zeilenkommentar an ihrem Ende darf die Klammer nicht verschlucken
-        sb.append("\n  FROM (\n").append(cursor.getStatement().getText().trim()).append("\n) ").append(ALIAS);
+        sb.append(inner(cursor));
         if (key != null) {
             sb.append("\n GROUP BY ").append(key);
         }

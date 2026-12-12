@@ -56,9 +56,13 @@ public final class ChartView extends JPanel {
     private final FComboBox aggBox = new FComboBox(ChartAgg.values());
     private final FComboBox bucketBox = new FComboBox(ChartBucket.values());
     private final FComboBox basisBox = new FComboBox(ChartBasis.values());
+    private final FComboBox binsBox = new FComboBox(new Object[] {"Klassen: automatisch", "etwa 10 Klassen",
+        "etwa 20 Klassen", "etwa 40 Klassen"});
+    private static final int[] BINS = {0, 10, 20, 40};
     private final JPanel header = new JPanel(new BorderLayout());
     private final WrapRow controls = new WrapRow();
     private final JLabel categoryLabel = new JLabel("Kategorie");
+    private FButton imageButton;
     private final JPanel stage = new JPanel(new BorderLayout());
     private final JLabel empty = new JLabel(EMPTY_TEXT, SwingConstants.CENTER);
     private final JPanel footer = new JPanel(new BorderLayout());
@@ -113,7 +117,10 @@ public final class ChartView extends JPanel {
         controls.add(categoryBox);
         controls.add(aggBox);
         controls.add(bucketBox);
+        controls.add(binsBox);
         controls.add(basisBox);
+        imageButton = button("Bild", this::imageMenu);
+        imageButton.setToolTipText("Das Diagramm als PNG speichern oder in die Zwischenablage legen");
         button("Neu lesen", this::reread).setToolTipText("Liest die Zahlen neu, auch die aus der Datenbank");
         button("Vorschlag", this::suggest).setToolTipText("Zurück zu dem Diagramm, das das Programm für dieses Ergebnis vorschlägt");
         controls.setBorder(BorderFactory.createEmptyBorder(4, 0, 4, 0));
@@ -121,6 +128,7 @@ public final class ChartView extends JPanel {
         aggBox.addActionListener(e -> controlChanged());
         bucketBox.addActionListener(e -> controlChanged());
         basisBox.addActionListener(e -> controlChanged());
+        binsBox.addActionListener(e -> controlChanged());
         header.add(kinds, BorderLayout.NORTH);
         header.add(controls, BorderLayout.CENTER);
 
@@ -313,6 +321,7 @@ public final class ChartView extends JPanel {
         spec.setAgg((ChartAgg) aggBox.getSelectedItem());
         spec.setBucket((ChartBucket) bucketBox.getSelectedItem());
         spec.setBasis((ChartBasis) basisBox.getSelectedItem());
+        spec.setBins(BINS[Math.max(0, binsBox.getSelectedIndex())]);
         reload();
     }
 
@@ -324,16 +333,29 @@ public final class ChartView extends JPanel {
             categoryBox.setEnabled(on);
             aggBox.setEnabled(on);
             basisBox.setEnabled(on);
-            boolean time = on && spec.getCategory() >= 0
+            ChartKind kind = on ? spec.getKind() : ChartKind.BALKEN;
+            boolean time = on && !kind.isRowLevel() && !kind.isDistribution() && spec.getCategory() >= 0
                     && ChartAdvisor.role(cursor.getColumns().get(spec.getCategory())) == Role.DATUM;
-            boolean wasVisible = bucketBox.isVisible();
+            String shape = bucketBox.isVisible() + "/" + aggBox.isVisible() + "/" + binsBox.isVisible() + "/"
+                    + categoryBox.isVisible() + "/" + categoryLabel.getText();
             bucketBox.setVisible(time);
+            // ein Streudiagramm verdichtet nicht, ein Histogramm zählt Klassen: Was nicht gilt, steht nicht da
+            aggBox.setVisible(!kind.isRowLevel() && !kind.isDistribution());
+            binsBox.setVisible(kind.isDistribution());
+            categoryBox.setVisible(!kind.isDistribution());
+            categoryLabel.setVisible(!kind.isDistribution());
+            categoryLabel.setText(kind.isRowLevel() ? "Gruppe" : "Kategorie");
             if (on) {
                 kinds.select(spec.getKind().ordinal());
                 categoryBox.setSelectedIndex(Math.max(0, categoryColumns.indexOf(Integer.valueOf(spec.getCategory()))));
                 aggBox.setSelectedItem(ChartCompute.effectiveAgg(spec));
                 bucketBox.setSelectedItem(spec.getBucket());
                 basisBox.setSelectedItem(spec.getBasis());
+                int bi = 0;
+                for (int i = 0; i < BINS.length; i++) {
+                    bi = BINS[i] == spec.getBins() ? i : bi;
+                }
+                binsBox.setSelectedIndex(bi);
                 List<Integer> numbers = ChartAdvisor.numbers(cursor);
                 List<String> names = new ArrayList<String>();
                 for (int n : numbers) {
@@ -342,11 +364,15 @@ public final class ChartView extends JPanel {
                 strip.setColumns(numbers, names, spec.getValues(), spec.getKind().getMaxSeries(),
                         numbers.isEmpty() ? "Keine Zahlenspalte: Es werden Zeilen gezählt"
                                 : "Keine Zahlenspalte gewählt: Es werden Zeilen gezählt");
+                strip.setToolTipText(kind.isRowLevel() ? "Die erste gewählte Spalte geht nach rechts, die zweite nach oben"
+                        : kind == ChartKind.EISBERG ? "Die erste gewählte Spalte liegt über, die zweite unter der Wasserlinie" : null);
             } else {
                 strip.setColumns(new ArrayList<Integer>(), new ArrayList<String>(), new int[0], 1, "");
             }
-            if (wasVisible != time) {
+            if (!shape.equals(bucketBox.isVisible() + "/" + aggBox.isVisible() + "/" + binsBox.isVisible() + "/"
+                    + categoryBox.isVisible() + "/" + categoryLabel.getText())) {
                 controls.revalidate();
+                controls.repaint();
             }
         } finally {
             updating = false;
@@ -369,6 +395,32 @@ public final class ChartView extends JPanel {
         int[] out = new int[keep.size()];
         for (int i = 0; i < out.length; i++) {
             out[i] = keep.get(i);
+        }
+        // Streuung und Histogramm leben von Zahlenspalten: fehlende nimmt das Programm selbst dazu
+        int wanted = spec.getKind().isRowLevel() ? 2 : spec.getKind().isDistribution() ? 1 : 0;
+        if (out.length < wanted) {
+            List<Integer> have = new ArrayList<Integer>();
+            for (int v : out) {
+                have.add(Integer.valueOf(v));
+            }
+            List<Integer> numbers = ChartAdvisor.numbers(cursor);
+            // erst die Messwerte, dann notfalls auch Schlüssel
+            for (int pass = 0; pass < 2 && have.size() < wanted; pass++) {
+                for (int n : numbers) {
+                    boolean key = ChartAdvisor.keyLike(cursor.getColumns().get(n));
+                    if (have.size() < wanted && !have.contains(Integer.valueOf(n)) && n != spec.getCategory() && (pass == 1 || !key)) {
+                        have.add(Integer.valueOf(n));
+                    }
+                }
+            }
+            out = new int[have.size()];
+            for (int i = 0; i < out.length; i++) {
+                out[i] = have.get(i);
+            }
+            if (out.length == 0) {
+                // gar keine Zahlenspalte: Dann bleibt nur das Zählen als Balken
+                spec.setKind(ChartKind.BALKEN);
+            }
         }
         spec.setValues(out);
         if (out.length == 0) {
@@ -466,6 +518,8 @@ public final class ChartView extends JPanel {
             extra = "  ·  für eine Kurve zu wenig Punkte, deshalb Balken";
         } else if (kind == ChartKind.EISBERG && d.getSeriesCount() < 2) {
             extra = "  ·  eine zweite Zahlenspalte käme unter die Wasserlinie";
+        } else if (kind == ChartKind.STREUUNG && d.getSeriesCount() < 2) {
+            extra = "  ·  mit einer zweiten Zahlenspalte stünde sie nach oben, die erste nach rechts";
         }
         data = d;
         ChartFace next = faces.get(kind);
@@ -490,6 +544,126 @@ public final class ChartView extends JPanel {
             face.select(d.categoryOfRow(sel[0]));
         }
         stage.repaint();
+    }
+
+    // ------------------------------------------------------------------ Bild
+
+    /**
+     * Das Diagramm als Bild: die Zeichenfläche, darunter Reihenliste, Titel
+     * und die Zeile zur Herkunft der Zahlen. In doppelter Auflösung, damit es
+     * auch vergrößert sauber bleibt. Balken, Kurve, Kreis, Streuung und
+     * Histogramm beenden dafür ihr Einfahren; Prisma und Eisberg malen sich,
+     * wie sie gerade stehen.
+     *
+     * @return {@code null}, solange kein Diagramm gezeigt wird
+     */
+    public java.awt.image.BufferedImage renderImage() {
+        if (face == null || data == null || stage.getWidth() <= 0 || stage.getHeight() <= 0) {
+            return null;
+        }
+        // das Bild zeigt den fertigen Stand, auch wenn das Diagramm gerade erst einfährt
+        face.settle();
+        int scale = 2;
+        int w = stage.getWidth();
+        int h = stage.getHeight() + footer.getHeight();
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(w * scale, h * scale,
+                java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D g = img.createGraphics();
+        try {
+            g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.scale(scale, scale);
+            g.setColor(OraLook.bg());
+            g.fillRect(0, 0, w, h);
+            stage.paint(g);
+            g.translate(0, stage.getHeight());
+            footer.paint(g);
+        } finally {
+            g.dispose();
+        }
+        return img;
+    }
+
+    /** Schreibt das Diagramm als PNG. */
+    public boolean saveImage(java.io.File file) throws java.io.IOException {
+        java.awt.image.BufferedImage img = renderImage();
+        if (img == null) {
+            return false;
+        }
+        java.io.File target = file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".png") ? file
+                : new java.io.File(file.getParentFile(), file.getName() + ".png");
+        javax.imageio.ImageIO.write(img, "png", target);
+        if (host != null) {
+            host.status("Diagramm gespeichert: " + target.getAbsolutePath() + " (" + img.getWidth() + " × " + img.getHeight() + ")");
+        }
+        return true;
+    }
+
+    /** Fragt nach einer Datei und speichert das Diagramm dorthin. */
+    public void chooseAndSaveImage() {
+        if (data == null) {
+            hint("Kein Diagramm da, das sich speichern ließe");
+            return;
+        }
+        String name = (sourceName.isEmpty() ? "diagramm" : sourceName).replaceAll("[^\\p{L}\\p{N}_-]+", "_");
+        java.io.File f = com.dan.ffilechooser.FFileChooser.showSaveDialog(javax.swing.SwingUtilities.getWindowAncestor(this),
+                "Diagramm als Bild speichern", name + ".png");
+        if (f == null) {
+            return;
+        }
+        try {
+            saveImage(f);
+        } catch (java.io.IOException ex) {
+            hint("Das Bild ließ sich nicht schreiben: " + ex.getMessage());
+        }
+    }
+
+    /** Legt das Diagramm als Bild in die Zwischenablage. */
+    public boolean copyImage() {
+        final java.awt.image.BufferedImage img = renderImage();
+        if (img == null) {
+            hint("Kein Diagramm da, das sich kopieren ließe");
+            return false;
+        }
+        try {
+            java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.Transferable() {
+                @Override
+                public java.awt.datatransfer.DataFlavor[] getTransferDataFlavors() {
+                    return new java.awt.datatransfer.DataFlavor[] {java.awt.datatransfer.DataFlavor.imageFlavor};
+                }
+
+                @Override
+                public boolean isDataFlavorSupported(java.awt.datatransfer.DataFlavor flavor) {
+                    return java.awt.datatransfer.DataFlavor.imageFlavor.equals(flavor);
+                }
+
+                @Override
+                public Object getTransferData(java.awt.datatransfer.DataFlavor flavor)
+                        throws java.awt.datatransfer.UnsupportedFlavorException {
+                    if (!isDataFlavorSupported(flavor)) {
+                        throw new java.awt.datatransfer.UnsupportedFlavorException(flavor);
+                    }
+                    return img;
+                }
+            }, null);
+        } catch (RuntimeException ex) {
+            hint("Die Zwischenablage nimmt das Bild nicht an: " + ex.getMessage());
+            return false;
+        }
+        hint("Diagramm als Bild in der Zwischenablage (" + img.getWidth() + " × " + img.getHeight() + ")");
+        return true;
+    }
+
+    private void hint(String text) {
+        if (host != null) {
+            host.status(text);
+        }
+    }
+
+    private void imageMenu() {
+        javax.swing.JPopupMenu menu = OraLook.popup();
+        menu.add(OraLook.menuItem("Als PNG speichern …", this::chooseAndSaveImage));
+        menu.add(OraLook.menuItem("In die Zwischenablage", this::copyImage));
+        menu.show(imageButton, 0, imageButton.getHeight());
     }
 
     // ------------------------------------------------------------------ Auswahl
@@ -529,6 +703,11 @@ public final class ChartView extends JPanel {
     public FComboBox getAggBox() { return aggBox; }
     public FComboBox getBucketBox() { return bucketBox; }
     public FComboBox getBasisBox() { return basisBox; }
+    public FComboBox getBinsBox() { return binsBox; }
+    /** Die Beschriftung vor der Kategorie-Auswahl: „Kategorie" oder, in der Streuung, „Gruppe". */
+    public String getCategoryLabelText() { return categoryLabel.getText(); }
+    /** Die Fläche, auf der das Diagramm steht. */
+    public JPanel getStage() { return stage; }
 
     /** So oft hat die Ansicht die Datenbank verdichten lassen (für Prüfungen). */
     public int getQueryCount() { return queries; }

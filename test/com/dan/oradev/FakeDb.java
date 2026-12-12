@@ -323,11 +323,78 @@ public final class FakeDb {
         return "ID".equals(column) ? new BigDecimal(r) : new BigDecimal((r * 137 % 1900) + 60).movePointLeft(1);
     }
 
+    private static final Pattern CHART_RANGE = Pattern.compile("(?s)^SELECT MIN\\(DIAGRAMM_Q\\.\"(\\w+)\"\\), MAX\\(DIAGRAMM_Q\\.\"\\w+\"\\),"
+            + " COUNT\\(DIAGRAMM_Q\\.\"\\w+\"\\), COUNT\\(\\*\\), AVG\\(DIAGRAMM_Q\\.\"\\w+\"\\)\n  FROM \\(\n(.*)\n\\) DIAGRAMM_Q$");
+    private static final Pattern CHART_HIST = Pattern.compile("(?s)^SELECT FLOOR\\(\\(DIAGRAMM_Q\\.\"(\\w+)\" - \\(?(-?[\\d.]+)\\)?\\) / ([\\d.]+)\\)"
+            + " AS K, COUNT\\(\\*\\) AS V1\n  FROM \\(\n(.*)\n\\) DIAGRAMM_Q\n WHERE DIAGRAMM_Q\\.\"\\w+\" IS NOT NULL\n GROUP BY FLOOR.*$");
+
+    private int demoRows(String inner) throws SQLException {
+        // wie Oracle bei zwei gleichnamigen Spalten in der Unterabfrage
+        if (inner.toUpperCase(Locale.ROOT).contains("DOPPELT")) {
+            throw new SQLException("ORA-00918: Spalte nicht eindeutig definiert", "42000", 918);
+        }
+        Matcher g = GEN.matcher(inner);
+        return g.find() ? Integer.parseInt(g.group(1)) : defaultRows;
+    }
+
+    /** Wertebereich und Klassenzählung eines Histogramms über die Demo-Zeilen (Phase 13). */
+    private ResultSet histogramAnswer(String sql) throws SQLException {
+        Matcher range = CHART_RANGE.matcher(sql);
+        if (range.matches()) {
+            chartQueries++;
+            int n = demoRows(range.group(2));
+            if (range.group(2).toUpperCase(Locale.ROOT).contains("OHNEWERT")) {
+                // eine Spalte, die in der Datenbank nur NULL enthält
+                return named(new String[] {"A", "B", "C", "D", "E"}, new String[][] {{null, null, "0", String.valueOf(n), null}});
+            }
+            BigDecimal min = null;
+            BigDecimal max = null;
+            BigDecimal sum = BigDecimal.ZERO;
+            for (int r = 1; r <= n; r++) {
+                BigDecimal v = demoNumber(range.group(1), r);
+                min = min == null ? v : min.min(v);
+                max = max == null ? v : max.max(v);
+                sum = sum.add(v);
+            }
+            return named(new String[] {"A", "B", "C", "D", "E"}, new String[][] {{n == 0 ? null : min.toPlainString(),
+                n == 0 ? null : max.toPlainString(), String.valueOf(n), String.valueOf(n),
+                n == 0 ? null : sum.divide(new BigDecimal(n), 20, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()}});
+        }
+        Matcher hist = CHART_HIST.matcher(sql);
+        if (!hist.matches()) {
+            return null;
+        }
+        chartQueries++;
+        int n = demoRows(hist.group(4));
+        BigDecimal lower = new BigDecimal(hist.group(2));
+        BigDecimal step = new BigDecimal(hist.group(3));
+        java.util.Map<Integer, int[]> counts = new java.util.TreeMap<Integer, int[]>();
+        for (int r = 1; r <= n; r++) {
+            int k = demoNumber(hist.group(1), r).subtract(lower).divide(step, 0, java.math.RoundingMode.FLOOR).intValue();
+            int[] c = counts.get(Integer.valueOf(k));
+            if (c == null) {
+                c = new int[1];
+                counts.put(Integer.valueOf(k), c);
+            }
+            c[0]++;
+        }
+        String[][] rows = new String[counts.size()][];
+        int at = 0;
+        for (java.util.Map.Entry<Integer, int[]> e : counts.entrySet()) {
+            rows[at++] = new String[] {String.valueOf(e.getKey()), String.valueOf(e.getValue()[0])};
+        }
+        return named(new String[] {"K", "V1"}, rows);
+    }
+
     /**
      * Beantwortet die verdichtende Abfrage der Diagramm-Ansicht: gruppiert die
      * Demo-Zeilen der inneren Abfrage so, wie Oracle es täte.
      */
     private ResultSet chartAnswer(String sql) throws SQLException {
+        ResultSet histogram = histogramAnswer(sql.trim());
+        if (histogram != null) {
+            return histogram;
+        }
         Matcher m = CHART.matcher(sql.trim());
         if (!m.matches()) {
             throw new SQLException("ORA-00900: Ungültige SQL-Anweisung (Diagramm): " + sql, "42000", 900);

@@ -29,6 +29,7 @@ public final class ChartData {
     private Map<Integer, Integer> rowIndex;
 
     private boolean database;
+    private ChartBins bins;
 
     /**
      * @param keys je Kategorie der Schlüssel, unter dem Zeilen in sie fallen; {@code null} für den Rest
@@ -91,6 +92,11 @@ public final class ChartData {
 
     void setNote(String note) { this.note = note == null ? "" : note; }
 
+    /** Die Klassen eines Histogramms; {@code null} bei allen anderen Arten. */
+    public ChartBins getBins() { return bins; }
+
+    void setBins(ChartBins bins) { this.bins = bins; }
+
     /** {@code true}: Die Zahlen hat die Datenbank verdichtet; sie stehen für das ganze Ergebnis. */
     public boolean isFromDatabase() { return database; }
 
@@ -103,6 +109,10 @@ public final class ChartData {
      * fallen in den Rest, wenn es einen gibt.
      */
     void attach(ResultCursor cursor) {
+        if (bins != null) {
+            attachBins(cursor);
+            return;
+        }
         int cat = spec.getCategory();
         if (cat < 0 || keys == null) {
             return;
@@ -124,6 +134,29 @@ public final class ChartData {
             Integer hit = byKey.get(ChartCompute.key(cursor.getRow(r)[cat], role, spec.getBucket()));
             int c = hit != null ? hit.intValue() : restIndex;
             if (c < 0) {
+                continue;
+            }
+            if (len[c] == next[c].length) {
+                next[c] = Arrays.copyOf(next[c], len[c] * 2);
+            }
+            next[c][len[c]++] = r;
+        }
+        for (int c = 0; c < next.length; c++) {
+            next[c] = Arrays.copyOf(next[c], len[c]);
+        }
+        rows = next;
+        rowIndex = null;
+    }
+
+    private void attachBins(ResultCursor cursor) {
+        int[][] next = new int[categories.length][];
+        int[] len = new int[categories.length];
+        for (int c = 0; c < next.length; c++) {
+            next[c] = new int[4];
+        }
+        for (int r = 0; r < cursor.getRowCount(); r++) {
+            int c = bins.indexOf(ChartCompute.decimal(cursor.getRow(r)[bins.getColumn()]));
+            if (c < 0 || c >= next.length) {
                 continue;
             }
             if (len[c] == next[c].length) {

@@ -627,6 +627,8 @@ public final class MainWindow implements ConnectionsView.Actions {
                 .hilfe("Die Diagramm-Ansicht. F6 legt das sichtbare Ergebnis hinein");
         neu("chart.add", "Ansicht", "Ergebnis als Diagramm", "F6", this::resultToChart)
                 .hilfe("Zeigt das sichtbare Ergebnis als Diagramm; die Art schlägt das Programm aus den Spalten vor");
+        neu("chart.image", "Ansicht", "Diagramm als Bild speichern …", null, () -> chartView.chooseAndSaveImage())
+                .hilfe("Schreibt das gezeigte Diagramm als PNG; der Knopf „Bild“ in der Ansicht legt es auch in die Zwischenablage");
         neu("view.plan", "Ansicht", "Plan-Graph", "alt 8", () -> openView(VIEW_PLAN))
                 .hilfe("Der Ausführungsplan als Graph. F10 im Worksheet füllt ihn");
         neu("view.cockpit", "Ansicht", "DBA-Cockpit", "alt 9", () -> {

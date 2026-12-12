@@ -6,6 +6,9 @@ import com.dan.fbarchart.FBarChartDataset;
 import com.dan.fcurvelinechart.DefaultCurveLineChartModel;
 import com.dan.fcurvelinechart.FCurveLineChart;
 import com.dan.fcurvelinechart.FCurveSeries;
+import com.dan.fhistogram.DefaultFHistogramModel;
+import com.dan.fhistogram.FHistogram;
+import com.dan.fhistogram.FHistogramListener;
 import com.dan.ficebergchart.DefaultFIcebergChartModel;
 import com.dan.ficebergchart.FIceberg;
 import com.dan.ficebergchart.FIcebergChart;
@@ -19,6 +22,10 @@ import com.dan.fprismchart.FPrismChart;
 import com.dan.fprismchart.FPrismChartListener;
 import com.dan.fprismchart.FPrismChartStyler;
 import com.dan.fprismchart.FRayLabelMode;
+import com.dan.fscatterchart.DefaultFScatterChartModel;
+import com.dan.fscatterchart.FScatterChart;
+import com.dan.fscatterchart.FScatterChartListener;
+import com.dan.fscatterchart.FScatterMarker;
 import com.dan.fstyle.FColors;
 import com.dan.fstyle.FFontRole;
 import com.dan.oradev.app.OraLook;
@@ -29,7 +36,7 @@ import java.util.function.IntConsumer;
 
 import javax.swing.JComponent;
 
-/** Die fünf Darstellungen der Diagramm-Ansicht, jede um eine FStyle-Komponente gebaut. */
+/** Die Darstellungen der Diagramm-Ansicht, jede um eine FStyle-Komponente gebaut. */
 public final class ChartFaces {
 
     private ChartFaces() { }
@@ -44,6 +51,10 @@ public final class ChartFaces {
                 return new Pie();
             case EISBERG:
                 return new Iceberg();
+            case STREUUNG:
+                return new Scatter();
+            case HISTOGRAMM:
+                return new Histogram();
             default:
                 return new Bars();
         }
@@ -56,30 +67,6 @@ public final class ChartFaces {
             out[i] = Math.max(0, out[i]);
         }
         return out;
-    }
-
-    /**
-     * Das Ende einer Achse mit {@code steps} Teilstrichen: die kleinste Zahl
-     * mit runden Schritten (1, 1,5, 2, 2,5 … mal eine Zehnerpotenz), die über
-     * dem größten Wert noch etwas Luft lässt.
-     */
-    static double niceTop(double max, int steps) {
-        if (!(max > 0)) {
-            return 1;
-        }
-        int n = Math.max(1, steps);
-        double raw = max * 1.06 / n;
-        double pow = Math.pow(10, Math.floor(Math.log10(raw)));
-        double f = raw / pow;
-        double[] nice = {1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10};
-        double step = 10 * pow;
-        for (double c : nice) {
-            if (f <= c) {
-                step = c * pow;
-                break;
-            }
-        }
-        return step * n;
     }
 
     private abstract static class Base implements ChartFace {
@@ -104,6 +91,8 @@ public final class ChartFaces {
         private final FBarChart chart = new FBarChart();
 
         Bars() {
+            // runde Achse mit Platz für die Zahl über dem höchsten Balken; negative Werte hängen unter der Nulllinie
+            chart.setNiceAxis(true);
             chart.addFBarChartListener((source, dataset, category) -> picked(category));
             applyTheme();
         }
@@ -118,16 +107,9 @@ public final class ChartFaces {
 
         @Override
         public void show(ChartData d) {
-            final double top = niceTop(d.max(), chart.yGridLines);
-            // die Achse endet auf einer runden Zahl über dem größten Wert: glatte Teilstriche, Platz für die Zahl über dem Balken
-            DefaultFBarChartModel m = new DefaultFBarChartModel(d.getTitle(), d.getCategories()) {
-                @Override
-                public double getMaxValue() {
-                    return top;
-                }
-            };
+            DefaultFBarChartModel m = new DefaultFBarChartModel(d.getTitle(), d.getCategories());
             for (int s = 0; s < d.getSeriesCount(); s++) {
-                m.addDataset(new FBarChartDataset(d.getSeriesName(s), ChartColors.series(s), floor(d.getValues(s))));
+                m.addDataset(new FBarChartDataset(d.getSeriesName(s), ChartColors.series(s), d.getValues(s)));
             }
             int bars = d.getCategoryCount() * d.getSeriesCount();
             // viele Balken fahren als Welle ein; streng nacheinander dauerte es zu lange
@@ -141,6 +123,11 @@ public final class ChartFaces {
 
         @Override
         public int getSelected() { return chart.getSelectedCategory(); }
+
+        @Override
+        public void settle() {
+            chart.finishAnimation();
+        }
 
         @Override
         public void applyTheme() {
@@ -184,8 +171,7 @@ public final class ChartFaces {
             m.setCategories(Arrays.asList(d.getCategories()));
             for (int s = 0; s < d.getSeriesCount(); s++) {
                 Color c = ChartColors.series(s);
-                // die Achse der Kurve beginnt bei 0; was darunter läge, liefe aus der Zeichenfläche
-                FCurveSeries cs = new FCurveSeries(d.getSeriesName(s), floor(d.getValues(s)), c, FColors.blend(c, OraLook.text(), 0.35f));
+                FCurveSeries cs = new FCurveSeries(d.getSeriesName(s), d.getValues(s), c, FColors.blend(c, OraLook.text(), 0.35f));
                 cs.setFillArea(d.getSeriesCount() == 1);
                 m.addSeries(cs);
             }
@@ -198,6 +184,11 @@ public final class ChartFaces {
 
         @Override
         public int getSelected() { return chart.getSelectedCategory(); }
+
+        @Override
+        public void settle() {
+            chart.finishAnimation();
+        }
 
         @Override
         public void applyTheme() {
@@ -336,6 +327,11 @@ public final class ChartFaces {
         public int getSelected() { return chart.getSelectedIndex(); }
 
         @Override
+        public void settle() {
+            chart.finishAnimation();
+        }
+
+        @Override
         public void applyTheme() {
             chart.setBackgroundDark(OraLook.bg());
             chart.setBackground(OraLook.bg());
@@ -407,6 +403,181 @@ public final class ChartFaces {
         @Override
         public void applyTheme() {
             chart.markDirty();   // der Eisberg hört selbst auf das Thema
+        }
+    }
+
+    // ------------------------------------------------------------------ Streuung
+
+    /**
+     * Streuung: FScatterChart, jede Zeile ein Punkt. Die Kategorie teilt die
+     * Punkte in farbige Gruppen; ab der achten Gruppe fällt der Rest in „Übrige".
+     */
+    public static final class Scatter extends Base {
+        /** So viele Gruppen bekommen eine eigene Farbe. */
+        public static final int GROUPS = 7;
+
+        private final FScatterChart chart = new FScatterChart();
+        private int[] seriesOf = new int[0];
+        private int[] indexOf = new int[0];
+        private int[][] itemOf = new int[0][];
+        private int selected = -1;
+
+        Scatter() {
+            chart.addFScatterChartListener(new FScatterChartListener() {
+                @Override
+                public void pointHovered(FScatterChart source, int series, int index) { }
+
+                @Override
+                public void pointSelected(FScatterChart source, int series, int index) {
+                    selected = index < 0 || series < 0 || series >= itemOf.length ? -1 : itemOf[series][index];
+                    picked(selected);
+                }
+            });
+        }
+
+        @Override
+        public ChartKind getKind() { return ChartKind.STREUUNG; }
+
+        @Override
+        public JComponent getComponent() { return chart; }
+
+        public FScatterChart getChart() { return chart; }
+
+        @Override
+        public void show(ChartData d) {
+            int n = d.getCategoryCount();
+            boolean grouped = d.getSpec().getCategory() >= 0;
+            boolean two = d.getSeriesCount() >= 2;
+            java.util.List<String> groups = new java.util.ArrayList<String>();
+            seriesOf = new int[n];
+            indexOf = new int[n];
+            int[] size = new int[GROUPS + 1];
+            for (int i = 0; i < n; i++) {
+                int g = 0;
+                if (grouped) {
+                    g = groups.indexOf(d.getCategory(i));
+                    if (g < 0 && groups.size() < GROUPS) {
+                        groups.add(d.getCategory(i));
+                        g = groups.size() - 1;
+                    } else if (g < 0) {
+                        g = GROUPS;
+                    }
+                }
+                seriesOf[i] = g;
+                indexOf[i] = size[g]++;
+            }
+            int used = grouped ? groups.size() + (size[GROUPS] > 0 ? 1 : 0) : 1;
+            itemOf = new int[used][];
+            for (int g = 0; g < used; g++) {
+                itemOf[g] = new int[size[g]];
+            }
+            DefaultFScatterChartModel m = new DefaultFScatterChartModel();
+            m.setAdjusting(true);
+            m.setXTitle(two ? d.getSeriesName(0) : "Zeile");
+            m.setYTitle(two ? d.getSeriesName(1) : d.getSeriesName(0));
+            for (int g = 0; g < used; g++) {
+                m.addSeries(!grouped ? d.getSeriesName(two ? 1 : 0) : g < groups.size() ? groups.get(g) : "Übrige",
+                        ChartColors.series(g));
+            }
+            int[] rows = new int[1];
+            for (int i = 0; i < n; i++) {
+                rows = d.getRows(i);
+                double x = two ? d.getValue(0, i) : (rows.length > 0 ? rows[0] + 1 : i + 1);
+                double y = two ? d.getValue(1, i) : d.getValue(0, i);
+                m.addPoint(seriesOf[i], x, y, rows.length > 0 ? "Zeile " + (rows[0] + 1) : null);
+                itemOf[seriesOf[i]][indexOf[i]] = i;
+            }
+            m.setAdjusting(false);
+            selected = -1;
+            chart.setMarker(n > 600 ? FScatterMarker.RING : FScatterMarker.DOT);
+            // eine Trendlinie je Gruppe; ab der fünften Gruppe wären es mehr Linien als Aussage
+            chart.setShowTrendLine(two && n >= 3 && used <= 4);
+            chart.setModel(m);
+        }
+
+        @Override
+        public void select(int item) {
+            selected = item >= 0 && item < seriesOf.length ? item : -1;
+            if (selected < 0) {
+                chart.clearSelection();
+            } else {
+                chart.setSelectedPoint(seriesOf[selected], indexOf[selected]);
+            }
+        }
+
+        @Override
+        public int getSelected() { return selected; }
+
+        @Override
+        public void settle() {
+            chart.finishAnimation();
+        }
+
+        @Override
+        public void applyTheme() {
+            chart.repaint();   // das Streudiagramm hört selbst auf das Thema
+        }
+    }
+
+    // ------------------------------------------------------------------ Histogramm
+
+    /** Histogramm: FHistogram über die Klassen einer Zahlenspalte, mit dem Mittelwert als Marke. */
+    public static final class Histogram extends Base {
+        private final FHistogram chart = new FHistogram();
+
+        Histogram() {
+            chart.addFHistogramListener(new FHistogramListener() {
+                @Override
+                public void binHovered(FHistogram source, int bin) { }
+
+                @Override
+                public void binSelected(FHistogram source, int bin) {
+                    picked(bin);
+                }
+            });
+        }
+
+        @Override
+        public ChartKind getKind() { return ChartKind.HISTOGRAMM; }
+
+        @Override
+        public JComponent getComponent() { return chart; }
+
+        public FHistogram getChart() { return chart; }
+
+        @Override
+        public void show(ChartData d) {
+            DefaultFHistogramModel m = new DefaultFHistogramModel();
+            ChartBins bins = d.getBins();
+            if (bins != null) {
+                double[] edges = new double[bins.getCount() + 1];
+                for (int i = 0; i < edges.length; i++) {
+                    edges[i] = bins.edge(i).doubleValue();
+                }
+                m.setBins(edges, d.getValues(0));
+                if (!Double.isNaN(bins.getMean())) {
+                    m.addMarker("Mittelwert", bins.getMean());
+                }
+            }
+            m.setValueTitle(d.getCategoryName());
+            chart.setShowCumulative(true);
+            chart.setModel(m);
+        }
+
+        @Override
+        public void select(int bin) { chart.setSelectedBin(bin); }
+
+        @Override
+        public int getSelected() { return chart.getSelectedBin(); }
+
+        @Override
+        public void settle() {
+            chart.finishAnimation();
+        }
+
+        @Override
+        public void applyTheme() {
+            chart.repaint();   // das Histogramm hört selbst auf das Thema
         }
     }
 }

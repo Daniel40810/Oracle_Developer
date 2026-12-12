@@ -142,9 +142,149 @@ final class ChartCompute {
         }
     }
 
-    /** Die Verdichtung, die für eine Vorgabe wirklich gilt: Ohne Zahlenspalte wird immer gezählt. */
+    /**
+     * Die Verdichtung, die für eine Vorgabe wirklich gilt: Ohne Zahlenspalte
+     * wird immer gezählt, ein Streudiagramm verdichtet nie, ein Histogramm zählt.
+     */
     static ChartAgg effectiveAgg(ChartSpec spec) {
+        if (spec.getKind().isRowLevel()) {
+            return ChartAgg.KEINE;
+        }
+        if (spec.getKind().isDistribution()) {
+            return ChartAgg.ANZAHL;
+        }
         return spec.getValues().length == 0 ? ChartAgg.ANZAHL : spec.getAgg();
+    }
+
+    /** Der Wert einer Zelle als Dezimalzahl; {@code null} bei NULL und allem, was keine endliche Zahl ist. */
+    static BigDecimal decimal(Cell cell) {
+        return cell == null || cell.isNull() ? null : decimal(cell.getText());
+    }
+
+    static BigDecimal decimal(String text) {
+        if (text == null) {
+            return null;
+        }
+        try {
+            return new BigDecimal(text.trim());
+        } catch (NumberFormatException ex) {
+            // BINARY_DOUBLE kennt Schreibweisen, die BigDecimal nicht liest
+            double d = number(text);
+            return Double.isNaN(d) || Double.isInfinite(d) ? null : BigDecimal.valueOf(d);
+        }
+    }
+
+    // ------------------------------------------------------------------ Histogramm
+
+    static final int BINS_MIN = 5;
+    static final int BINS_MAX = 40;
+
+    /** So viele Klassen passen zu einer Zahl von Werten (Regel von Sturges, zwischen 5 und 40). */
+    static int suggestBins(long values) {
+        if (values <= 1) {
+            return BINS_MIN;
+        }
+        return Math.max(BINS_MIN, Math.min(BINS_MAX, (int) Math.ceil(Math.log(values) / Math.log(2)) + 1));
+    }
+
+    /** Die fertigen Zahlen eines Histogramms aus Klassen und der Zahl der Werte je Klasse. */
+    static ChartData histogram(ResultCursor cursor, ChartSpec spec, ChartBins bins, double[] counts, int[][] rows, long nulls) {
+        int n = bins.getCount();
+        String[] categories = new String[n];
+        for (int i = 0; i < n; i++) {
+            categories[i] = bins.label(i);
+        }
+        String name = cursor.getColumns().get(bins.getColumn()).getName();
+        ChartData data = new ChartData(spec.copy(), "Verteilung von " + name, name, categories, null, new String[] {COUNT},
+                new double[][] {counts}, rows, n, false, false);
+        data.setBins(bins);
+        double all = 0;
+        for (double c : counts) {
+            all += c;
+        }
+        data.setNote((all > 0 ? n + (n == 1 ? " Klasse" : " Klassen") + " der Breite " + ChartBins.plain(bins.getStep())
+                : "kein Wert in der Spalte") + (nulls > 0 ? ", " + nulls + (nulls == 1 ? " Zeile" : " Zeilen") + " ohne Wert" : ""));
+        return data;
+    }
+
+    /** Das Histogramm einer Spalte, in der die Datenbank keinen einzigen Wert gefunden hat. */
+    static ChartData histogramWithoutValues(ResultCursor cursor, ChartSpec spec, long nulls) {
+        ChartBins bins = ChartBins.over(spec.getValues()[0], BigDecimal.ZERO, BigDecimal.ZERO, BINS_MIN, Double.NaN);
+        ChartData data = histogram(cursor, spec, bins, new double[bins.getCount()], new int[bins.getCount()][0], nulls);
+        data.setFromDatabase(true);
+        return data;
+    }
+
+    /**
+     * Histogramm aus geladenen Zeilen.
+     *
+     * @param subset die Zeilen, die zählen; {@code null}: alle geladenen
+     */
+    static ChartData histogramFromRows(ResultCursor cursor, int[] subset, ChartSpec spec) {
+        int column = spec.getValues()[0];
+        int total = subset == null ? cursor.getRowCount() : subset.length;
+        BigDecimal[] v = new BigDecimal[total];
+        BigDecimal min = null;
+        BigDecimal max = null;
+        double sum = 0;
+        int have = 0;
+        for (int i = 0; i < total; i++) {
+            v[i] = decimal(cursor.getRow(subset == null ? i : subset[i])[column]);
+            if (v[i] != null) {
+                min = min == null || v[i].compareTo(min) < 0 ? v[i] : min;
+                max = max == null || v[i].compareTo(max) > 0 ? v[i] : max;
+                sum += v[i].doubleValue();
+                have++;
+            }
+        }
+        if (have == 0) {
+            min = BigDecimal.ZERO;
+            max = BigDecimal.ZERO;
+        }
+        ChartBins bins = ChartBins.over(column, min, max, spec.getBins() > 0 ? spec.getBins() : suggestBins(have),
+                have == 0 ? Double.NaN : sum / have);
+        int n = bins.getCount();
+        double[] counts = new double[n];
+        int[][] rows = new int[n][4];
+        int[] len = new int[n];
+        for (int i = 0; i < total; i++) {
+            int b = bins.indexOf(v[i]);
+            if (b < 0) {
+                continue;
+            }
+            counts[b]++;
+            if (len[b] == rows[b].length) {
+                rows[b] = Arrays.copyOf(rows[b], len[b] * 2);
+            }
+            rows[b][len[b]++] = subset == null ? i : subset[i];
+        }
+        for (int b = 0; b < n; b++) {
+            rows[b] = Arrays.copyOf(rows[b], len[b]);
+            Arrays.sort(rows[b]);
+        }
+        return histogram(cursor, spec, bins, counts, rows, total - have);
+    }
+
+    /**
+     * Histogramm aus dem, was die Datenbank gezählt hat: je Zeile die Nummer
+     * der Klasse und die Zahl der Werte darin. Die geladenen Zeilen des Grids
+     * finden ihre Klasse selbst.
+     */
+    static ChartData histogramFromGroups(ResultCursor cursor, ChartSpec spec, ChartBins bins, List<String[]> dbRows, long nulls) {
+        double[] counts = new double[bins.getCount()];
+        for (String[] row : dbRows) {
+            double k = number(row[0]);
+            double c = row.length > 1 ? number(row[1]) : Double.NaN;
+            int b = Double.isNaN(k) ? -1 : (int) Math.round(k);
+            if (b >= 0 && b < counts.length && !Double.isNaN(c)) {
+                counts[b] += c;
+            }
+        }
+        int[][] rows = new int[counts.length][0];
+        ChartData data = histogram(cursor, spec, bins, counts, rows, nulls);
+        data.setFromDatabase(true);
+        data.attach(cursor);
+        return data;
     }
 
     /**
@@ -161,11 +301,18 @@ final class ChartCompute {
         int ns = counting ? 1 : vals.length;
         ChartAgg agg = effectiveAgg(spec);
         boolean single = agg == ChartAgg.KEINE;
+        boolean scatter = spec.getKind().isRowLevel();
+        int skipped = 0;
         List<Group> groups = new ArrayList<Group>();
         Map<String, Group> byKey = new LinkedHashMap<String, Group>();
         for (int i = 0; i < total; i++) {
             int r = subset == null ? i : subset[i];
             Cell[] row = cursor.getRow(r);
+            if (scatter && missing(row, vals)) {
+                // ein Punkt braucht beide Zahlen
+                skipped++;
+                continue;
+            }
             String key = cat < 0 ? (single ? String.valueOf(r + 1) : TOTAL) : key(row[cat], role, spec.getBucket());
             Group g = single ? null : byKey.get(key);
             if (g == null) {
@@ -187,7 +334,21 @@ final class ChartCompute {
         for (Group g : groups) {
             g.settle(agg, counting);
         }
-        return finish(cursor, spec, groups, !single);
+        ChartData data = finish(cursor, spec, groups, !single);
+        if (scatter && skipped > 0) {
+            data.setNote((data.getNote().isEmpty() ? "" : data.getNote() + ", ") + skipped
+                    + (skipped == 1 ? " Zeile" : " Zeilen") + " ohne Wert ausgelassen");
+        }
+        return data;
+    }
+
+    private static boolean missing(Cell[] row, int[] vals) {
+        for (int v : vals) {
+            if (Double.isNaN(number(row[v]))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -354,6 +515,11 @@ final class ChartCompute {
         }
         String title = vals.length == 0 ? COUNT + per
                 : (agg == ChartAgg.KEINE ? "" : agg.getLabel() + " ") + names + per;
+        if (spec.getKind().isRowLevel() && vals.length >= 2) {
+            title = series[1] + " gegen " + series[0] + (cat < 0 ? "" : " nach " + catName);
+        } else if (spec.getKind().isRowLevel() && vals.length == 1) {
+            title = series[0] + " je Zeile" + (cat < 0 ? "" : " nach " + catName);
+        }
         ChartData data = new ChartData(spec.copy(), title, catName, categories, keys, series, values, rows, all, rest, negatives);
         data.setNote(cut);
         return data;

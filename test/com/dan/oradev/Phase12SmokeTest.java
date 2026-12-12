@@ -330,11 +330,11 @@ public final class Phase12SmokeTest {
                 cats(byNumber).equals("[900, 2026]") && byNumber.getValue(0, 1) == 7);
         ResultCursor minus = cursor(Arrays.asList(col("ORT", Types.VARCHAR), col("SALDO", Types.NUMERIC)),
                 new Cell[] {txt("A"), num("5")}, new Cell[] {txt("B"), num("-3")});
-        check("Negative Werte: Die Notiz sagt, was die Darstellung daraus macht", local(minus, spec(ChartKind.KREIS, 0, ChartAgg.SUMME, 1))
-                .getNote().endsWith("negative Werte zählen als 0") && local(minus, spec(ChartKind.BALKEN, 0, ChartAgg.SUMME, 1))
-                .getNote().endsWith("negative Werte stehen bei 0") && local(minus, spec(ChartKind.KURVE, 0, ChartAgg.SUMME, 1))
-                .getNote().endsWith("negative Werte stehen bei 0") && !local(minus, spec(ChartKind.BALKEN, 0, ChartAgg.ANZAHL))
-                .getNote().contains("negativ"));
+        check("Negative Werte: Anteile und der Eisberg sagen, was sie daraus machen; Balken und Kurve zeigen sie unter null",
+                local(minus, spec(ChartKind.KREIS, 0, ChartAgg.SUMME, 1)).getNote().endsWith("negative Werte zählen als 0")
+                && local(minus, spec(ChartKind.EISBERG, 0, ChartAgg.SUMME, 1)).getNote().endsWith("negative Werte stehen bei 0")
+                && !local(minus, spec(ChartKind.BALKEN, 0, ChartAgg.SUMME, 1)).getNote().contains("negativ")
+                && !local(minus, spec(ChartKind.KURVE, 0, ChartAgg.SUMME, 1)).getNote().contains("negativ"));
     }
 
     private static ChartSpec basis(ChartSpec s, ChartBasis b) {

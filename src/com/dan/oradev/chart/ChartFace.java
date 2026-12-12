@@ -28,4 +28,10 @@ public interface ChartFace {
 
     /** Übernimmt die Farben des Themas. */
     void applyTheme();
+
+    /**
+     * Beendet eine laufende Einfahr-Animation, soweit die Komponente das
+     * kann: Ein Bild des Diagramms soll den fertigen Stand zeigen.
+     */
+    default void settle() { }
 }

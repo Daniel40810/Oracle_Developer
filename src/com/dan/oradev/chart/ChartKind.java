@@ -12,7 +12,11 @@ public enum ChartKind {
     /** Ring aus Segmenten, Anteil je Kategorie. */
     KREIS("Kreis", 9, 1),
     /** Zwei Zahlen zur selben Sache: die erste über, die zweite unter der Wasserlinie. */
-    EISBERG("Eisberg", 9, 2);
+    EISBERG("Eisberg", 9, 2),
+    /** Jede Zeile ein Punkt: die erste Zahlenspalte nach rechts, die zweite nach oben. */
+    STREUUNG("Streuung", 5000, 2),
+    /** Verteilung einer Zahlenspalte: wie viele Werte in welche Klasse fallen. */
+    HISTOGRAMM("Histogramm", 60, 1);
 
     private final String label;
     private final int limit;
@@ -35,6 +39,16 @@ public enum ChartKind {
     /** {@code true}: Die Art zeigt Anteile an einem Ganzen und kann mit negativen Werten nichts anfangen. */
     public boolean isShare() {
         return this == PRISMA || this == KREIS;
+    }
+
+    /** {@code true}: Jede Zeile des Ergebnisses ist ein eigener Punkt; verdichtet wird nicht. */
+    public boolean isRowLevel() {
+        return this == STREUUNG;
+    }
+
+    /** {@code true}: Die Art teilt eine Zahlenspalte in Klassen und zählt; Kategorie und Verdichtung spielen keine Rolle. */
+    public boolean isDistribution() {
+        return this == HISTOGRAMM;
     }
 
     @Override

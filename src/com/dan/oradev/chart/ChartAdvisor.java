@@ -17,6 +17,8 @@ import java.util.regex.Pattern;
  * Schlägt für ein Ergebnis ein Diagramm vor. Er sieht nur auf die Spaltentypen
  * und die geladenen Zeilen: Text wird zur Kategorie, ein Datum zur Zeitachse,
  * Zahlen werden zu Reihen; Schlüsselspalten (ID, …_ID, JAHR) sind keine Messwerte.
+ * Ein Ergebnis aus lauter Messwerten mit vielen Zeilen wird ein Streudiagramm,
+ * eine einzelne Messwertspalte ein Histogramm.
  */
 public final class ChartAdvisor {
 
@@ -75,6 +77,12 @@ public final class ChartAdvisor {
         String n = column.getName() == null ? "" : column.getName().trim().toUpperCase(Locale.ROOT);
         return KEY_NAMES.contains(n) || n.endsWith("_ID") || n.endsWith("_NR") || n.endsWith("_NO") || n.endsWith("_SID")
                 || n.endsWith("#");
+    }
+
+    /** {@code true}: Die Spalte ist dem Namen nach eine laufende Nummer, die nichts ordnet (ID, …_ID, ROWNUM). */
+    static boolean identifier(ResultCursor.Column column) {
+        String n = column.getName() == null ? "" : column.getName().trim().toUpperCase(Locale.ROOT);
+        return n.equals("ID") || n.endsWith("_ID") || n.equals("ROWNUM") || n.equals("RN") || n.equals("LFDNR");
     }
 
     /** Die Spalten, die Kategorie sein können: Text, Datum und Zahlen. */
@@ -188,6 +196,22 @@ public final class ChartAdvisor {
         }
         if (category < 0 && !texts.isEmpty()) {
             category = texts.get(0);
+        }
+        boolean onlyIds = true;
+        for (int k : keys) {
+            onlyIds &= identifier(cols.get(k));
+        }
+        if (category < 0 && onlyIds && !measures.isEmpty() && (rows > ChartKind.BALKEN.getLimit() || cursor.hasMore())) {
+            // nur Messwerte (und höchstens eine laufende Nummer) in vielen Zeilen:
+            // zwei Spalten gegeneinander, eine allein als Verteilung
+            if (measures.size() >= 2) {
+                spec.setKind(ChartKind.STREUUNG);
+                spec.setValues(measures.get(0), measures.get(1));
+            } else {
+                spec.setKind(ChartKind.HISTOGRAMM);
+                spec.setValues(measures.get(0));
+            }
+            return spec;
         }
         if (category < 0 && !keys.isEmpty()) {
             category = keys.remove(0);

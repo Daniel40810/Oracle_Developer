@@ -14,6 +14,7 @@ public final class ChartSpec {
     private ChartAgg agg = ChartAgg.KEINE;
     private ChartBucket bucket = ChartBucket.OHNE;
     private ChartBasis basis = ChartBasis.ERGEBNIS;
+    private int bins;
 
     public ChartSpec copy() {
         ChartSpec c = new ChartSpec();
@@ -23,6 +24,7 @@ public final class ChartSpec {
         c.agg = agg;
         c.bucket = bucket;
         c.basis = basis;
+        c.bins = bins;
         return c;
     }
 
@@ -46,6 +48,10 @@ public final class ChartSpec {
     public ChartBasis getBasis() { return basis; }
     public void setBasis(ChartBasis basis) { this.basis = basis == null ? ChartBasis.ERGEBNIS : basis; }
 
+    /** Zahl der Klassen eines Histogramms; 0: Das Programm wählt sie nach der Zahl der Werte. */
+    public int getBins() { return bins; }
+    public void setBins(int bins) { this.bins = Math.max(0, bins); }
+
     /** {@code true}, wenn die Spalte eine der Zahlenspalten ist. */
     public boolean hasValue(int column) {
         for (int v : values) {
@@ -58,6 +64,6 @@ public final class ChartSpec {
 
     @Override
     public String toString() {
-        return kind + " " + category + " " + Arrays.toString(values) + " " + agg + " " + bucket + " " + basis;
+        return kind + " " + category + " " + Arrays.toString(values) + " " + agg + " " + bucket + " " + basis + (bins > 0 ? " " + bins : "");
     }
 }
