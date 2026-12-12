@@ -969,9 +969,15 @@ testComponents();
 
         // Aufteilen
         ui(() -> view.getSplitBox().setSelectedItem("ANGELEGT"));
-        boolean years = waitFor(() -> !view.isLoading() && view.getData().isSplit(), 6000);
-        check("Aufteilen nach ANGELEGT: Die Datenbank rechnet die Kreuztabelle, eine Reihe je Jahr: " + view.getTitleText(), years
-                && db.chartQueries == before + 1 && view.getTitleText().equals("Summe LENGTH_METERS je STREET_NAME, aufgeteilt nach ANGELEGT  ·  SQL 1")
+        boolean weeks = waitFor(() -> !view.isLoading() && view.getData().isSplit(), 6000);
+        // seit Phase 18 schlägt das Programm die feinste Zeitstufe vor, bei der die Reihen passen: 28 Julitage sind fünf Kalenderwochen
+        check("Aufteilen nach ANGELEGT: vorgeschlagen ist die Kalenderwoche, fünf Reihen: " + view.getSpec().getSplitBucket(), weeks
+                && view.getSpec().getSplitBucket() == com.dan.oradev.chart.ChartBucket.WOCHE && view.getData().getSeriesCount() == 5
+                && view.getSplitBucketBox().isVisible() && db.chartQueries == before + 1);
+        ui(() -> view.getSplitBucketBox().setSelectedItem(com.dan.oradev.chart.ChartBucket.JAHR));
+        boolean years = waitFor(() -> !view.isLoading() && view.getData().getSeriesCount() == 1, 6000);
+        check("  … „je Jahr“ von Hand: Die Datenbank rechnet die Kreuztabelle, eine Reihe: " + view.getTitleText(), years
+                && db.chartQueries == before + 2 && view.getTitleText().equals("Summe LENGTH_METERS je STREET_NAME, aufgeteilt nach ANGELEGT  ·  SQL 1")
                 && view.getData().getSeriesCount() == 1 && view.getData().getSeriesName(0).equals("2026") && !view.getLegend().isVisible());
         ui(() -> view.getKinds().select(ChartKind.GELAENDE.ordinal()));
         boolean flat = waitFor(() -> !view.isLoading() && view.getNoteText().contains("ein Gelände braucht zwei Richtungen"), 6000);

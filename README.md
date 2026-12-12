@@ -34,7 +34,7 @@ Geschrieben in Java 21 mit Swing, auf den eigenen Bibliotheken [**FStyle**](http
 |---|---|
 | **SQL** | Worksheet mit Hervorhebung, Skriptlauf, Ergebnis seitenweise mit Datenbalken, Historie, Schemabaum, Objektansichten mit Spaltenprofil, Schema-Profil mit Bojenfeld, PL/SQL mit Fehlerliste |
 | **Spatial** | Geometrien im Ergebnis erkannt, Karte mit Ebenen, Auswahl zwischen Tabelle und Karte gekoppelt, zehn Werkzeuge, die SQL erzeugen |
-| **Diagramm** | Jedes Ergebnis in elf Arten von Balken bis Gelände; die Art schlägt das Programm aus den Spalten vor, eine zweite Spalte teilt die Werte in Reihen auf, die Datenbank verdichtet und zählt, Auswahl zwischen Tabelle, Diagramm und Karte gekoppelt, das Diagramm als Bild |
+| **Diagramm** | Jedes Ergebnis in elf Arten von Balken bis Gelände; die Art schlägt das Programm aus den Spalten vor, eine zweite Spalte teilt die Werte in Reihen auf, eine dritte in kleine Bilder mit gemeinsamem Maßstab, ein Datum je Stunde bis Jahr oder als Monat im Jahr und Wochentag; die Datenbank verdichtet und zählt, Auswahl zwischen Tabelle, Diagramm und Karte gekoppelt, das Diagramm als Bild |
 | **Raster** | Rasterdateien als GeoRaster laden, über die Sitzung oder mit GDAL; GeoRaster und Rasterdateien als Ebene auf der Karte, mit Farbverlauf und Schummerung; Katalog der GeoRaster, GDAL-Installationen des Rechners |
 | **Vektor** | Vektordateien (GeoPackage, Shapefile, GeoJSON …) als Tabelle mit `SDO_GEOMETRY` laden, über die Sitzung oder mit GDAL; Dateien ohne Laden auf Karte und im Grid ansehen; Tabellen, Abfragen und Auswahlen als GeoPackage, Shapefile, GeoJSON, KML, GPX oder CSV mit WKT exportieren |
 | **PowerShell** | Skripte und Konsole in einer bleibenden Sitzung; `sql '…'` fragt die offene Verbindung ab, `Out-OraGrid` füllt die Ergebnisfläche |
@@ -211,10 +211,29 @@ in die Diagramm-Ansicht und schlägt aus den Spalten eine Darstellung vor:
 - **Aufteilen:** Eine zweite Spalte teilt die Werte in Reihen auf: „Summe GAESTE je ORT, aufgeteilt nach ART"
   ergibt je Art eine Reihe, also eine Kreuztabelle. Das gibt es für Balken, Kurve, Radar, Blasen und Gelände.
   Gerechnet wird dann mit der ersten Zahlenspalte (ohne Zahlenspalte werden Zeilen gezählt), eine fehlende Zelle
-  zählt 0. Ein Datum teilt je Jahr auf. Text steht nach der Größe der Reihen, Zahlen und Jahre aufsteigend. Mehr
+  zählt 0. Ein Datum teilt in der Zeitstufe auf, die neben ihm steht: Vorgeschlagen ist die feinste, bei der die
+  Reihen noch passen (Stunde nur bei echten Uhrzeiten, dann Tag, Kalenderwoche, Monat, Quartal, sonst Jahr). Wer
+  selbst eine Stufe wählt, behält sie, auch wenn die Art wechselt, bis er eine andere Spalte zum Aufteilen nimmt.
+  Text steht nach der Größe der Reihen, Zahlen und Zeiten aufsteigend. Mehr
   als sechs Reihen zeigen Balken, Kurve und Radar nicht (Blasen vier, das Gelände 40): Bei Summe und Anzahl fasst
-  die letzte den Rest zusammen, sonst fallen die kleinsten weg; von Zahlen und Jahren bleiben die letzten. Die
+  die letzte den Rest zusammen, sonst fallen die kleinsten weg; von Zahlen und Zeiten bleiben die letzten. Die
   Zeile unter dem Diagramm sagt es. Für Balken, Kurve und Blasen steht die Legende der Reihen über der Reihenliste.
+- **Kleine Bilder:** Eine weitere Spalte zerlegt das Diagramm in je ein Bild je Wert, im Raster zu höchstens drei
+  Spalten, für Balken, Kurve, Prisma, Kreis, Eisberg, Radar und Blasen, auch zusammen mit „Aufteilen". Alle Bilder
+  haben die Kategorien und Reihen des ganzen Diagramms (fehlt ein Wert, steht 0 da; was im Ganzen unter „Übrige"
+  fällt, fällt in jedem Bild darunter) und einen gemeinsamen Maßstab: dieselbe Achse bei Balken und Kurve, dieselbe
+  Skala beim Radar, dieselbe Größe für denselben Wert bei Blasen und Eisberg. Prisma und Kreis zeigen Anteile je
+  Bild; die Zeile unter dem Diagramm sagt es. Über jedem Bild steht sein Wert, die Legende der Reihen steht einmal
+  darunter. Höchstens neun Bilder: Bei Summe und Anzahl zeigt das Programm acht und fasst den Rest unter
+  „Übrige (n)" zusammen, sonst zeigt es neun und lässt den Rest weg; Text steht nach Größe, Zahlen und Zeiten
+  aufsteigend, von ihnen bleiben die letzten. Ist die Spalte ein Datum, steht ihre Zeitstufe daneben; vorgeschlagen
+  ist die feinste mit höchstens neun Bildern. Ein Klick in ein Bild wählt im Grid die Zeilen dieses Werts und dieser Kategorie, die
+  Statuszeile nennt beide; eine Zeile im Grid hebt ihre Kategorie nur in ihrem Bild hervor.
+
+<p align="center">
+  <img src="docs/bilder/diagramm_kleine_bilder.png" width="920" alt="Links Balken je Ort, aufgeteilt nach Art, in vier Bildern je Quartal; rechts die Gäste je Monat im Jahr als Kurven, ein Bild je Ort, alle mit derselben Achse">
+</p>
+
 - **Radar:** Je Kategorie eine Achse (mindestens drei, höchstens zwölf), je Reihe ein Vieleck. Alle Achsen teilen
   eine runde Skala. Ein Klick auf eine Achse zeigt die Werte aller Reihen in einer Tafel, ein Klick in die Legende
   blendet eine Reihe aus.
@@ -226,13 +245,20 @@ in die Diagramm-Ansicht und schlägt aus den Spalten eine Darstellung vor:
 - **Raum:** Jede Zeile eine Kugel, wie die Streuung, nur mit drei Zahlenspalten: die erste nach rechts, die zweite
   nach hinten, die dritte nach oben. Eine vierte färbt die Kugeln, sonst färbt die Höhe. Ziehen dreht, das Mausrad
   holt heran. Höchstens 2000 geladene Zeilen.
-- **Vorgaben:** Kategorie, „Aufteilen", Verdichtung (Zeilen einzeln, Summe, Anzahl, Mittelwert, Minimum, Maximum)
-  und, bei einem Datum, das Zeitraster (genau, je Tag, Monat, Jahr). Die Reihenliste unter dem Diagramm nimmt
-  Zahlenspalten dazu oder heraus. „Vorschlag" stellt den Vorschlag wieder her.
+- **Vorgaben:** Kategorie, „Aufteilen", „Kleine Bilder", Verdichtung (Zeilen einzeln, Summe, Anzahl, Mittelwert,
+  Minimum, Maximum) und neben jeder Datumsspalte ihre Zeitstufe: genau, je Stunde, Tag, Kalenderwoche, Monat,
+  Quartal oder Jahr, dazu die Zyklen Monat im Jahr (Jan bis Dez) und Wochentag (Mo bis So), die alle Jahre bzw.
+  Wochen übereinanderlegen. Die Kalenderwoche ist die ISO-Woche („2025 KW 01" beginnt am 30. Dezember 2024).
+  Als Kategorie schlägt das Programm die Stunde vor, wenn die Uhrzeiten wirklich verschieden sind und genug Punkte
+  ergeben. Die Reihenliste unter dem Diagramm nimmt Zahlenspalten dazu oder heraus. „Vorschlag" stellt den
+  Vorschlag wieder her.
 - **Woher die Zahlen kommen:** Ist das Ergebnis ganz geladen, rechnet das Programm. Fehlen noch Zeilen, verdichtet
   die Datenbank: Die Abfrage des Ergebnisses läuft noch einmal, umhüllt von `GROUP BY`. Für ein Histogramm fragt
-  sie zweimal: erst nach kleinstem und größtem Wert, daraus entstehen die Klassen, dann zählt sie je Klasse. Die
-  Für eine Kreuztabelle gruppiert sie nach beiden Spalten zugleich. Die Zeile unter dem Diagramm sagt, was gilt.
+  sie zweimal: erst nach kleinstem und größtem Wert, daraus entstehen die Klassen, dann zählt sie je Klasse.
+  Für eine Kreuztabelle gruppiert sie nach beiden Spalten zugleich. Für kleine Bilder fragt sie zweimal: nach dem
+  ganzen Diagramm, das Kategorien und Reihen festlegt, und gruppiert dazu nach der Spalte der Bilder. Die Zeitstufen
+  bildet sie mit Formatmasken, die nicht vom NLS-Gebiet der Sitzung abhängen (ISO-Woche, Wochentag als Abstand zum
+  Montag). Die Zeile unter dem Diagramm sagt, was gilt.
   „Geladene Zeilen" und „Nur die Auswahl" bleiben beim Grid, ebenso Streuung, Raum und jedes Diagramm mit „Zeilen
   einzeln": „Alle laden" im Grid holt den Rest.
 - **Viele Kategorien:** Jede Art zeigt nur so viele, wie lesbar sind (Balken und Blasen 24, Prisma, Kreis und
@@ -593,10 +619,11 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase11SmokeTest` | Höhen im Geometrie-Leser, GeoJSON und CSV schreiben, Formate, Quellen, Plan, Export aus Abfrage und Speicher, Abschnitt Export | 88 |
 | `Phase12SmokeTest` | Vorschlag aus den Spalten, Rechenkern, die verdichtende Abfrage, Speicher oder Datenbank, Auswahl und Klick in den FStyle-Diagrammen, Diagramm-Ansicht, Kopplung an Grid und Karte | 70 |
 | `Phase13SmokeTest` | FScatterChart und FHistogram, Balken und Kurve unter null, Streuung und Histogramm im Rechenkern, die zählende Abfrage, Speicher oder Datenbank, beide Arten in der Diagramm-Ansicht, Diagramm als Bild | 73 |
-| `Phase14SmokeTest` | Auswahl und Klick in FRadarChart, FGravityBubbleChart, FDataTerrain und FPhongScatter3D, „Aufteilen" im Rechenkern, die Abfrage mit zwei Schlüsseln, Speicher oder Datenbank, Radar, Blasen, Gelände und Raum in der Diagramm-Ansicht | 57 |
+| `Phase14SmokeTest` | Auswahl und Klick in FRadarChart, FGravityBubbleChart, FDataTerrain und FPhongScatter3D, „Aufteilen" im Rechenkern, die Abfrage mit zwei Schlüsseln, Speicher oder Datenbank, Radar, Blasen, Gelände und Raum in der Diagramm-Ansicht | 58 |
 | `Phase15SmokeTest` | Auswahl, Klick und Test-Haken in FTubeRack, FDepthSounder, FIcebergChart und FNetworkGraph, ganzzahlige Achse in FBarChart; Verlauf, Eisberg-Abfrage, die sechs Bilder des Cockpits mit Kopplung ans Grid, Einklappen und Merken, eigene Sicht ohne DBA-Rechte | 69 |
 | `Phase16SmokeTest` | Datenbalken: Maßstab, Schlüssel, Prozent, negative Werte, Pixel im Grid, Schalter und Merken; Spaltenprofil: Abfragen, Statistik und Zählung lesen (auch über 200 Spalten), Zeitabschnitte, Ansicht mit Liste und Bild, Abbrechen, View, ohne Statistik, Fehler, Pille in der Objektansicht; Kurve von FCurveLineChart nicht unter null | 72 |
 | `Phase17SmokeTest` | Kegel, Kegelstumpf und Reagenzglas in `MeshFactory` samt Komponenten, die sie brauchen; FBuoyField mit Auswahl, Test-Haken, logarithmischem Tiefgang, Bildrate und Pause im Verborgenen; Schema-Profil: Abfrage, Skript, Antwort lesen, welche Tabellen schwimmen, Bild und Liste gekoppelt, Profil der Tabelle öffnen, Fehler, Verwaltung der Ansichten, Hauptfenster | 59 |
+| `Phase18SmokeTest` | Zeitstufen: Speicher gegen die Formatmasken für 80 Zeitpunkte (KW 53, KW 1 im Dezember, Schalttag, jede Stunde), Beschriftungen, Reihenfolge, Vorschlag je Zahl der Reihen und Bilder; kleine Bilder im Speicher (Ordnung, „Übrige", Mittelwert, Rest der Kategorien und Reihen, Zeilen, „Nur die Auswahl"), aus der Datenbank mit zwei Abfragen gegen den Speicher, Bereich in FBarChart und FCurveLineChart, Bezug in Blasen und Eisberg, gemeinsamer Maßstab der Darstellungen, Raster, Hauptfenster | 73 |
 | `SnippetSmokeTest` | Schnipsel und Programmsymbol | 36 |
 
 **Gegen die echte Umgebung** – das Passwort wird abgefragt, Profile mit SYSDBA-Rolle werden abgelehnt:
@@ -619,6 +646,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase15Check` | Cockpit: alle Abschnitte samt neuer Spalte TABELLE, Stichprobe gegen `*_INDEXES`; die Eisberg-Abfrage in allen Fassungen (alle Benutzer und eigene, mit und ohne Spatial), die größte Tabelle unabhängig nachgerechnet; die sechs Bilder mit echten Zahlen; der Verlauf | nichts; ohne Angabe nimmt der Lauf das Profil `DB02` |
 | `Phase16Check` | Spaltenprofil an einer eigenen Tabelle mit Statistik: kleinster und größter Wert gegen `DBMS_STATS.CONVERT_RAW_VALUE`, geschätzte häufigste Werte; „Genau zählen" gegen eigene Abfragen je Spalte; Histogramm, Zeitabschnitte und häufigste Werte gegen die Zahl der Werte; Abbrechen; Pille in der Objektansicht; eine View | nichts; ohne Angabe nimmt der Lauf das Profil `DB02` und sucht die Tabelle selbst, als zweite Angabe lässt sie sich nennen |
 | `Phase17Check` | Schema-Profil des eigenen Schemas gegen `USER_TABLES`, `USER_TAB_STATISTICS` und `USER_TAB_COLUMNS`: Tabellen, Zeilen, Zustand und Sperre der Statistik, Spalten, NULL-Anteile nachgerechnet; welche Tabellen schwimmen, Klick ins Bild; das Skript für die Tabellen mit Handlungsbedarf (wird nicht ausgeführt); ein fremdes Schema | nichts; ohne Angabe nimmt der Lauf das Profil `DB02` |
+| `Phase18Check` | Zeitstufen: Die Datenbank verdichtet alle neun Stufen für DATE mit und ohne Uhrzeit und TIMESTAMP über 1500 erzeugte Zeilen (Jahreswechsel mit KW 53 und KW 1), das Programm rechnet sie ganz geladen nach; sechs Kreuztabellen nach Quartal, Wochentag, Monat im Jahr, Woche, Tag und Stunde; sechs Diagramme mit kleinen Bildern (NULL, „Übrige", Mittelwert, mit Aufteilen) gegen den Speicher; Woche und Wochentag unter dem NLS-Gebiet AMERICA | nichts; stellt nur das NLS-Gebiet der eigenen Sitzung kurz um und zurück; ohne Angabe nimmt der Lauf das Profil `DB02` |
 
 ---
 
@@ -636,7 +664,7 @@ Alles liegt unter `com.dan.oradev`; Bezeichner sind englisch, Kommentare und Obe
 | `meta` | Katalogabfragen und Objektansichten |
 | `profile` | Spaltenprofil: Abfragen auf Statistik und zum Zählen, Lesen der Antworten (Grenzen aus `LOW_VALUE`/`HIGH_VALUE`, Histogramme), Ansicht mit Liste und Bild; Schema-Profil: Abfrage je Schema, Skript `DBMS_STATS`, Bojenfeld, Ansicht und ihre Verwaltung |
 | `geo`, `map`, `spatial` | Lesen von `SDO_GEOMETRY`, Karte mit Ebenen für Geometrien und Raster, Werkzeuge |
-| `chart` | Vorschlag aus den Spalten, Rechenkern mit Kreuztabelle, Klassen des Histogramms, verdichtende und zählende Abfrage, die elf Darstellungen um FStyle-Komponenten, Diagramm-Ansicht, Kopplung an die Grids |
+| `chart` | Vorschlag aus den Spalten, Zeitstufen, Rechenkern mit Kreuztabelle und kleinen Bildern, Klassen des Histogramms, verdichtende und zählende Abfrage, die elf Darstellungen um FStyle-Komponenten, Raster der kleinen Bilder, Diagramm-Ansicht, Kopplung an die Grids |
 | `gdal` | GDAL-Installationen finden und prüfen, Umgebung je Lauf, Prozesslauf mit Fortschritt, JSON-Leser |
 | `raster` | Datei-Auskunft, TIFF-Kopf, SQL für GeoRaster, Plan und Ausführung eines Imports, Werkzeugkasten; Zellen lesen aus GeoRaster und TIFF, Farbverlauf und Schummerung |
 | `vector` | Datei-Auskunft für Vektordateien, GeoJSON-Leser, Geometrien als `SDO_GEOMETRY`, Felder und Zieltabelle, SQL, Plan und Ausführung eines Imports; GeoJSON- und CSV-Schreiber, Formate, Quellen, Plan und Ausführung eines Exports; Werkzeugkasten |
@@ -698,9 +726,13 @@ und Schnipsel, die etwas ändern, erzeugen Text; PowerShell-Rezepte dieser Art t
   schon geladen hat. Die Streuung zeigt nur geladene Zeilen, höchstens 5000. Die Klassen eines Histogramms sind
   gleich breit; eine logarithmische Teilung gibt es nicht. Bei `BINARY_FLOAT` und `BINARY_DOUBLE` rechnet die
   Datenbank binär: Ein Wert genau auf einer Klassengrenze kann dort in der Nachbarklasse landen. Das Bild ist ein
-  PNG; als Vektorgrafik lässt sich das Diagramm nicht speichern. „Aufteilen" kennt eine zweite Spalte, keine
-  dritte, und teilt ein Datum immer je Jahr. Den Vorschlag macht das Programm ohne „Aufteilen"; die zweite Spalte
-  wählt man selbst. Radar und Blasen haben keinen Bereich unter null: Das Radar legt seine Mitte dann auf eine
+  PNG; als Vektorgrafik lässt sich das Diagramm nicht speichern. „Aufteilen" kennt eine zweite Spalte, kleine
+  Bilder eine dritte; mehr Richtungen gibt es nicht. Den Vorschlag macht das Programm ohne „Aufteilen" und ohne
+  kleine Bilder; diese Spalten wählt man selbst. Kleine Bilder gibt es höchstens neun, nicht für Streuung,
+  Histogramm, Gelände und Raum; Prisma und Kreis haben keinen gemeinsamen Maßstab. Die Kalenderwoche ist immer die
+  ISO-Woche, der Wochentag beginnt am Montag; andere Zählweisen gibt es nicht. Ein Zyklus (Monat im Jahr,
+  Wochentag) wird beim Aufteilen gekürzt wie jedes Datum: Von sieben Wochentagen zeigen Balken die letzten sechs.
+  Radar und Blasen haben keinen Bereich unter null: Das Radar legt seine Mitte dann auf eine
   runde Zahl unter dem kleinsten Wert, Blasen gibt es nur für Werte über null. Prisma und Eisberg malen sich im Bild, wie sie gerade stehen.
 - **PowerShell:** keine Rückfragen (`Read-Host` meldet einen Fehler). Es läuft der Text des Editors, nicht die
   Datei: `$PSScriptRoot` ist leer, das Profil wird nicht geladen. Programme, die auf Eingaben warten, hängen bis zum

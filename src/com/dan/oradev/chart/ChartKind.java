@@ -62,6 +62,18 @@ public enum ChartKind {
         return maxSplit > 0;
     }
 
+    /** So viele kleine Bilder zeigt die Ansicht höchstens (3 × 3); was darüber liegt, fällt unter „Übrige". */
+    public static final int MAX_FACETS = 9;
+
+    /**
+     * {@code true}: Eine weitere Spalte kann das Diagramm in kleine Bilder
+     * zerlegen. Nicht für Streuung und Raum (keine Verdichtung), Histogramm
+     * (eigene Klassen) und Gelände (schon zwei Richtungen, ein 3D-Bild je Wert wäre zu schwer).
+     */
+    public boolean supportsFacets() {
+        return !isRowLevel() && !isDistribution() && this != GELAENDE;
+    }
+
     /** {@code true}: Jede Zeile des Ergebnisses ist ein eigener Punkt; verdichtet wird nicht. */
     public boolean isRowLevel() {
         return this == STREUUNG || this == RAUM;

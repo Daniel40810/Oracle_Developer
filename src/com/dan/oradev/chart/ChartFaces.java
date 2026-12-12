@@ -96,6 +96,26 @@ public final class ChartFaces {
 
     private abstract static class Base implements ChartFace {
         IntConsumer pick;
+        ChartData scale;
+        boolean compact;
+
+        @Override
+        public void setScale(ChartData whole) {
+            this.scale = whole;
+        }
+
+        @Override
+        public void setCompact(boolean compact) {
+            this.compact = compact;
+        }
+
+        double scaleMin() {
+            return scale == null ? Double.NaN : scale.getScaleMin();
+        }
+
+        double scaleMax() {
+            return scale == null ? Double.NaN : scale.getScaleMax();
+        }
 
         @Override
         public void setPick(IntConsumer pick) {
@@ -140,7 +160,10 @@ public final class ChartFaces {
             // viele Balken fahren als Welle ein; streng nacheinander dauerte es zu lange
             chart.setStaggerMillis(bars <= 5 ? 0 : Math.max(16, Math.min(90, 900 / bars)));
             // mehrere Reihen stehen dicht: Dann zeigt nur die gewählte Kategorie ihre Zahlen
-            chart.setShowValues(d.getSeriesCount() <= 1 ? bars <= 48 : bars <= 12);
+            // in kleinen Bildern stünden die Zahlen übereinander; dort sagt sie der Tooltip bzw. die Auswahl
+            chart.setShowValues(!compact && (d.getSeriesCount() <= 1 ? bars <= 48 : bars <= 12));
+            chart.yGridLines = compact ? 4 : 5;
+            chart.setAxisRange(scaleMin(), scaleMax());
             chart.setModel(m);
         }
 
@@ -202,6 +225,7 @@ public final class ChartFaces {
                 m.addSeries(cs);
             }
             chart.setShowDots(true);
+            chart.setAxisRange(scaleMin(), scaleMax());
             chart.setModel(m);
         }
 
@@ -343,6 +367,8 @@ public final class ChartFaces {
             for (int c = 0; c < d.getCategoryCount(); c++) {
                 m.addSlice(new FPieChartSlice(d.getCategory(c), v[c], ChartColors.series(c)));
             }
+            // klein: die Namen bleiben, die Prozente stünden übereinander
+            chart.setShowSliceLabels(!compact);
             chart.setModel(m);
         }
 
@@ -417,6 +443,9 @@ public final class ChartFaces {
                 m.add(b);
             }
             m.layoutRing(3.4f);
+            // kleine Bilder: ein gemeinsamer Bezug, damit gleiche Werte gleich groß sind; und gröber gerechnet
+            m.setReferenceTotal(scale == null ? 0 : scale.getScaleTotal());
+            chart.setRenderScale(compact ? 0.5f : 0.85f);
             chart.setModel(m);
         }
 
@@ -663,6 +692,11 @@ public final class ChartFaces {
                     hi = Math.max(hi, v);
                 }
             }
+            if (scale != null) {
+                // kleine Bilder teilen eine Skala
+                lo = Math.min(lo, scale.getScaleMin());
+                hi = Math.max(hi, scale.getScaleMax());
+            }
             float min = lo < 0 ? (float) -niceCeil(-lo) : 0f;
             float max = (float) niceCeil(hi > 0 ? hi : 1);
             DefaultFRadarChartModel m = new DefaultFRadarChartModel();
@@ -676,7 +710,9 @@ public final class ChartFaces {
                 }
                 m.addSeries(new FRadarSeries(d.getSeriesName(s), ChartColors.series(s), v));
             }
-            chart.setLegendVisible(d.getSeriesCount() > 1);
+            // in kleinen Bildern steht die Legende einmal unter allen
+            chart.setLegendVisible(!compact && d.getSeriesCount() > 1);
+            chart.setShowRingValues(!compact);
             chart.setSelectedDimension(-1);
             chart.setModel(m);
         }
@@ -771,9 +807,26 @@ public final class ChartFaces {
                 categoryOf[i] = c;
                 bubblesOf[c][per[c]++] = i;
             }
-            // je mehr Blasen, desto kleiner, damit alle in die Fläche passen
-            int max = n <= 8 ? 72 : n <= 16 ? 58 : n <= 32 ? 44 : n <= 60 ? 34 : 26;
-            int min = n <= 8 ? 26 : n <= 16 ? 20 : n <= 32 ? 14 : n <= 60 ? 10 : 8;
+            // je mehr Blasen, desto kleiner, damit alle in die Fläche passen; kleine Bilder rechnen mit der größten Zahl aller Bilder
+            int count = n;
+            if (scale != null) {
+                for (ChartData p : scale.getPanels()) {
+                    int k = 0;
+                    for (int s = 0; s < p.getSeriesCount(); s++) {
+                        for (double v : p.getValues(s)) {
+                            k += v > 0 ? 1 : 0;
+                        }
+                    }
+                    count = Math.max(count, k);
+                }
+            }
+            int max = count <= 8 ? 72 : count <= 16 ? 58 : count <= 32 ? 44 : count <= 60 ? 34 : 26;
+            int min = count <= 8 ? 26 : count <= 16 ? 20 : count <= 32 ? 14 : count <= 60 ? 10 : 8;
+            if (compact) {
+                max = Math.max(10, max * 11 / 20);
+                min = Math.max(5, min * 11 / 20);
+            }
+            m.setReferenceMaximum(scale == null ? 0 : scale.getScaleMax());
             chart.setMinRadius(6);
             chart.setMaxRadius(max);
             chart.setMinRadius(min);

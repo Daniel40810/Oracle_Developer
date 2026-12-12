@@ -147,7 +147,8 @@ public final class ChartLink {
             }
             int[] rows = data.getRows(category);
             current.selectRows(rows);
-            String what = (data.getCategoryName().isEmpty() ? "" : data.getCategoryName() + " = ") + data.getCategory(category);
+            String what = (data.getFacetText().isEmpty() ? "" : data.getFacetText() + ", ")
+                    + (data.getCategoryName().isEmpty() ? "" : data.getCategoryName() + " = ") + data.getCategory(category);
             if (data.getBins() != null) {
                 // eine Klasse reicht von ihrer unteren Grenze bis unter die obere
                 what = data.getCategoryName() + " von " + ChartBins.plain(data.getBins().edge(category)) + " bis unter "

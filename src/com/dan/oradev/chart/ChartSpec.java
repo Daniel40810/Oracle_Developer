@@ -16,6 +16,9 @@ public final class ChartSpec {
     private ChartBasis basis = ChartBasis.ERGEBNIS;
     private int bins;
     private int split = -1;
+    private ChartBucket splitBucket = ChartBucket.JAHR;
+    private int facet = -1;
+    private ChartBucket facetBucket = ChartBucket.JAHR;
 
     public ChartSpec copy() {
         ChartSpec c = new ChartSpec();
@@ -27,6 +30,9 @@ public final class ChartSpec {
         c.basis = basis;
         c.bins = bins;
         c.split = split;
+        c.splitBucket = splitBucket;
+        c.facet = facet;
+        c.facetBucket = facetBucket;
         return c;
     }
 
@@ -62,6 +68,21 @@ public final class ChartSpec {
     public int getSplit() { return split; }
     public void setSplit(int split) { this.split = split < 0 ? -1 : split; }
 
+    /** Das Zeitraster, in dem eine aufteilende Datumsspalte ihre Reihen bildet (Vorgabe: je Jahr). */
+    public ChartBucket getSplitBucket() { return splitBucket; }
+    public void setSplitBucket(ChartBucket b) { this.splitBucket = b == null ? ChartBucket.JAHR : b; }
+
+    /**
+     * Index der Spalte, nach der das Diagramm in kleine Bilder zerfällt, oder
+     * -1: je Wert dieser Spalte ein eigenes Diagramm mit denselben Kategorien und Reihen.
+     */
+    public int getFacet() { return facet; }
+    public void setFacet(int facet) { this.facet = facet < 0 ? -1 : facet; }
+
+    /** Das Zeitraster der Spalte der kleinen Bilder, wenn sie ein Datum ist (Vorgabe: je Jahr). */
+    public ChartBucket getFacetBucket() { return facetBucket; }
+    public void setFacetBucket(ChartBucket b) { this.facetBucket = b == null ? ChartBucket.JAHR : b; }
+
     /** {@code true}, wenn die Spalte eine der Zahlenspalten ist. */
     public boolean hasValue(int column) {
         for (int v : values) {
@@ -75,6 +96,6 @@ public final class ChartSpec {
     @Override
     public String toString() {
         return kind + " " + category + " " + Arrays.toString(values) + " " + agg + " " + bucket + " " + basis + (bins > 0 ? " " + bins : "")
-                + (split >= 0 ? " geteilt nach " + split : "");
+                + (split >= 0 ? " geteilt nach " + split + " " + splitBucket : "") + (facet >= 0 ? " Bilder nach " + facet + " " + facetBucket : "");
     }
 }

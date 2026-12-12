@@ -41,8 +41,7 @@ public final class ChartSql {
         if (ChartAdvisor.role(cursor.getColumns().get(column)) != Role.DATUM) {
             return col;
         }
-        String value = b.getTrunc() == null ? col : "TRUNC(" + col + ", '" + b.getTrunc() + "')";
-        return "TO_CHAR(" + value + ", '" + b.getFormat() + "')";
+        return b.sql(col);
     }
 
     private static String inner(ResultCursor cursor) {
@@ -76,6 +75,23 @@ public final class ChartSql {
      * (ohne Kategorie eine Konstante), danach je Reihe ein Wert.
      */
     public static String wrap(ResultCursor cursor, ChartSpec spec) {
+        return wrap(cursor, spec, null);
+    }
+
+    /**
+     * Die verdichtende Abfrage für kleine Bilder: wie {@link #wrap}, mit dem
+     * Schlüssel der Spalte der Bilder als weiterem Schlüssel {@code K3} (nach
+     * {@code K} bzw. {@code K2}).
+     */
+    public static String wrapFacets(ResultCursor cursor, ChartSpec spec) {
+        int facet = ChartCompute.effectiveFacet(cursor, spec);
+        if (facet < 0) {
+            throw new IllegalArgumentException("Keine Spalte für kleine Bilder");
+        }
+        return wrap(cursor, spec, keyExpression(cursor, facet, spec.getFacetBucket()));
+    }
+
+    private static String wrap(ResultCursor cursor, ChartSpec spec, String key3) {
         ChartAgg agg = ChartCompute.effectiveAgg(spec);
         if (agg == ChartAgg.KEINE) {
             throw new IllegalArgumentException("Ohne Verdichtung gibt es nichts zu gruppieren");
@@ -83,26 +99,35 @@ public final class ChartSql {
         String key = keyExpression(cursor, spec);
         StringBuilder sb = new StringBuilder("SELECT ");
         sb.append(key == null ? "'" + ChartCompute.TOTAL + "'" : key).append(" AS K");
+        StringBuilder group = new StringBuilder();
+        if (key != null) {
+            group.append(key);
+        }
         int[] vals = spec.getValues();
         int split = ChartCompute.effectiveSplit(cursor, spec);
         if (split >= 0) {
             // Kreuztabelle: ein zweiter Schlüssel, gerechnet wird mit der ersten Zahlenspalte
-            String key2 = keyExpression(cursor, split, ChartCompute.SPLIT_BUCKET);
-            sb.append(", ").append(key2).append(" AS K2, ");
-            sb.append(vals.length == 0 ? "COUNT(*)" : agg.getFunction() + "(" + column(cursor, vals[0]) + ")").append(" AS V1");
-            sb.append(inner(cursor));
-            sb.append("\n GROUP BY ").append(key == null ? "" : key + ", ").append(key2);
-            return sb.toString();
+            String key2 = keyExpression(cursor, split, spec.getSplitBucket());
+            sb.append(", ").append(key2).append(" AS K2");
+            group.append(group.length() == 0 ? "" : ", ").append(key2);
         }
-        if (vals.length == 0) {
-            sb.append(", COUNT(*) AS V1");
+        if (key3 != null) {
+            sb.append(", ").append(key3).append(" AS K3");
+            group.append(group.length() == 0 ? "" : ", ").append(key3);
         }
-        for (int i = 0; i < vals.length; i++) {
-            sb.append(", ").append(agg.getFunction()).append('(').append(column(cursor, vals[i])).append(") AS V").append(i + 1);
+        if (split >= 0) {
+            sb.append(", ").append(vals.length == 0 ? "COUNT(*)" : agg.getFunction() + "(" + column(cursor, vals[0]) + ")").append(" AS V1");
+        } else {
+            if (vals.length == 0) {
+                sb.append(", COUNT(*) AS V1");
+            }
+            for (int i = 0; i < vals.length; i++) {
+                sb.append(", ").append(agg.getFunction()).append('(').append(column(cursor, vals[i])).append(") AS V").append(i + 1);
+            }
         }
         sb.append(inner(cursor));
-        if (key != null) {
-            sb.append("\n GROUP BY ").append(key);
+        if (group.length() > 0) {
+            sb.append("\n GROUP BY ").append(group);
         }
         return sb.toString();
     }

@@ -67,6 +67,17 @@ public final class ChartView extends JPanel {
     private final FComboBox splitBox = new FComboBox();
     private final List<Integer> splitColumns = new ArrayList<Integer>();
     private static final String NO_SPLIT = "(nicht)";
+    private final FComboBox splitBucketBox = new FComboBox(ChartBucket.values());
+    private final JLabel facetLabel = new JLabel("Kleine Bilder");
+    private final FComboBox facetBox = new FComboBox();
+    private final List<Integer> facetColumns = new ArrayList<Integer>();
+    private static final String NO_FACET = "(keine)";
+    private final FComboBox facetBucketBox = new FComboBox(ChartBucket.values());
+    /** Der Benutzer hat die Zeitstufe der aufteilenden Spalte selbst gewählt: kein Vorschlag mehr, bis die Spalte wechselt. */
+    private boolean splitBucketChosen;
+    /** Dasselbe für die Spalte der kleinen Bilder. */
+    private boolean facetBucketChosen;
+    private FacetGrid grid;
     private FButton imageButton;
     private FButton suggestButton;
     /** Was die Ansicht an der Vorgabe ändern musste; steht einmal in der Zeile unter dem Diagramm. */
@@ -124,11 +135,19 @@ public final class ChartView extends JPanel {
             }
         });
         // Beschriftung und Auswahl bleiben beim Umbrechen zusammen
+        // jede Zeitstufe steht neben ihrer Spalte
         controls.add(pair(categoryLabel, categoryBox));
+        controls.add(bucketBox);
         controls.add(pair(splitLabel, splitBox));
         splitBox.setToolTipText("Eine zweite Spalte teilt die Werte in Reihen auf: je Wert dieser Spalte eine Reihe");
+        controls.add(splitBucketBox);
+        splitBucketBox.setToolTipText("Zeitstufe der aufteilenden Spalte. Vorgeschlagen ist die feinste, bei der die Reihen noch passen");
+        controls.add(pair(facetLabel, facetBox));
+        facetBox.setToolTipText("Eine weitere Spalte zerlegt das Diagramm in kleine Bilder: je Wert eines, höchstens neun,"
+                + " alle mit demselben Maßstab");
+        controls.add(facetBucketBox);
+        facetBucketBox.setToolTipText("Zeitstufe der Spalte der kleinen Bilder. Vorgeschlagen ist die feinste, bei der höchstens neun Bilder entstehen");
         controls.add(aggBox);
-        controls.add(bucketBox);
         controls.add(binsBox);
         controls.add(basisBox);
         imageButton = button("Bild", this::imageMenu);
@@ -139,6 +158,21 @@ public final class ChartView extends JPanel {
         controls.setBorder(BorderFactory.createEmptyBorder(4, 0, 4, 0));
         categoryBox.addActionListener(e -> controlChanged());
         splitBox.addActionListener(e -> controlChanged());
+        facetBox.addActionListener(e -> controlChanged());
+        splitBucketBox.addActionListener(e -> {
+            if (!updating && spec != null) {
+                splitBucketChosen = true;
+                spec.setSplitBucket((ChartBucket) splitBucketBox.getSelectedItem());
+                reload();
+            }
+        });
+        facetBucketBox.addActionListener(e -> {
+            if (!updating && spec != null) {
+                facetBucketChosen = true;
+                spec.setFacetBucket((ChartBucket) facetBucketBox.getSelectedItem());
+                reload();
+            }
+        });
         aggBox.addActionListener(e -> controlChanged());
         bucketBox.addActionListener(e -> controlChanged());
         basisBox.addActionListener(e -> controlChanged());
@@ -215,6 +249,8 @@ public final class ChartView extends JPanel {
         categoryLabel.setFont(OraLook.font(FFontRole.CAPTION));
         splitLabel.setForeground(OraLook.muted());
         splitLabel.setFont(OraLook.font(FFontRole.CAPTION));
+        facetLabel.setForeground(OraLook.muted());
+        facetLabel.setFont(OraLook.font(FFontRole.CAPTION));
         empty.setForeground(OraLook.muted());
         empty.setFont(OraLook.font(FFontRole.BODY));
         title.setForeground(OraLook.text());
@@ -224,6 +260,9 @@ public final class ChartView extends JPanel {
         for (ChartFace f : faces.values()) {
             f.applyTheme();
         }
+        if (grid != null) {
+            grid.applyTheme();
+        }
         boolean recolored = !OraLook.primary().equals(shownPrimary) || !OraLook.accent().equals(shownAccent);
         shownPrimary = OraLook.primary();
         shownAccent = OraLook.accent();
@@ -232,6 +271,8 @@ public final class ChartView extends JPanel {
             int selected = face.getSelected();
             face.show(data);
             face.select(selected);
+        } else if (recolored && isGridShown()) {
+            grid.reshow();
         }
         repaint();
     }
@@ -293,6 +334,11 @@ public final class ChartView extends JPanel {
         if (cursor != null) {
             cursor.removeListener(cursorListener);
         }
+        if (spec == null || nextSpec != spec) {
+            // eine neue Vorgabe: Die Zeitstufen schlägt wieder das Programm vor
+            splitBucketChosen = false;
+            facetBucketChosen = false;
+        }
         cursor = next;
         sourceName = name == null ? "" : name;
         spec = nextSpec.copy();
@@ -349,6 +395,17 @@ public final class ChartView extends JPanel {
                 }
             }
             splitBox.setModel(sm);
+            DefaultComboBoxModel<Object> fm = new DefaultComboBoxModel<Object>();
+            facetColumns.clear();
+            fm.addElement(NO_FACET);
+            facetColumns.add(Integer.valueOf(-1));
+            if (cursor != null) {
+                for (int c : ChartAdvisor.categories(cursor)) {
+                    fm.addElement(cursor.getColumns().get(c).getName());
+                    facetColumns.add(Integer.valueOf(c));
+                }
+            }
+            facetBox.setModel(fm);
         } finally {
             updating = false;
         }
@@ -373,7 +430,25 @@ public final class ChartView extends JPanel {
                 // aufteilen kann nur, wer verdichtet
                 aggBox.setSelectedItem(ChartAgg.SUMME);
             }
+            if (split != spec.getSplit()) {
+                splitBucketChosen = false;
+            }
             spec.setSplit(split);
+        }
+        if (facetBox.isVisible()) {
+            int fi = facetBox.getSelectedIndex();
+            int facet = fi >= 0 && fi < facetColumns.size() ? facetColumns.get(fi) : -1;
+            if (facet >= 0 && (facet == spec.getCategory() || facet == spec.getSplit())) {
+                facet = -1;
+            }
+            if (facet >= 0 && spec.getFacet() < 0 && aggBox.getSelectedItem() == ChartAgg.KEINE) {
+                // kleine Bilder verdichten wie das ganze Diagramm
+                aggBox.setSelectedItem(ChartAgg.SUMME);
+            }
+            if (facet != spec.getFacet()) {
+                facetBucketChosen = false;
+            }
+            spec.setFacet(facet);
         }
         spec.setAgg((ChartAgg) aggBox.getSelectedItem());
         spec.setBucket((ChartBucket) bucketBox.getSelectedItem());
@@ -389,13 +464,15 @@ public final class ChartView extends JPanel {
             boolean on = spec != null && cursor != null;
             categoryBox.setEnabled(on);
             splitBox.setEnabled(on);
+            facetBox.setEnabled(on);
+            splitBucketBox.setEnabled(on);
+            facetBucketBox.setEnabled(on);
             aggBox.setEnabled(on);
             basisBox.setEnabled(on);
             ChartKind kind = on ? spec.getKind() : ChartKind.BALKEN;
             boolean time = on && !kind.isRowLevel() && !kind.isDistribution() && spec.getCategory() >= 0
                     && ChartAdvisor.role(cursor.getColumns().get(spec.getCategory())) == Role.DATUM;
-            String shape = bucketBox.isVisible() + "/" + aggBox.isVisible() + "/" + binsBox.isVisible() + "/"
-                    + categoryBox.isVisible() + "/" + categoryLabel.getText() + "/" + splitBox.isVisible();
+            String shape = shape();
             bucketBox.setVisible(time);
             // ein Streudiagramm verdichtet nicht, ein Histogramm zählt Klassen: Was nicht gilt, steht nicht da
             aggBox.setVisible(!kind.isRowLevel() && !kind.isDistribution());
@@ -406,10 +483,17 @@ public final class ChartView extends JPanel {
             categoryLabel.setText(kind.isRowLevel() ? "Gruppe" : "Kategorie");
             splitBox.setVisible(kind.supportsSplit());
             splitLabel.setVisible(kind.supportsSplit());
+            splitBucketBox.setVisible(on && kind.supportsSplit() && isDate(spec.getSplit()));
+            facetBox.setVisible(kind.supportsFacets());
+            facetLabel.setVisible(kind.supportsFacets());
+            facetBucketBox.setVisible(on && kind.supportsFacets() && isDate(spec.getFacet()));
             if (on) {
                 kinds.select(spec.getKind().ordinal());
                 categoryBox.setSelectedIndex(Math.max(0, categoryColumns.indexOf(Integer.valueOf(spec.getCategory()))));
                 splitBox.setSelectedIndex(Math.max(0, splitColumns.indexOf(Integer.valueOf(spec.getSplit()))));
+                splitBucketBox.setSelectedItem(spec.getSplitBucket());
+                facetBox.setSelectedIndex(Math.max(0, facetColumns.indexOf(Integer.valueOf(spec.getFacet()))));
+                facetBucketBox.setSelectedItem(spec.getFacetBucket());
                 aggBox.setSelectedItem(ChartCompute.effectiveAgg(spec));
                 bucketBox.setSelectedItem(spec.getBucket());
                 basisBox.setSelectedItem(spec.getBasis());
@@ -436,14 +520,25 @@ public final class ChartView extends JPanel {
             } else {
                 strip.setColumns(new ArrayList<Integer>(), new ArrayList<String>(), new int[0], 1, "");
             }
-            if (!shape.equals(bucketBox.isVisible() + "/" + aggBox.isVisible() + "/" + binsBox.isVisible() + "/"
-                    + categoryBox.isVisible() + "/" + categoryLabel.getText() + "/" + splitBox.isVisible())) {
+            if (!shape.equals(shape())) {
                 controls.revalidate();
                 controls.repaint();
             }
         } finally {
             updating = false;
         }
+    }
+
+    /** Welche Bedienelemente zu sehen sind; ändert es sich, wird die Zeile neu umbrochen. */
+    private String shape() {
+        return bucketBox.isVisible() + "/" + aggBox.isVisible() + "/" + binsBox.isVisible() + "/" + categoryBox.isVisible()
+                + "/" + categoryLabel.getText() + "/" + splitBox.isVisible() + "/" + splitBucketBox.isVisible() + "/"
+                + facetBox.isVisible() + "/" + facetBucketBox.isVisible();
+    }
+
+    private boolean isDate(int column) {
+        return cursor != null && column >= 0 && column < cursor.getColumns().size()
+                && ChartAdvisor.role(cursor.getColumns().get(column)) == Role.DATUM;
     }
 
     /** Macht die Vorgabe stimmig: nicht mehr Reihen, als die Art zeigt, und keine Spalte doppelt belegt. */
@@ -464,6 +559,20 @@ public final class ChartView extends JPanel {
         if (spec.getSplit() >= 0 && spec.getKind().supportsSplit() && spec.getAgg() == ChartAgg.KEINE && spec.getValues().length > 0) {
             // aufteilen kann nur, wer verdichtet
             spec.setAgg(ChartAgg.SUMME);
+        }
+        int facet = spec.getFacet();
+        if (facet >= cursor.getColumns().size() || (facet >= 0 && (facet == spec.getCategory() || facet == spec.getSplit()))) {
+            spec.setFacet(-1);
+        }
+        if (spec.getFacet() >= 0 && spec.getKind().supportsFacets() && spec.getAgg() == ChartAgg.KEINE && spec.getValues().length > 0) {
+            spec.setAgg(ChartAgg.SUMME);
+        }
+        // die Zeitstufen von Reihen und Bildern: die feinste, bei der sie noch passen, solange der Benutzer nicht selbst wählt
+        if (!splitBucketChosen && isDate(spec.getSplit())) {
+            spec.setSplitBucket(ChartAdvisor.bucketFor(cursor, spec.getSplit(), spec.getKind().getMaxSplit()));
+        }
+        if (!facetBucketChosen && isDate(spec.getFacet())) {
+            spec.setFacetBucket(ChartAdvisor.bucketFor(cursor, spec.getFacet(), ChartKind.MAX_FACETS));
         }
         int[] values = spec.getValues();
         List<Integer> keep = new ArrayList<Integer>();
@@ -521,6 +630,9 @@ public final class ChartView extends JPanel {
         if (cursor == null || next == null) {
             return;
         }
+        // eine Vorgabe von außen gilt, wie sie ist, auch in ihren Zeitstufen
+        splitBucketChosen = true;
+        facetBucketChosen = true;
         spec = next.copy();
         reload();
     }
@@ -531,6 +643,8 @@ public final class ChartView extends JPanel {
         if (cursor != null) {
             ChartSpec s = ChartAdvisor.suggest(cursor);
             if (s != null) {
+                splitBucketChosen = false;
+                facetBucketChosen = false;
                 spec = s;
                 reload();
             }
@@ -559,7 +673,11 @@ public final class ChartView extends JPanel {
         computedRows = cursor.getRowCount();
         SqlRunner runner = host == null ? null : host.runner();
         boolean asks = ChartLoader.needsDatabase(cursor, spec, runner);
-        if (asks && !cache.containsKey(ChartSql.wrap(cursor, spec))) {
+        if (asks && ChartCompute.effectiveFacet(cursor, spec) >= 0) {
+            // kleine Bilder fragen zweimal: das ganze Diagramm und die Bilder
+            queries += cache.containsKey(ChartSql.wrap(cursor, ChartFacets.base(spec))) ? 0 : 1;
+            queries += cache.containsKey(ChartSql.wrapFacets(cursor, spec)) ? 0 : 1;
+        } else if (asks && !cache.containsKey(ChartSql.wrap(cursor, spec))) {
             queries++;
         }
         final boolean[] waited = new boolean[1];
@@ -617,22 +735,40 @@ public final class ChartView extends JPanel {
             fallback = "";
         }
         data = d;
-        ChartFace next = faces.get(kind);
-        if (next == null) {
-            next = ChartFaces.create(kind);
-            final ChartFace made = next;
-            next.setPick(category -> picked(made, category));
-            faces.put(kind, next);
+        if (d.hasPanels()) {
+            if (grid == null) {
+                grid = new FacetGrid();
+                grid.setPick(this::pickedPanel);
+            }
+            if (!isGridShown()) {
+                stage.removeAll();
+                stage.add(grid, BorderLayout.CENTER);
+                stage.revalidate();
+            }
+            face = null;
+            grid.show(kind, d);
+            if (kind == ChartKind.KREIS || kind == ChartKind.PRISMA) {
+                extra += "  ·  " + kind.getLabel() + " zeigt Anteile je Bild; die Größen vergleichen Balken";
+            }
+        } else {
+            ChartFace next = faces.get(kind);
+            if (next == null) {
+                next = ChartFaces.create(kind);
+                final ChartFace made = next;
+                next.setPick(category -> picked(made, category));
+                faces.put(kind, next);
+            }
+            if (next != face) {
+                stage.removeAll();
+                stage.add(next.getComponent(), BorderLayout.CENTER);
+                face = next;
+                stage.revalidate();
+            }
+            face.show(d);
         }
-        if (next != face) {
-            stage.removeAll();
-            stage.add(next.getComponent(), BorderLayout.CENTER);
-            face = next;
-            stage.revalidate();
-        }
-        face.show(d);
-        // aufgeteilte Reihen stehen nicht in der Reihenliste: Balken, Kurve und Blasen bekommen ihre Legende
-        boolean ownLegend = kind == ChartKind.RADAR || kind == ChartKind.GELAENDE;
+        // aufgeteilte Reihen stehen nicht in der Reihenliste: Balken, Kurve und Blasen bekommen ihre Legende;
+        // in kleinen Bildern steht sie einmal unter allen
+        boolean ownLegend = !d.hasPanels() && (kind == ChartKind.RADAR || kind == ChartKind.GELAENDE);
         String[] splitNames = new String[d.isSplit() && !ownLegend ? d.getSeriesCount() : 0];
         for (int i = 0; i < splitNames.length; i++) {
             splitNames[i] = d.getSeriesName(i);
@@ -643,9 +779,13 @@ public final class ChartView extends JPanel {
         note.setToolTipText(d.getNote() + extra);
         int[] sel = selection == null ? null : selection.get();
         if (sel != null && sel.length > 0 && d.getSpec().getBasis() != ChartBasis.AUSWAHL) {
-            face.select(d.categoryOfRow(sel[0]));
+            selectRow(sel[0]);
         }
         stage.repaint();
+    }
+
+    private boolean isGridShown() {
+        return grid != null && grid.getParent() == stage;
     }
 
     // ------------------------------------------------------------------ Bild
@@ -659,11 +799,15 @@ public final class ChartView extends JPanel {
      * @return {@code null}, solange kein Diagramm gezeigt wird
      */
     public java.awt.image.BufferedImage renderImage() {
-        if (face == null || data == null || stage.getWidth() <= 0 || stage.getHeight() <= 0) {
+        if ((face == null && !isGridShown()) || data == null || stage.getWidth() <= 0 || stage.getHeight() <= 0) {
             return null;
         }
         // das Bild zeigt den fertigen Stand, auch wenn das Diagramm gerade erst einfährt
-        face.settle();
+        if (face != null) {
+            face.settle();
+        } else {
+            grid.settle();
+        }
         int scale = 2;
         int w = stage.getWidth();
         int h = stage.getHeight() + footer.getHeight();
@@ -781,10 +925,27 @@ public final class ChartView extends JPanel {
         }
     }
 
-    /** Hebt die Kategorie hervor, zu der eine Zeile des Grids gehört (-1: keine). */
+    /** Ein Klick in eines der kleinen Bilder: Das Grid wählt die Zeilen dieses Bildes und dieser Kategorie. */
+    private void pickedPanel(int panel, int category) {
+        if (data == null || !data.hasPanels() || panel >= data.getPanels().size()
+                || data.getSpec().getBasis() == ChartBasis.AUSWAHL) {
+            return;
+        }
+        grid.selectOnly(panel, category);
+        if (pickListener != null) {
+            pickListener.picked(data.getPanels().get(panel), category);
+        }
+    }
+
+    /** Hebt die Kategorie hervor, zu der eine Zeile des Grids gehört (-1: keine); in kleinen Bildern in dem Bild der Zeile. */
     public void selectRow(int row) {
-        if (face != null && data != null) {
+        if (data == null) {
+            return;
+        }
+        if (face != null) {
             face.select(row < 0 ? -1 : data.categoryOfRow(row));
+        } else if (isGridShown()) {
+            grid.selectRow(row);
         }
     }
 
@@ -806,6 +967,11 @@ public final class ChartView extends JPanel {
     public FComboBox getBasisBox() { return basisBox; }
     public FComboBox getBinsBox() { return binsBox; }
     public FComboBox getSplitBox() { return splitBox; }
+    public FComboBox getSplitBucketBox() { return splitBucketBox; }
+    public FComboBox getFacetBox() { return facetBox; }
+    public FComboBox getFacetBucketBox() { return facetBucketBox; }
+    /** Die kleinen Bilder, solange sie zu sehen sind, sonst {@code null}. */
+    public FacetGrid getGrid() { return isGridShown() ? grid : null; }
     /** Der Knopf „Vorschlag". */
     public FButton getSuggestButton() { return suggestButton; }
     public SplitLegend getLegend() { return legend; }
@@ -822,5 +988,10 @@ public final class ChartView extends JPanel {
         if (face != null) {
             picked(face, category);
         }
+    }
+
+    /** Test-Hook: derselbe Weg wie ein Klick in eines der kleinen Bilder. */
+    public void simulatePanelPickForTest(int panel, int category) {
+        pickedPanel(panel, category);
     }
 }

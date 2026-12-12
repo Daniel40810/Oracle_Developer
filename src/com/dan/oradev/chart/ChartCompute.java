@@ -169,8 +169,18 @@ final class ChartCompute {
         return split;
     }
 
-    /** Das Zeitraster, in dem eine aufteilende Datumsspalte Reihen bildet: immer das Jahr. */
-    static final ChartBucket SPLIT_BUCKET = ChartBucket.JAHR;
+    /**
+     * Die Spalte der kleinen Bilder, die für eine Vorgabe wirklich gilt, oder
+     * -1: nur wer verdichtet, nie eine Spalte, die schon Kategorie oder Aufteilung ist.
+     */
+    static int effectiveFacet(ResultCursor cursor, ChartSpec spec) {
+        int f = spec.getFacet();
+        if (f < 0 || f >= cursor.getColumns().size() || f == spec.getCategory() || f == effectiveSplit(cursor, spec)
+                || !spec.getKind().supportsFacets() || effectiveAgg(spec) == ChartAgg.KEINE) {
+            return -1;
+        }
+        return f;
+    }
 
     /** Der Wert einer Zelle als Dezimalzahl; {@code null} bei NULL und allem, was keine endliche Zahl ist. */
     static BigDecimal decimal(Cell cell) {
@@ -309,6 +319,14 @@ final class ChartCompute {
      * @param subset die Zeilen, die zählen; {@code null}: alle geladenen
      */
     static ChartData fromRows(ResultCursor cursor, int[] subset, ChartSpec spec) {
+        return fromRows(cursor, subset, spec, true);
+    }
+
+    /**
+     * @param cut {@code false}: alle Kategorien und Reihen, ungekürzt und ohne Rest (für die kleinen
+     *            Bilder, die sich danach auf die Kategorien des ganzen Diagramms ausrichten)
+     */
+    static ChartData fromRows(ResultCursor cursor, int[] subset, ChartSpec spec, boolean cut) {
         int total = subset == null ? cursor.getRowCount() : subset.length;
         int cat = spec.getCategory();
         Role role = cat < 0 ? Role.TEXT : ChartAdvisor.role(cursor.getColumns().get(cat));
@@ -321,7 +339,7 @@ final class ChartCompute {
         int skipped = 0;
         int split = effectiveSplit(cursor, spec);
         if (split >= 0) {
-            return pivotRows(cursor, subset, spec, split);
+            return pivotRows(cursor, subset, spec, split, cut);
         }
         List<Group> groups = new ArrayList<Group>();
         Map<String, Group> byKey = new LinkedHashMap<String, Group>();
@@ -354,7 +372,7 @@ final class ChartCompute {
         for (Group g : groups) {
             g.settle(agg, counting);
         }
-        ChartData data = finish(cursor, spec, groups, !single, null, null);
+        ChartData data = finish(cursor, spec, groups, !single, null, null, null, cut);
         if (scatter && skipped > 0) {
             data.setNote((data.getNote().isEmpty() ? "" : data.getNote() + ", ") + skipped
                     + (skipped == 1 ? " Zeile" : " Zeilen") + " ohne Wert ausgelassen");
@@ -391,6 +409,11 @@ final class ChartCompute {
      * Reihe ein Wert), und hängt die schon geladenen Zeilen des Grids an ihre Kategorie.
      */
     static ChartData fromGroups(ResultCursor cursor, ChartSpec spec, List<String[]> dbRows) {
+        return fromGroups(cursor, spec, dbRows, true);
+    }
+
+    /** @param cut {@code false}: ungekürzt und ohne Rest, wie bei {@link #fromRows(ResultCursor, int[], ChartSpec, boolean)} */
+    static ChartData fromGroups(ResultCursor cursor, ChartSpec spec, List<String[]> dbRows, boolean cut) {
         int cat = spec.getCategory();
         Role role = cat < 0 ? Role.TEXT : ChartAdvisor.role(cursor.getColumns().get(cat));
         int ns = Math.max(1, spec.getValues().length);
@@ -402,7 +425,7 @@ final class ChartCompute {
             Map<String, Map<String, double[]>> cells = new LinkedHashMap<String, Map<String, double[]>>();
             for (String[] row : dbRows) {
                 String k1 = cat < 0 ? TOTAL : key(row[0], role, spec.getBucket());
-                String k2 = key(row.length > 1 ? row[1] : null, role2, SPLIT_BUCKET);
+                String k2 = key(row.length > 1 ? row[1] : null, role2, spec.getSplitBucket());
                 double v = row.length > 2 ? number(row[2]) : Double.NaN;
                 if (!cats.containsKey(k1)) {
                     cats.put(k1, new Group(k1, 0));
@@ -415,7 +438,7 @@ final class ChartCompute {
                 }
                 cell[0] += Double.isNaN(v) ? 0 : v;
             }
-            ChartData data = pivot(cursor, spec, split, new ArrayList<Group>(cats.values()), cells);
+            ChartData data = pivot(cursor, spec, split, new ArrayList<Group>(cats.values()), cells, cut);
             data.setFromDatabase(true);
             data.attach(cursor);
             return data;
@@ -435,7 +458,7 @@ final class ChartCompute {
                 g.value[s] += Double.isNaN(v) ? 0 : v;
             }
         }
-        ChartData data = finish(cursor, spec, groups, true, null, null);
+        ChartData data = finish(cursor, spec, groups, true, null, null, null, cut);
         data.setFromDatabase(true);
         data.attach(cursor);
         return data;
@@ -444,7 +467,7 @@ final class ChartCompute {
     // ------------------------------------------------------------------ Aufteilen
 
     /** Kreuztabelle aus geladenen Zeilen: je Kategorie und je Wert der aufteilenden Spalte eine Zelle. */
-    private static ChartData pivotRows(ResultCursor cursor, int[] subset, ChartSpec spec, int split) {
+    private static ChartData pivotRows(ResultCursor cursor, int[] subset, ChartSpec spec, int split, boolean cut) {
         int total = subset == null ? cursor.getRowCount() : subset.length;
         int cat = spec.getCategory();
         Role role = cat < 0 ? Role.TEXT : ChartAdvisor.role(cursor.getColumns().get(cat));
@@ -458,7 +481,7 @@ final class ChartCompute {
             int r = subset == null ? i : subset[i];
             Cell[] row = cursor.getRow(r);
             String k1 = cat < 0 ? TOTAL : key(row[cat], role, spec.getBucket());
-            String k2 = key(row[split], role2, SPLIT_BUCKET);
+            String k2 = key(row[split], role2, spec.getSplitBucket());
             Group g = cats.get(k1);
             if (g == null) {
                 g = new Group(k1, 0);
@@ -488,7 +511,7 @@ final class ChartCompute {
             }
             cells.put(e.getKey(), line);
         }
-        return pivot(cursor, spec, split, new ArrayList<Group>(cats.values()), cells);
+        return pivot(cursor, spec, split, new ArrayList<Group>(cats.values()), cells, cut);
     }
 
     /**
@@ -501,7 +524,7 @@ final class ChartCompute {
      * @param cells je Kategorie die Werte der Zellen, nach dem Schlüssel der aufteilenden Spalte
      */
     private static ChartData pivot(ResultCursor cursor, ChartSpec spec, int split, List<Group> cats,
-                                   Map<String, Map<String, double[]>> cells) {
+                                   Map<String, Map<String, double[]>> cells, boolean shorten) {
         ChartAgg agg = effectiveAgg(spec);
         Role role2 = ChartAdvisor.role(cursor.getColumns().get(split));
         final Map<String, double[]> totals = new LinkedHashMap<String, double[]>();
@@ -555,7 +578,7 @@ final class ChartCompute {
         String cut = "";
         boolean rest = false;
         List<String> shown = keys;
-        if (all > limit) {
+        if (shorten && all > limit) {
             if (ascending) {
                 shown = new ArrayList<String>(keys.subList(all - limit, all));
                 cut = splitName + ": die letzten " + limit + " von " + all;
@@ -570,9 +593,11 @@ final class ChartCompute {
         }
         int ns = shown.size() + (rest ? 1 : 0);
         String[] names = new String[Math.max(1, ns)];
+        String[] seriesKeys = new String[names.length];
         names[0] = COUNT;
         for (int s = 0; s < shown.size(); s++) {
-            names[s] = label(shown.get(s));
+            seriesKeys[s] = shown.get(s);
+            names[s] = label(role2 == Role.DATUM ? spec.getSplitBucket().label(shown.get(s)) : shown.get(s));
         }
         if (rest) {
             names[ns - 1] = REST + " (" + (all - limit + 1) + ")";
@@ -598,7 +623,7 @@ final class ChartCompute {
             }
             groups.add(g);
         }
-        ChartData data = finish(cursor, spec, groups, true, names, splitName);
+        ChartData data = finish(cursor, spec, groups, true, names, seriesKeys, splitName, shorten);
         data.setSplitName(splitName);
         if (!cut.isEmpty()) {
             data.setNote(data.getNote().isEmpty() ? cut : data.getNote() + "  ·  " + cut);
@@ -619,7 +644,7 @@ final class ChartCompute {
      * @param splitName Name der aufteilenden Spalte zu {@code names}
      */
     private static ChartData finish(ResultCursor cursor, final ChartSpec spec, List<Group> groups, boolean keyed,
-                                    String[] names, String splitName) {
+                                    String[] names, String[] seriesKeys, String splitName, boolean shorten) {
         final boolean byTotal = names != null;
         int cat = spec.getCategory();
         Role role = cat < 0 ? Role.TEXT : ChartAdvisor.role(cursor.getColumns().get(cat));
@@ -673,7 +698,7 @@ final class ChartCompute {
         int limit = spec.getKind().getLimit();
         boolean rest = false;
         String cut = "";
-        if (all > limit) {
+        if (shorten && all > limit) {
             if (agg == ChartAgg.KEINE) {
                 groups = new ArrayList<Group>(groups.subList(0, limit));
                 cut = "die ersten " + limit + " von " + all + " Zeilen";
@@ -709,7 +734,8 @@ final class ChartCompute {
         }
         for (Group g : groups) {
             if (g.label == null) {
-                g.label = midnight && g.key.length() > 10 ? g.key.substring(0, 10) : label(g.key);
+                g.label = midnight && g.key.length() > 10 ? g.key.substring(0, 10)
+                        : label(role == Role.DATUM ? spec.getBucket().label(g.key) : g.key);
             }
         }
 
@@ -765,6 +791,7 @@ final class ChartCompute {
             title = series[0] + " je Zeile" + (cat < 0 ? "" : " nach " + catName);
         }
         ChartData data = new ChartData(spec.copy(), title, catName, categories, keys, series, values, rows, all, rest, negatives);
+        data.setSeriesKeys(seriesKeys != null ? seriesKeys : series.clone());
         data.setNote(cut);
         return data;
     }

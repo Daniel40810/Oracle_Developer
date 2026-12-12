@@ -145,10 +145,49 @@ public final class ChartAdvisor {
         if (times && distinct(cursor, column, ChartBucket.OHNE) <= 62) {
             return ChartBucket.OHNE;
         }
-        if (distinct(cursor, column, ChartBucket.TAG) <= 62) {
+        int days = distinct(cursor, column, ChartBucket.TAG);
+        if (times) {
+            // nur wenn die Uhrzeiten wirklich verschieden sind, lohnt das Stundenraster
+            int hours = distinct(cursor, column, ChartBucket.STUNDE);
+            if (hours <= 62 && hours > days) {
+                return ChartBucket.STUNDE;
+            }
+        }
+        if (days <= 62) {
             return ChartBucket.TAG;
         }
         return distinct(cursor, column, ChartBucket.MONAT) <= 60 ? ChartBucket.MONAT : ChartBucket.JAHR;
+    }
+
+    /**
+     * Das Zeitraster für eine Datumsspalte, die Reihen oder kleine Bilder
+     * bildet: das feinste, bei dem höchstens {@code limit} Werte entstehen
+     * (Stunde nur bei echten Uhrzeiten, dann Tag, Kalenderwoche, Monat,
+     * Quartal); sonst das Jahr. Gezählt wird in den geladenen Zeilen.
+     */
+    public static ChartBucket bucketFor(ResultCursor cursor, int column, int limit) {
+        int n = Math.min(SAMPLE, cursor.getRowCount());
+        boolean times = false;
+        for (int r = 0; r < n && !times; r++) {
+            Cell c = cursor.getRow(r)[column];
+            times = !c.isNull() && c.getText().length() > 10;
+        }
+        int days = distinct(cursor, column, ChartBucket.TAG);
+        if (times) {
+            int hours = distinct(cursor, column, ChartBucket.STUNDE);
+            if (hours <= limit && hours > days) {
+                return ChartBucket.STUNDE;
+            }
+        }
+        if (days <= limit) {
+            return ChartBucket.TAG;
+        }
+        for (ChartBucket b : new ChartBucket[] {ChartBucket.WOCHE, ChartBucket.MONAT, ChartBucket.QUARTAL}) {
+            if (distinct(cursor, column, b) <= limit) {
+                return b;
+            }
+        }
+        return ChartBucket.JAHR;
     }
 
     /**

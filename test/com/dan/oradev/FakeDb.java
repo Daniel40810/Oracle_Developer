@@ -330,7 +330,7 @@ public final class FakeDb {
     // ------------------------------------------------------------------ Diagramm (Phase 12)
 
     private static final Pattern CHART = Pattern.compile(
-            "(?s)^SELECT (.+?) AS K(?:, (.+?) AS K2)?((?:, .+? AS V\\d+)+)\n  FROM \\(\n(.*)\n\\) DIAGRAMM_Q(?:\n GROUP BY (.+))?$");
+            "(?s)^SELECT (.+?) AS K(?:, (.+?) AS K2)?(?:, (.+?) AS K3)?((?:, .+? AS V\\d+)+)\n  FROM \\(\n(.*)\n\\) DIAGRAMM_Q(?:\n GROUP BY (.+))?$");
     private static final Pattern CHART_VALUE = Pattern.compile("(SUM|COUNT|AVG|MIN|MAX)\\((\\*|DIAGRAMM_Q\\.\"(\\w+)\")\\) AS V\\d+");
 
     /** So oft hat die Diagramm-Ansicht die Datenbank verdichten lassen. */
@@ -416,14 +416,54 @@ public final class FakeDb {
             return STREETS[(r - 1) % STREETS.length];
         }
         if (keyExpr.contains("\"ANGELEGT\"")) {
-            String day = "2026-07-" + String.format("%02d", 1 + (r % 28));
-            return keyExpr.contains("'YYYY-MM-DD'") ? day : keyExpr.contains("'YYYY-MM'") ? day.substring(0, 7)
-                    : keyExpr.contains("'YYYY'") ? day.substring(0, 4) : day + " 00:00:00";
+            return oracleDateKey(keyExpr, java.time.LocalDate.of(2026, 7, 1 + (r % 28)).atStartOfDay());
         }
         if (keyExpr.contains("\"ID\"")) {
             return String.valueOf(r);
         }
         return demoNumber("LENGTH_METERS", r).toPlainString();
+    }
+
+    /**
+     * Wie Oracle die Ausdrücke der Zeitstufen (Phase 18) für einen Zeitpunkt
+     * auswertet: TO_CHAR mit Formatmaske, TRUNC auf Stunde, Tag, Monat, Jahr
+     * und die ISO-Woche (IW, IYYY); der Wochentag als Abstand zum Montag der
+     * ISO-Woche, unabhängig von NLS_TERRITORY.
+     */
+    static String oracleDateKey(String expr, java.time.LocalDateTime t) {
+        if (expr.contains("TRUNC(DIAGRAMM_Q") && expr.contains("'IW')")) {
+            java.time.LocalDate d = t.toLocalDate();
+            java.time.LocalDate monday = d.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY));
+            return String.valueOf(d.toEpochDay() - monday.toEpochDay() + 1);
+        }
+        if (expr.contains("'YYYY-MM-DD HH24:MI:SS'")) {
+            return String.format("%04d-%02d-%02d %02d:%02d:%02d", t.getYear(), t.getMonthValue(), t.getDayOfMonth(), t.getHour(),
+                    t.getMinute(), t.getSecond());
+        }
+        if (expr.contains("'YYYY-MM-DD HH24:MI'") && expr.contains("'HH24')")) {
+            return String.format("%04d-%02d-%02d %02d:00", t.getYear(), t.getMonthValue(), t.getDayOfMonth(), t.getHour());
+        }
+        if (expr.contains("'YYYY-MM-DD'")) {
+            return String.format("%04d-%02d-%02d", t.getYear(), t.getMonthValue(), t.getDayOfMonth());
+        }
+        if (expr.contains("'IYYY\"-W\"IW'")) {
+            java.time.LocalDate d = t.toLocalDate();
+            return String.format("%04d-W%02d", d.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR),
+                    d.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR));
+        }
+        if (expr.contains("'YYYY\"-Q\"Q'")) {
+            return String.format("%04d-Q%d", t.getYear(), (t.getMonthValue() + 2) / 3);
+        }
+        if (expr.contains("'YYYY-MM'")) {
+            return String.format("%04d-%02d", t.getYear(), t.getMonthValue());
+        }
+        if (expr.contains("'YYYY'")) {
+            return String.format("%04d", t.getYear());
+        }
+        if (expr.contains("'MM'")) {
+            return String.format("%02d", t.getMonthValue());
+        }
+        throw new IllegalArgumentException("Unbekannte Zeitstufe: " + expr);
     }
 
     private ResultSet chartAnswer(String sql) throws SQLException {
@@ -438,7 +478,8 @@ public final class FakeDb {
         chartQueries++;
         String keyExpr = m.group(1);
         String key2Expr = m.group(2);
-        String inner = m.group(4);
+        String key3Expr = m.group(3);
+        String inner = m.group(5);
         // wie Oracle bei zwei gleichnamigen Spalten in der Unterabfrage
         if (inner.toUpperCase(Locale.ROOT).contains("DOPPELT")) {
             throw new SQLException("ORA-00918: Spalte nicht eindeutig definiert", "42000", 918);
@@ -446,7 +487,7 @@ public final class FakeDb {
         Matcher g = GEN.matcher(inner);
         int n = g.find() ? Integer.parseInt(g.group(1)) : defaultRows;
         List<String[]> values = new ArrayList<String[]>();
-        Matcher v = CHART_VALUE.matcher(m.group(3));
+        Matcher v = CHART_VALUE.matcher(m.group(4));
         while (v.find()) {
             values.add(new String[] {v.group(1), v.group(3)});
         }
@@ -455,7 +496,8 @@ public final class FakeDb {
         // Kreuztabelle (Phase 14): Der zweite Schlüssel hängt mit einem Trennzeichen am ersten
         final String sep = "\u0001";
         for (int r = 1; r <= n; r++) {
-            String key = demoKey(keyExpr, r) + (key2Expr == null ? "" : sep + demoKey(key2Expr, r));
+            String key = demoKey(keyExpr, r) + (key2Expr == null ? "" : sep + demoKey(key2Expr, r))
+                    + (key3Expr == null ? "" : sep + demoKey(key3Expr, r));
             BigDecimal[][] acc = groups.get(key);
             if (acc == null) {
                 acc = new BigDecimal[values.size()][3];   // Summe, Minimum, Maximum
@@ -473,20 +515,21 @@ public final class FakeDb {
                 acc[i][2] = acc[i][2] == null ? x : acc[i][2].max(x);
             }
         }
-        int lead = key2Expr == null ? 1 : 2;
+        int lead = 1 + (key2Expr == null ? 0 : 1) + (key3Expr == null ? 0 : 1);
         String[] names = new String[lead + values.size()];
         names[0] = "K";
         if (key2Expr != null) {
             names[1] = "K2";
         }
+        if (key3Expr != null) {
+            names[lead - 1] = "K3";
+        }
         String[][] rows = new String[groups.size()][];
         int at = 0;
         for (java.util.Map.Entry<String, BigDecimal[][]> e : groups.entrySet()) {
             String[] row = new String[names.length];
-            row[0] = key2Expr == null ? e.getKey() : e.getKey().substring(0, e.getKey().indexOf(sep));
-            if (key2Expr != null) {
-                row[1] = e.getKey().substring(e.getKey().indexOf(sep) + 1);
-            }
+            String[] parts = e.getKey().split(sep, -1);
+            System.arraycopy(parts, 0, row, 0, lead);
             int count = counts.get(e.getKey())[0];
             for (int i = 0; i < values.size(); i++) {
                 names[lead + i] = "V" + (i + 1);

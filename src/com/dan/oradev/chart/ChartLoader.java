@@ -27,7 +27,8 @@ public final class ChartLoader {
     }
 
     private static ChartData local(ResultCursor cursor, int[] subset, ChartSpec spec, String source) {
-        ChartData d = ChartCompute.fromRows(cursor, subset, spec);
+        ChartData d = ChartCompute.effectiveFacet(cursor, spec) >= 0 ? ChartFacets.fromRows(cursor, subset, spec)
+                : ChartCompute.fromRows(cursor, subset, spec);
         note(d, source);
         return d;
     }
@@ -168,6 +169,82 @@ public final class ChartLoader {
         return true;
     }
 
+    // ------------------------------------------------------------------ kleine Bilder
+
+    private static ChartData databaseFacets(ResultCursor cursor, ChartSpec spec, List<String[]> whole, List<String[]> groups) {
+        boolean capped = whole.size() > ChartSql.MAX_GROUPS || groups.size() > ChartSql.MAX_GROUPS;
+        ChartData d = ChartFacets.fromGroups(cursor, spec, capped && whole.size() > ChartSql.MAX_GROUPS
+                ? whole.subList(0, ChartSql.MAX_GROUPS) : whole, capped && groups.size() > ChartSql.MAX_GROUPS
+                ? groups.subList(0, ChartSql.MAX_GROUPS) : groups);
+        note(d, "ganzes Ergebnis, von der Datenbank verdichtet" + (capped ? " (nur die ersten " + ChartSql.MAX_GROUPS
+                + " Gruppen)" : ""));
+        return d;
+    }
+
+    /**
+     * Kleine Bilder aus der Datenbank: zwei Abfragen, eine für das ganze
+     * Diagramm (sie legt Kategorien und Reihen fest) und eine mit dem
+     * Schlüssel der Bilder. Was schon im Cache liegt, wird nicht neu gefragt.
+     */
+    private static boolean loadFacets(final ResultCursor cursor, final ChartSpec spec, final SqlRunner runner,
+                                      final Map<String, List<String[]>> cache, final Callback callback) {
+        final String wholeSql = ChartSql.wrap(cursor, ChartFacets.base(spec));
+        final String facetSql = ChartSql.wrapFacets(cursor, spec);
+        final List<String[]> knownWhole = cache == null ? null : cache.get(wholeSql);
+        final List<String[]> knownFacets = cache == null ? null : cache.get(facetSql);
+        if (knownWhole != null && knownFacets != null) {
+            callback.loaded(databaseFacets(cursor, spec, knownWhole, knownFacets));
+            return false;
+        }
+        final SqlRunner.RowsCallback failed = new SqlRunner.RowsCallback() {
+            @Override
+            public void rows(List<String[]> rows) { }
+
+            @Override
+            public void failed(OraError error) {
+                callback.loaded(local(cursor, null, spec, "Die Datenbank konnte nicht verdichten (" + error.firstLine() + "): "
+                        + ChartLoader.rows(cursor.getRowCount()) + " geladen" + (cursor.hasMore() ? ", weitere vorhanden" : "")));
+            }
+        };
+        final SqlRunner.RowsCallback second = new SqlRunner.RowsCallback() {
+            @Override
+            public void rows(final List<String[]> whole) {
+                if (cache != null) {
+                    cache.put(wholeSql, whole);
+                }
+                if (knownFacets != null) {
+                    callback.loaded(databaseFacets(cursor, spec, whole, knownFacets));
+                    return;
+                }
+                runner.query(facetSql, ChartSql.MAX_GROUPS + 1, new SqlRunner.RowsCallback() {
+                    @Override
+                    public void rows(List<String[]> groups) {
+                        if (cache != null) {
+                            cache.put(facetSql, groups);
+                        }
+                        callback.loaded(databaseFacets(cursor, spec, whole, groups));
+                    }
+
+                    @Override
+                    public void failed(OraError error) {
+                        failed.failed(error);
+                    }
+                });
+            }
+
+            @Override
+            public void failed(OraError error) {
+                failed.failed(error);
+            }
+        };
+        if (knownWhole != null) {
+            second.rows(knownWhole);
+        } else {
+            runner.query(wholeSql, ChartSql.MAX_GROUPS + 1, second);
+        }
+        return true;
+    }
+
     /** {@code true}, wenn für diese Vorgabe die Datenbank gefragt wird. */
     public static boolean needsDatabase(ResultCursor cursor, ChartSpec spec, SqlRunner runner) {
         return spec.getBasis() == ChartBasis.ERGEBNIS && cursor.hasMore() && runner != null && ChartSql.canWrap(cursor)
@@ -210,6 +287,9 @@ public final class ChartLoader {
             callback.loaded(local(cursor, null, spec, rows(loaded) + " geladen" + more + (runner == null ? " (nicht verbunden)"
                     : " (hinter dem Ergebnis steht keine Abfrage, die sich neu ausführen ließe)")));
             return false;
+        }
+        if (ChartCompute.effectiveFacet(cursor, spec) >= 0) {
+            return loadFacets(cursor, spec, runner, cache, callback);
         }
         final String sql = ChartSql.wrap(cursor, spec);
         List<String[]> known = cache == null ? null : cache.get(sql);

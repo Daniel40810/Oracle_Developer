@@ -15,7 +15,7 @@ import java.util.Map;
 public final class ChartData {
 
     private final ChartSpec spec;
-    private final String title;
+    private String title;
     private final String categoryName;
     private final String[] categories;
     private final String[] series;
@@ -31,6 +31,17 @@ public final class ChartData {
     private boolean database;
     private ChartBins bins;
     private String splitName = "";
+    private String[] seriesKeys;
+    private java.util.List<ChartData> panels;
+    private java.util.List<String> panelNames;
+    private String facetName = "";
+    private String facetText = "";
+    private double scaleMin;
+    private double scaleMax;
+    private double scaleTotal;
+    private String facetKey;
+    private java.util.Set<String> facetShown;
+    private int facetColumn = -1;
 
     /**
      * @param keys je Kategorie der Schlüssel, unter dem Zeilen in sie fallen; {@code null} für den Rest
@@ -57,6 +68,8 @@ public final class ChartData {
     /** Überschrift, etwa „Summe LENGTH_METERS je STREET_NAME". */
     public String getTitle() { return title; }
 
+    void setTitle(String title) { this.title = title == null ? "" : title; }
+
     public String getCategoryName() { return categoryName; }
 
     /**
@@ -69,6 +82,84 @@ public final class ChartData {
 
     /** {@code true}: Die Reihen sind die Werte einer aufteilenden Spalte. */
     public boolean isSplit() { return !splitName.isEmpty(); }
+
+    /**
+     * Je Reihe der Schlüssel, unter dem Werte in sie fallen: bei einer
+     * Kreuztabelle der Wert der aufteilenden Spalte ({@code null} für den Rest),
+     * sonst der Name der Zahlenspalte.
+     */
+    public String[] getSeriesKeys() { return seriesKeys == null ? series.clone() : seriesKeys.clone(); }
+
+    void setSeriesKeys(String[] keys) { this.seriesKeys = keys == null ? null : keys.clone(); }
+
+    /** Je Kategorie der Schlüssel; {@code null} für den Rest. */
+    String[] getKeys() { return keys == null ? null : keys.clone(); }
+
+    // ------------------------------------------------------------------ kleine Bilder
+
+    /** {@code true}: Das Diagramm zerfällt in kleine Bilder ({@link #getPanels()}). */
+    public boolean hasPanels() { return panels != null && !panels.isEmpty(); }
+
+    /** Die kleinen Bilder, je Wert der Spalte eines; leer ohne. Alle haben Kategorien und Reihen dieses Diagramms. */
+    public java.util.List<ChartData> getPanels() {
+        return panels == null ? java.util.Collections.<ChartData>emptyList() : java.util.Collections.unmodifiableList(panels);
+    }
+
+    /** Die Beschriftungen der kleinen Bilder (Wert der Spalte, „Übrige (n)"). */
+    public java.util.List<String> getPanelNames() {
+        return panelNames == null ? java.util.Collections.<String>emptyList() : java.util.Collections.unmodifiableList(panelNames);
+    }
+
+    /** Name der Spalte der kleinen Bilder oder leer. */
+    public String getFacetName() { return facetName; }
+
+    /** Bei einem kleinen Bild: „SPALTE = Wert", sonst leer. */
+    public String getFacetText() { return facetText; }
+
+    /** Gemeinsamer Maßstab der kleinen Bilder: kleinster Wert (0 oder darunter). */
+    public double getScaleMin() { return scaleMin; }
+
+    /** Gemeinsamer Maßstab der kleinen Bilder: größter Wert. */
+    public double getScaleMax() { return scaleMax; }
+
+    /**
+     * Gemeinsamer Maßstab der kleinen Bilder für Darstellungen, die die
+     * ersten beiden Reihen je Kategorie aufeinanderlegen (Eisberg): größte
+     * Summe ihrer positiven Werte.
+     */
+    public double getScaleTotal() { return scaleTotal; }
+
+    void setPanels(java.util.List<ChartData> panels, java.util.List<String> names, String facetName, int facetColumn,
+                   double min, double max) {
+        this.panels = new java.util.ArrayList<ChartData>(panels);
+        this.panelNames = new java.util.ArrayList<String>(names);
+        this.facetName = facetName == null ? "" : facetName;
+        this.facetColumn = facetColumn;
+        this.scaleMin = min;
+        this.scaleMax = max;
+        double total = 0;
+        for (ChartData p : panels) {
+            for (int c = 0; c < p.getCategoryCount(); c++) {
+                double t = 0;
+                for (int s = 0; s < Math.min(2, p.getSeriesCount()); s++) {
+                    t += Math.max(0, p.getValue(s, c));
+                }
+                total = Math.max(total, t);
+            }
+        }
+        this.scaleTotal = total;
+    }
+
+    /**
+     * Macht aus diesen Zahlen ein kleines Bild: welche Zeilen dazugehören
+     * (Schlüssel der Spalte; {@code null}: alle, deren Schlüssel nicht unter {@code shown} ist).
+     */
+    void markPanel(String text, int column, String key, java.util.Set<String> shown) {
+        this.facetText = text == null ? "" : text;
+        this.facetColumn = column;
+        this.facetKey = key;
+        this.facetShown = shown;
+    }
 
     public int getCategoryCount() { return categories.length; }
 
@@ -121,6 +212,11 @@ public final class ChartData {
      * fallen in den Rest, wenn es einen gibt.
      */
     void attach(ResultCursor cursor) {
+        if (hasPanels()) {
+            for (ChartData p : panels) {
+                p.attach(cursor);
+            }
+        }
         if (bins != null) {
             attachBins(cursor);
             return;
@@ -142,7 +238,16 @@ public final class ChartData {
         for (int c = 0; c < next.length; c++) {
             next[c] = new int[4];
         }
+        ChartBucket fb = spec.getFacetBucket();
+        Role facetRole = facetColumn < 0 || facetText.isEmpty() ? null : ChartAdvisor.role(cursor.getColumns().get(facetColumn));
         for (int r = 0; r < cursor.getRowCount(); r++) {
+            if (facetRole != null) {
+                // ein kleines Bild nimmt nur die Zeilen seines Werts
+                String fk = ChartCompute.key(cursor.getRow(r)[facetColumn], facetRole, fb);
+                if (facetKey != null ? !facetKey.equals(fk) : facetShown != null && facetShown.contains(fk)) {
+                    continue;
+                }
+            }
             Integer hit = byKey.get(ChartCompute.key(cursor.getRow(r)[cat], role, spec.getBucket()));
             int c = hit != null ? hit.intValue() : restIndex;
             if (c < 0) {
