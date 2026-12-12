@@ -766,7 +766,10 @@ public final class Phase19SmokeTest {
         });
         int quarter = b.getDim();
         ui(() -> list[0].press(list[0].sliderX() - 3, 28 + 14, 1));
-        check("Der Regler: ein Viertel → " + quarter + " %, ganz links → Originalfarben", quarter == 25 && b.getDim() == 0
+        int left = b.getDim();
+        ui(() -> list[0].press(list[0].sliderX() + list[0].sliderWidth() + 3, 28 + 14, 1));
+        check("Der Regler zeigt die Stärke des Hintergrunds: ein Viertel von links → abgedunkelt " + quarter + " %, ganz links "
+                + left + " %, ganz rechts Originalfarben", quarter == 75 && left == 100 && b.getDim() == 0
                 && list[0].stateText(b).endsWith("Originalfarben"));
         List<String> labels = new ArrayList<String>();
         for (Object[] a : list[0].basemapActions()) {

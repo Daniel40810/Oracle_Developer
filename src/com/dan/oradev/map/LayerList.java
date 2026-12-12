@@ -29,7 +29,8 @@ import javax.swing.JPopupMenu;
  * blendet ein und aus, das Kreuz rechts entfernt, ein Doppelklick zoomt auf
  * die Ebene. Rasterebenen haben ein Menü (Rechtsklick) für Farbverlauf,
  * Schummerung und Deckkraft; der Hintergrund hat statt des Kreuzes einen
- * Regler fürs Abdunkeln und ein Menü für Adresse und Zwischenspeicher.
+ * Regler für die Stärke des Hintergrunds (links dunkel, rechts Originalfarben)
+ * und ein Menü für Adresse und Zwischenspeicher.
  */
 public final class LayerList extends JComponent implements MapModel.Listener {
 
@@ -162,9 +163,10 @@ public final class LayerList extends JComponent implements MapModel.Listener {
         return model.getBasemap().isEnabled() && model.tileSpace() != null;
     }
 
+    /** Der Regler zeigt die Stärke des Hintergrunds: nach rechts kräftiger, ganz rechts Originalfarben. */
     private void slide(int x) {
         double f = (x - sliderX()) / (double) SLIDER;
-        model.getBasemap().setDim((int) Math.round(Math.max(0, Math.min(1, f)) * 100));
+        model.getBasemap().setDim(100 - (int) Math.round(Math.max(0, Math.min(1, f)) * 100));
     }
 
     /** Die Einträge des Menüs des Hintergrunds, als Beschriftung und Aktion; {@code null} trennt Gruppen. */
@@ -506,13 +508,13 @@ public final class LayerList extends JComponent implements MapModel.Listener {
             g2.drawString(state, right - cf.stringWidth(state), base);
         }
         if (slider) {
-            // Regler fürs Abdunkeln: links hell (Original), rechts dunkel
+            // Regler für die Stärke des Hintergrunds: links dunkel, rechts Originalfarben
             int sx = sliderX();
             int my = y + ROW / 2;
             g2.setStroke(new BasicStroke(3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             g2.setColor(FColors.withAlpha(OraLook.muted(), 90));
             g2.drawLine(sx, my, sx + SLIDER, my);
-            int kx = sx + Math.round(SLIDER * b.getDim() / 100f);
+            int kx = sx + Math.round(SLIDER * (100 - b.getDim()) / 100f);
             g2.setColor(FColors.withAlpha(OraLook.primary(), 200));
             g2.drawLine(sx, my, kx, my);
             g2.setStroke(new BasicStroke(1.4f));
