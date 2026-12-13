@@ -8,6 +8,7 @@
 --   KLASSE_SVM    SVM_CLASSIFIER  – binäre Regeln, meist genauer, nicht lesbar
 -- Auf beiden liegt ein CTXRULE-Index; eine neue Meldung ordnet MATCHES ein.
 -- Neulauf: löscht die Ergebnistabellen samt Index und lernt neu (schreibt nur diese Tabellen).
+-- Seit Phase 28 mit Fremdschlüsseln auf KATEGORIE (bei KLASSE_SVM nur als Angabe, wegen der Modellzeile -1).
 --
 -- CTX_CLS wird mit Position aufgerufen, nicht mit Namen: die Namen im Paket weichen von der
 -- Dokumentation ab (benannter Aufruf mit „preference“ endete in PLS-00306). Welche Namen das Paket
@@ -117,6 +118,20 @@ BEGIN
 END;
 /
 
+PROMPT 81 Klassifikation: Fremdschlüssel auf KATEGORIE (Phase 28)
+
+-- TRAIN schreibt nur Nummern. Mit Fremdschlüssel zeigt ein Werkzeug den Namen der Kategorie – die
+-- Werkbank von Oracle_Developer nimmt ihn als Anzeigespalte (KATEGORIE.NAME statt KATEGORIE_ID).
+ALTER TABLE klasse_regel ADD CONSTRAINT klasse_regel_kategorie_fk FOREIGN KEY (kategorie_id) REFERENCES kategorie;
+
+-- KLASSE_SVM: Die Kategoriezeilen (TYPE 0) tragen die Nummer der Kategorie, das gelernte Modell selbst steht
+-- in einer eigenen Zeile mit CAT_ID -1 und TYPE 1 (gemessen 13.12.2026). Ein geprüfter Fremdschlüssel ginge
+-- darum nicht – und ein zweites TRAIN in dieselbe Tabelle scheiterte an ihm. Der Fremdschlüssel ist deshalb nur
+-- eine Angabe (DISABLE NOVALIDATE): Oracle prüft nichts, Werkzeuge sehen trotzdem den Verweis. RELY ginge nur,
+-- wenn auch der Primärschlüssel von KATEGORIE RELY wäre (ORA-25158, 13.12.2026) – für die Angabe unnötig.
+ALTER TABLE klasse_svm ADD CONSTRAINT klasse_svm_kategorie_fk FOREIGN KEY (cat_id) REFERENCES kategorie
+  DISABLE NOVALIDATE;
+
 PROMPT 81 Klassifikation: CTXRULE-Indizes auf den Regeln
 
 -- gleicher Lexer wie MELDUNG_IX, damit eine neue Meldung so zerlegt wird wie die Trainingsmeldungen
@@ -139,6 +154,13 @@ SELECT k.name, r.konfidenz, r.abfrage
  ORDER BY k.name, r.konfidenz DESC;
 
 SELECT cat_id, type, DBMS_LOB.GETLENGTH(rule) bytes FROM klasse_svm ORDER BY cat_id, type;
+
+SELECT constraint_name, table_name, r_constraint_name, status, validated, rely FROM user_constraints
+ WHERE table_name IN ('KLASSE_REGEL', 'KLASSE_SVM') AND constraint_type = 'R' ORDER BY constraint_name;
+
+-- die Zeile des Modells: einzige Zeile ohne Kategorie
+SELECT s.cat_id, s.type, DBMS_LOB.GETLENGTH(s.rule) bytes FROM klasse_svm s
+ WHERE NOT EXISTS (SELECT 1 FROM kategorie k WHERE k.id = s.cat_id);
 
 SELECT index_name, domidx_status, domidx_opstatus FROM user_indexes
  WHERE index_name IN ('KLASSE_REGEL_IX', 'KLASSE_SVM_IX') ORDER BY index_name;

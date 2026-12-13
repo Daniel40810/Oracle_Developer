@@ -17,6 +17,8 @@ import com.dan.oradev.plan.PlanModel;
 import com.dan.oradev.sql.OraError;
 import com.dan.oradev.sql.ResultCursor;
 import com.dan.oradev.sql.SqlRunner;
+import com.dan.oradev.text.Entities;
+import com.dan.oradev.text.EntityView;
 import com.dan.oradev.text.TextData;
 import com.dan.oradev.text.TextHints;
 
@@ -104,6 +106,14 @@ public final class TextBench extends JPanel {
     public static final String P_FACETS = "Facetten";
     public static final String P_RULE = "Regel";
     public static final String P_DOCUMENT = "Dokument";
+    /** Phase 28: Entitäten des Dokuments (CTX_ENTITY). */
+    public static final String P_ENTITIES = "Entitäten";
+    /** Phase 28: das Dokument gegen einen CTXRULE-Index (MATCHES). */
+    public static final String P_CATEGORIES = "Kategorien";
+    /** Phase 28: Clustering-Ergebnis als Blasen. */
+    public static final String P_GROUPS = "Gruppen";
+    /** Phase 28: Regeltabelle mit gelerntem Modell (BLOB). */
+    public static final String P_MODEL = "Modell";
     public static final String S_EXAMPLES = "Beispiele";
     public static final String S_HISTORY = "Verlauf";
     /** Schlüssel der Einstellung für die Erklär-Tabelle. */
@@ -190,6 +200,17 @@ public final class TextBench extends JPanel {
     private final ResultGrid suggestGrid = new ResultGrid();
     private final BenchFacetView facetView = new BenchFacetView();
 
+    // Phase 28: Entitäten, Kategorien, Gruppen, Modell
+    private final EntityView entityView;
+    private final BenchCategoryView categoryView = new BenchCategoryView();
+    private final BenchGroupView groupView = new BenchGroupView();
+    private final ResultGrid modelGrid = new ResultGrid();
+    private transient List<String> policies = new ArrayList<String>();
+    private final transient Map<BenchIndex, BenchData.Meta> ruleMetas = new java.util.HashMap<BenchIndex, BenchData.Meta>();
+    /** Die Trefferliste zeigt die Dokumente dieser Gruppe ({@code null}: Ergebnis einer Suche). */
+    private transient BenchGroups.Group group;
+    private transient BenchGroups.Source groupSource;
+
     // links
     private final PillBar sidePills = new PillBar();
     private final CardLayout sideCards = new CardLayout();
@@ -238,6 +259,7 @@ public final class TextBench extends JPanel {
         super(new BorderLayout());
         this.profileId = profileId;
         this.schema = schema;
+        this.entityView = new EntityView(runner, null, false);
         this.runner = runner;
         this.host = host;
 
@@ -406,6 +428,18 @@ public final class TextBench extends JPanel {
         detailBody.add(suggestGrid, P_SUGGEST);
         facetView.setListener(this::facetClicked);
         detailBody.add(facetView, P_FACETS);
+        detailBody.add(entityView, P_ENTITIES);
+        detailBody.add(categoryView, P_CATEGORIES);
+        detailBody.add(groupView, P_GROUPS);
+        detailBody.add(modelGrid, P_MODEL);
+        categoryView.setListener(() -> loadDetail(true));
+        groupView.setListener(this::showGroup);
+        groupView.setSourceListener(src -> loadDetail(true));
+        entityView.setListener(() -> {
+            if (P_ENTITIES.equals(currentDetail())) {
+                status(entityView.getNote(), entityView.isNoteError());
+            }
+        });
         detailTop.add(detailPills, BorderLayout.CENTER);
         detail.add(detailTop, BorderLayout.NORTH);
         detail.add(detailBody, BorderLayout.CENTER);
@@ -608,21 +642,26 @@ public final class TextBench extends JPanel {
     public void load() {
         status("lädt …", false);
         work((con, w) -> {
-            Object[] r = new Object[2];
+            Object[] r = new Object[3];
             r[0] = BenchData.indexes(con, w, schema);
             try {
                 r[1] = BenchData.examples(con, w);
             } catch (java.sql.SQLException ex) {
                 r[1] = new ArrayList<BenchExample>();
             }
+            r[2] = Entities.policies(con, w);
             return r;
         }, r -> {
             @SuppressWarnings("unchecked")
             List<BenchIndex> list = (List<BenchIndex>) r[0];
             @SuppressWarnings("unchecked")
             List<BenchExample> ex = (List<BenchExample>) r[1];
+            @SuppressWarnings("unchecked")
+            List<String> pol = (List<String>) r[2];
             indexes = new ArrayList<BenchIndex>(list);
             examples = new ArrayList<BenchExample>(ex);
+            policies = new ArrayList<String>(pol);
+            entityView.setPolicies(policies);
             loaded = true;
             fillExamples();
             fillIndexBox();
@@ -718,6 +757,10 @@ public final class TextBench extends JPanel {
             }
             meta = m;
             explainProblem = m.getExplainProblem();
+            groupView.setSources(m.getClusterings());
+            if (m.getClusterings().isEmpty()) {
+                groupView.empty("Kein Clustering-Ergebnis zu dieser Tabelle", false);
+            }
             fillMeta();
             setDetailLabels(detailLabelsFor(ix.getKind()));
             status(ix.qualified() + " · " + ix.typeLabel() + " · " + ix.getTable() + "." + ix.getColumn(), false);
@@ -838,13 +881,22 @@ public final class TextBench extends JPanel {
                 labels.add(P_TOKENS);
                 labels.add(P_EXPLAIN);
                 labels.add(P_SUGGEST);
+                if (!policies.isEmpty()) {
+                    labels.add(P_ENTITIES);
+                }
+                if (!ruleIndexes().isEmpty()) {
+                    labels.add(P_CATEGORIES);
+                }
+                if (meta != null && !meta.getClusterings().isEmpty()) {
+                    labels.add(P_GROUPS);
+                }
                 break;
             case CATALOG:
                 labels.add(P_PREVIEW);
                 labels.add(P_SUGGEST);
                 break;
             case RULE:
-                labels.add(P_RULE);
+                labels.add(isModel() ? P_MODEL : P_RULE);
                 break;
             default:
                 labels.add(P_DOCUMENT);
@@ -882,6 +934,26 @@ public final class TextBench extends JPanel {
 
     private static String cardFor(String label) {
         return P_RULE.equals(label) || P_DOCUMENT.equals(label) ? P_PREVIEW : label;
+    }
+
+    /** Ob der gewählte Regel-Index ein gelerntes Modell (BLOB, CTX_CLS.TRAIN mit SVM) über seiner Spalte hat. */
+    private boolean isModel() {
+        if (meta == null || index == null || index.getKind() != BenchIndex.Kind.RULE) {
+            return false;
+        }
+        BenchData.Column c = meta.column(index.getColumn());
+        return c != null && c.getType().equals("BLOB");
+    }
+
+    /** Die Regel-Indizes (CTXRULE), die die Werkbank kennt. */
+    private List<BenchIndex> ruleIndexes() {
+        List<BenchIndex> out = new ArrayList<BenchIndex>();
+        for (BenchIndex ix : indexes) {
+            if (ix.getKind() == BenchIndex.Kind.RULE) {
+                out.add(ix);
+            }
+        }
+        return out;
     }
 
     /** Die gewählte Pille unten (für Tests). */
@@ -1031,6 +1103,8 @@ public final class TextBench extends JPanel {
         final BenchData.Meta m = meta;
         final int gen = ++searchGen;
         lastQuery = q;
+        group = null;
+        groupSource = null;
         afterSearch = done;
         hits = null;
         snippets = Collections.emptyList();
@@ -1158,6 +1232,15 @@ public final class TextBench extends JPanel {
             return;
         }
         String time = String.format(Locale.GERMANY, "%.2f s", hits.getMillis() / 1000.0);
+        if (group != null) {
+            String q = lastQuery == null ? "" : lastQuery.getText();
+            int words = q.trim().isEmpty() ? 0 : q.split(" OR ").length;
+            String marked = words == 0 ? "nichts" : words <= 3 ? q : words + " Wörter der Beschreibung (" + q + ")";
+            status("Gruppe „" + group.caption() + "“: " + (hits.hasMore() ? hits.size() + " geladen von " + group.getDocs()
+                    : String.valueOf(hits.size())) + (hits.size() == 1 ? " Dokument" : " Dokumente") + " nach SCORE · " + time
+                    + " · markiert: " + marked, false);
+            return;
+        }
         if (hits.size() == 0) {
             status("Keine Treffer · " + time, false);
         } else if (!hits.hasMore()) {
@@ -1181,7 +1264,10 @@ public final class TextBench extends JPanel {
         final BenchData.Meta m = meta;
         final int gen = searchGen;
         final int offset = hits.size();
-        work((con, w) -> BenchData.search(con, w, ix, q, cols, m, offset, BenchData.PAGE), h -> {
+        final BenchGroups.Group g = group;
+        final BenchGroups.Source src = groupSource;
+        work((con, w) -> g != null ? BenchData.groupHits(con, w, ix, src, g.getId(), cols, m, offset, BenchData.PAGE)
+                : BenchData.search(con, w, ix, q, cols, m, offset, BenchData.PAGE), h -> {
             if (gen != searchGen || hits == null) {
                 return;
             }
@@ -1231,6 +1317,8 @@ public final class TextBench extends JPanel {
         searchGen++;
         hits = null;
         lastQuery = null;
+        group = null;
+        groupSource = null;
         snippets = Collections.emptyList();
         hitCount = -1;
         grid.showResult(null);
@@ -1328,8 +1416,23 @@ public final class TextBench extends JPanel {
             case P_FACETS:
                 key = label + "|" + (lastQuery == null ? "" : lastQuery.getText()) + "|" + (hits == null ? -1 : hits.size());
                 break;
+            case P_GROUPS:
+                key = label + "|" + (groupView.getSource() == null ? "" : groupView.getSource().label());
+                break;
+            case P_CATEGORIES:
+                key = label + "|" + rowid + "|" + (categoryView.getRule() == null ? "" : categoryView.getRule().qualified());
+                break;
+            case P_ENTITIES:
+            case P_MODEL:
+                key = label + "|" + rowid;
+                break;
             default:
                 key = label + "|" + rowid + "|" + q.getText();
+        }
+        if (P_GROUPS.equals(label) && groupView.getSource() != null && groupView.getSource().equals(groupView.getShownSource())) {
+            // die Blasen stehen schon: nicht neu aufbauen (die Animation finge von vorn an)
+            detailKey = key;
+            return;
         }
         if (!force && key.equals(detailKey)) {
             return;
@@ -1357,12 +1460,35 @@ public final class TextBench extends JPanel {
             case P_FACETS:
                 loadFacets(gen);
                 break;
+            case P_ENTITIES:
+                loadEntities(gen, ix, rowid);
+                break;
+            case P_CATEGORIES:
+                loadCategories(gen, ix, rowid);
+                break;
+            case P_GROUPS:
+                loadGroups(gen);
+                break;
+            case P_MODEL:
+                loadModel(gen, ix, rowid);
+                break;
             default:
                 if (rowid == null) {
                     setPreview("", false);
                     return;
                 }
-                if (ix.getKind() == BenchIndex.Kind.TEXT) {
+                if (ix.getKind() == BenchIndex.Kind.TEXT && q.getText().trim().isEmpty()) {
+                    // ohne Abfrage (z. B. Gruppe „Sonstiges“): nur der Text, nichts markiert
+                    work((con, w) -> BenchData.plainText(con, w, ix, rowid), s -> {
+                        if (gen == detailGen) {
+                            setPreview(s, false);
+                        }
+                    }, msg -> {
+                        if (gen == detailGen) {
+                            setPreview("Vorschau nicht möglich: " + msg, false);
+                        }
+                    });
+                } else if (ix.getKind() == BenchIndex.Kind.TEXT) {
                     work((con, w) -> BenchData.marked(con, w, ix, q, rowid), s -> {
                         if (gen == detailGen) {
                             markNote = s[1] == null ? null
@@ -1387,6 +1513,288 @@ public final class TextBench extends JPanel {
                 }
         }
     }
+
+    // ------------------------------------------------------------------ Phase 28: Entitäten, Kategorien, Gruppen, Modell
+
+    /** Klartext des Dokuments (CTX_DOC.FILTER) in die Pille „Entitäten“, dann EXTRACT mit der gewählten Policy. */
+    private void loadEntities(int gen, BenchIndex ix, String rowid) {
+        if (rowid == null) {
+            entityView.empty("Erst einen Treffer wählen: sein Text wird dann nach Entitäten durchsucht", false);
+            return;
+        }
+        entityView.empty("liest den Text des Dokuments (CTX_DOC.FILTER) …", false);
+        work((con, w) -> BenchData.plainText(con, w, ix, rowid), text -> {
+            if (gen == detailGen) {
+                entityView.setText(text);
+                entityView.extract();
+            }
+        }, msg -> {
+            if (gen == detailGen) {
+                entityView.empty("Text nicht lesbar: " + msg, true);
+            }
+        });
+    }
+
+    /** Das Dokument des Treffers gegen den gewählten CTXRULE-Index. */
+    private void loadCategories(int gen, BenchIndex ix, String rowid) {
+        final List<BenchIndex> rules = ruleIndexes();
+        if (rules.isEmpty()) {
+            categoryView.empty("Kein CTXRULE-Index bekannt", false);
+            return;
+        }
+        if (rowid == null) {
+            categoryView.setRules(rules, categoryView.getRule() == null ? rules.get(0) : categoryView.getRule());
+            categoryView.empty("Erst einen Treffer wählen: sein Dokument läuft dann gegen die Regeln (MATCHES)", false);
+            return;
+        }
+        final BenchIndex chosen = categoryView.getRule();
+        final BenchData.Meta textMeta = meta;
+        categoryView.empty("prüft das Dokument gegen die Regeln …", false);
+        work((con, w) -> {
+            BenchIndex rule = chosen != null ? chosen : preferredRule(con, w, rules, textMeta);
+            BenchData.Meta rm = ruleMeta(con, w, rule);
+            String text = BenchData.plainText(con, w, ix, rowid);
+            List<String> cols = new ArrayList<String>(rm.getKeys());
+            if (rm.getDisplay() != null && !cols.contains(rm.getDisplay())) {
+                cols.add(rm.getDisplay());
+            }
+            BenchData.Column rc = rm.column(rule.getColumn());
+            if (rc != null && (rc.getType().equals("VARCHAR2") || rc.getType().equals("NVARCHAR2")) && !cols.contains(rc.getName())) {
+                cols.add(rc.getName());
+            }
+            BenchData.Hits h = text.trim().isEmpty() ? null : BenchData.search(con, w, rule, BenchQuery.of(text), cols, rm, 0, 100);
+            return new Object[] {rule, h, Integer.valueOf(text.length())};
+        }, r -> {
+            if (gen != detailGen) {
+                return;
+            }
+            BenchIndex rule = (BenchIndex) r[0];
+            BenchData.Hits h = (BenchData.Hits) r[1];
+            categoryView.setRules(rules, rule);
+            if (h == null) {
+                categoryView.empty(rule.qualified() + ": Das Dokument hat keinen Text", false);
+                return;
+            }
+            String best = h.size() == 0 || h.getValues().get(0).length < 2 ? null : h.getValues().get(0)[1];
+            String note = h.size() == 0 ? "Keine Regel passt zum Dokument"
+                    : h.size() + (h.size() == 1 ? " Regel passt" : " Regeln passen") + (h.hasMore() ? " (die ersten 100)" : "")
+                    + (best == null ? "" : " · am besten: " + best);
+            categoryView.show(h.table(false, Collections.<String>emptyList()), rule.qualified() + " (MATCHES, "
+                    + String.format(Locale.GERMANY, "%,d", (Integer) r[2]) + " Zeichen): " + note, false);
+        }, msg -> {
+            if (gen == detailGen) {
+                categoryView.empty(msg, true);
+            }
+        });
+    }
+
+    /** Rahmen eines Regel-Index (zwischengespeichert; nur auf dem Ausführungs-Thread). */
+    private BenchData.Meta ruleMeta(java.sql.Connection con, SqlRunner.Watch w, BenchIndex rule) throws java.sql.SQLException {
+        BenchData.Meta m;
+        synchronized (ruleMetas) {
+            m = ruleMetas.get(rule);
+        }
+        if (m == null) {
+            m = BenchData.meta(con, w, rule, rule.getOwner().equalsIgnoreCase(schema), null);
+            synchronized (ruleMetas) {
+                ruleMetas.put(rule, m);
+            }
+        }
+        return m;
+    }
+
+    /**
+     * Vorgabe für „Kategorien“: ein Regel-Index, der über einen Fremdschlüssel
+     * dieselbe Tabelle nennt wie die Tabelle des Text-Index (in CTX_DEMO: beide auf
+     * KATEGORIE); darunter zuerst ein gelerntes Modell (BLOB). Sonst der erste.
+     */
+    private BenchIndex preferredRule(java.sql.Connection con, SqlRunner.Watch w, List<BenchIndex> rules, BenchData.Meta textMeta)
+            throws java.sql.SQLException {
+        java.util.Set<String> parents = new java.util.HashSet<String>();
+        if (textMeta != null) {
+            for (BenchLookup l : textMeta.getLookups().values()) {
+                parents.add(l.getParentOwner() + "." + l.getParentTable());
+            }
+        }
+        BenchIndex shared = null;
+        for (BenchIndex rule : rules) {
+            BenchData.Meta rm = ruleMeta(con, w, rule);
+            boolean match = false;
+            for (BenchLookup l : rm.getLookups().values()) {
+                match |= parents.contains(l.getParentOwner() + "." + l.getParentTable());
+            }
+            if (!match) {
+                continue;
+            }
+            BenchData.Column c = rm.column(rule.getColumn());
+            if (c != null && c.getType().equals("BLOB")) {
+                return rule;
+            }
+            if (shared == null) {
+                shared = rule;
+            }
+        }
+        return shared != null ? shared : rules.get(0);
+    }
+
+    /** Liest die Gruppen des gewählten Clustering-Ergebnisses als Blasen. */
+    private void loadGroups(int gen) {
+        final BenchGroups.Source src = groupView.getSource();
+        if (src == null) {
+            groupView.empty("Kein Clustering-Ergebnis zu dieser Tabelle", false);
+            return;
+        }
+        groupView.empty("liest die Gruppen aus " + src.label() + " …", false);
+        work((con, w) -> BenchData.groups(con, w, src), list -> {
+            if (gen != detailGen) {
+                return;
+            }
+            groupView.show(src, list);
+            if (group != null && src.equals(groupSource)) {
+                groupView.select(group.getId());
+            }
+        }, msg -> {
+            if (gen == detailGen) {
+                groupView.empty(src.label() + ": " + msg, true);
+            }
+        });
+    }
+
+    /** Eckdaten einer Zeile mit gelerntem Modell (Pille „Modell“). */
+    private void loadModel(int gen, BenchIndex ix, String rowid) {
+        if (rowid == null || meta == null) {
+            modelGrid.showResult(null);
+            return;
+        }
+        final BenchData.Meta m = meta;
+        final boolean own = ix.getOwner().equalsIgnoreCase(schema);
+        work((con, w) -> BenchData.model(con, w, ix, m, rowid, own), t -> {
+            if (gen == detailGen) {
+                modelGrid.showResult(t.cursor(this));
+            }
+        }, msg -> {
+            if (gen == detailGen) {
+                modelGrid.showResult(null);
+                status("Modell: " + msg, true);
+            }
+        });
+    }
+
+    /**
+     * Klick auf eine Blase: Die Trefferliste zeigt die Dokumente der Gruppe nach
+     * SCORE; Vorschau und Ausschnitte markieren die Wörter ihrer Beschreibung.
+     */
+    void showGroup(BenchGroups.Source src, BenchGroups.Group g) {
+        if (index == null || meta == null || meta.getKeys().size() != 1 || src == null || g == null) {
+            return;
+        }
+        final BenchIndex ix = index;
+        final List<String> cols = new ArrayList<String>(shown);
+        final BenchData.Meta m = meta;
+        final int gen = ++searchGen;
+        String mq = BenchGroups.markQuery(g);
+        final BenchQuery q = mq.isEmpty() ? null : BenchQuery.of(mq);
+        // ohne Wörter (Gruppe „Sonstiges“): leere Abfrage, die Vorschau zeigt den Text ohne Markierung
+        lastQuery = q != null ? q : BenchQuery.of("");
+        group = g;
+        groupSource = src;
+        hits = null;
+        snippets = Collections.emptyList();
+        hitCount = -1;
+        moreButton.setVisible(false);
+        detailKey = null;
+        groupView.select(g.getId());
+        status("Gruppe „" + g.caption() + "“: lädt …", false);
+        work((con, w) -> BenchData.groupHits(con, w, ix, src, g.getId(), cols, m, 0, BenchData.PAGE), h -> {
+            if (gen != searchGen) {
+                return;
+            }
+            hits = h;
+            countExact = !h.hasMore();
+            hitCount = h.hasMore() ? g.getDocs() : h.size();
+            showHits(true);
+            statusAfterSearch();
+            if (h.size() > 0) {
+                updating = true;
+                try {
+                    grid.selectRow(0);
+                } finally {
+                    updating = false;
+                }
+                if (q != null) {
+                    loadSnippets(gen, ix, q, new ArrayList<String>(h.getRowids()));
+                }
+            }
+            loadDetail(true);
+        }, msg -> {
+            if (gen == searchGen) {
+                hits = null;
+                grid.showResult(null);
+                status("Gruppe „" + g.caption() + "“: " + msg, true);
+            }
+        });
+    }
+
+    /** Zeigt die Dokumente einer Gruppe über ihre Beschriftung (für Tests und Befehle). */
+    public boolean showGroup(String caption) {
+        for (BenchGroups.Group g : groupView.getLeaves()) {
+            if (g.caption().equalsIgnoreCase(caption)) {
+                showGroup(groupView.getShownSource(), g);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Beschriftung der Gruppe, deren Dokumente oben stehen, oder {@code null}. */
+    public String getGroupCaption() { return group == null ? null : group.caption(); }
+    /** Die Abfrage der letzten Suche bzw. die Markier-Abfrage der gezeigten Gruppe, oder {@code null}. */
+    public BenchQuery getLastQuery() { return lastQuery; }
+    /** Die Blasen der Pille „Gruppen“. */
+    public com.dan.fbubblechart.FGravityBubbleChart getGroupChart() { return groupView.getChart(); }
+    /** Beschriftungen der Blasen (Blattgruppen). */
+    public List<String> getGroupCaptions() {
+        List<String> out = new ArrayList<String>();
+        for (BenchGroups.Group g : groupView.getLeaves()) {
+            out.add(g.caption());
+        }
+        return out;
+    }
+    /** Alle Gruppen des gezeigten Ergebnisses (CLUSTERID, Beschriftung, Dokumente, Blatt). */
+    public List<String> getGroupRows() {
+        List<String> out = new ArrayList<String>();
+        for (BenchGroups.Group g : groupView.getGroups()) {
+            out.add(g.getId() + "|" + g.caption() + "|" + g.getDocs() + "|" + (g.isLeaf() ? "Blatt" : "Obergruppe"));
+        }
+        return out;
+    }
+    /** Die angebotenen Clustering-Ergebnisse („DOK / GRUPPE“). */
+    public List<String> getGroupSources() {
+        List<String> out = new ArrayList<String>();
+        for (BenchGroups.Source g : groupView.getSources()) {
+            out.add(g.label());
+        }
+        return out;
+    }
+    public String getGroupNote() { return groupView.getNote(); }
+    public boolean isGroupNoteError() { return groupView.isNoteError(); }
+    /** Hinweis über einer Blase (wie der Tooltip). */
+    public String getGroupHint(int leaf) {
+        List<BenchGroups.Group> l = groupView.getLeaves();
+        return leaf >= 0 && leaf < l.size() ? BenchGroups.hint(l.get(leaf)) : null;
+    }
+
+    public EntityView getEntityView() { return entityView; }
+    public ResultGrid getCategoryGrid() { return categoryView.getGrid(); }
+    public String getCategoryNote() { return categoryView.getNote(); }
+    public boolean isCategoryNoteError() { return categoryView.isNoteError(); }
+    /** Der gewählte Regel-Index der Pille „Kategorien“ oder {@code null}. */
+    public String getCategoryRule() { return categoryView.getRule() == null ? null : categoryView.getRule().getName(); }
+    /** Wählt den Regel-Index der Pille „Kategorien“ (lädt neu). */
+    public boolean selectCategoryRule(String name) { return categoryView.selectRule(name); }
+    public ResultGrid getModelGrid() { return modelGrid; }
+    /** Die Policies des Benutzers (Pille „Entitäten“). */
+    public List<String> getPolicies() { return Collections.unmodifiableList(policies); }
 
     /** Zeigt einen Text; {@code markup}: Fundstellen zwischen CHR(1) und CHR(2). */
     private void setPreview(String text, boolean markup) {
@@ -1866,12 +2274,18 @@ public final class TextBench extends JPanel {
         if (index == null) {
             return;
         }
+        Map<String, BenchLookup> lookups = meta == null ? null : meta.getLookups();
+        if (group != null && groupSource != null && meta != null && meta.getKeys().size() == 1) {
+            host.toWorksheet(profileId, "Gruppe " + group.caption(), BenchSql.groupWorksheetSql(index, groupSource,
+                    meta.getKeys().get(0), group, shown, lookups, schema));
+            return;
+        }
         BenchQuery q = currentQuery();
         if (q.isEmpty()) {
             status("Die Abfrage ist leer", true);
             return;
         }
-        host.toWorksheet(profileId, "Textsuche " + index.getName(), BenchSql.worksheetSql(index, q, shown, schema));
+        host.toWorksheet(profileId, "Textsuche " + index.getName(), BenchSql.worksheetSql(index, q, shown, lookups, schema));
     }
 
     // ------------------------------------------------------------------ Zustand und Aussehen
@@ -1908,6 +2322,8 @@ public final class TextBench extends JPanel {
     private void applyTheme() {
         setBackground(OraLook.bg());
         facetView.applyTheme();
+        groupView.applyTheme();
+        categoryView.applyTheme();
         for (JPanel p : new JPanel[] {header, detail, detailTop, previewPanel, explainPanel, side, sideBody}) {
             p.setBackground(OraLook.bg());
         }

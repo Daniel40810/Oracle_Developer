@@ -268,6 +268,8 @@ public final class Phase21Check {
                 : "SELECT COUNT(*) FROM ctx_thesauri WHERE ths_owner = " + o));
         m.put("Index-Sets", count(runner, own ? "SELECT COUNT(*) FROM ctx_user_index_sets"
                 : "SELECT COUNT(*) FROM ctx_index_sets WHERE ixs_owner = " + o));
+        // seit Phase 28 im Baum; Oracle zeigt Policies nur im eigenen Schema
+        m.put("Extraktions-Policies", own ? count(runner, "SELECT COUNT(*) FROM ctx_user_extract_policies") : 0);
         return m;
     }
 
@@ -644,6 +646,17 @@ public final class Phase21Check {
             m.put("tabelle", "schiff");
             m.put("jsonspalte", "daten");
             m.put("feld", "heimathafen");
+        }
+        // Phase 28: Klassifikation und Clustering aus dem Nachtrag (Phase 27)
+        if (name.contains("Modell")) {
+            m.put("modell_tabelle", "klasse_svm");
+            m.put("kategorie_tabelle", "kategorie");
+        }
+        if (name.contains("Clustering")) {
+            m.put("tabelle", "meldung");
+            m.put("textspalte", "text");
+            m.put("dokument_gruppen", "cluster_dok");
+            m.put("gruppen_tabelle", "cluster_gruppe");
         }
         return m;
     }

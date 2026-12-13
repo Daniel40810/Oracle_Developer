@@ -37,13 +37,31 @@ public final class BenchData {
 
     // ------------------------------------------------------------------ Grundlagen
 
-    private static void bind(PreparedStatement ps, List<Object> binds) throws SQLException {
+    /** Bindet die Werte; gibt die angelegten temporären CLOBs zurück (nach der Abfrage mit {@link #free} freigeben). */
+    private static List<java.sql.Clob> bind(PreparedStatement ps, List<Object> binds) throws SQLException {
+        List<java.sql.Clob> temp = new ArrayList<java.sql.Clob>();
         for (int i = 0; i < binds.size(); i++) {
             Object b = binds.get(i);
             if (b instanceof Integer) {
                 ps.setInt(i + 1, (Integer) b);
+            } else if (b instanceof BenchSql.LongText) {
+                java.sql.Clob c = ps.getConnection().createClob();
+                temp.add(c);
+                c.setString(1, b.toString());
+                ps.setClob(i + 1, c);
             } else {
                 ps.setString(i + 1, b == null ? null : b.toString());
+            }
+        }
+        return temp;
+    }
+
+    private static void free(List<java.sql.Clob> temp) {
+        for (java.sql.Clob c : temp) {
+            try {
+                c.free();
+            } catch (SQLException | RuntimeException ex) {
+                // schon frei oder Sitzung weg
             }
         }
     }
@@ -55,7 +73,7 @@ public final class BenchData {
             if (watch != null) {
                 watch.statement(ps);
             }
-            bind(ps, p.getBinds());
+            List<java.sql.Clob> temp = bind(ps, p.getBinds());
             try (ResultSet rs = ps.executeQuery()) {
                 int n = rs.getMetaData().getColumnCount();
                 while (out.size() < max && rs.next()) {
@@ -65,6 +83,8 @@ public final class BenchData {
                     }
                     out.add(r);
                 }
+            } finally {
+                free(temp);
             }
         }
         return out;
@@ -82,7 +102,7 @@ public final class BenchData {
             if (watch != null) {
                 watch.statement(ps);
             }
-            bind(ps, p.getBinds());
+            List<java.sql.Clob> temp = bind(ps, p.getBinds());
             try (ResultSet rs = ps.executeQuery()) {
                 int n = rs.getMetaData().getColumnCount();
                 while (out.size() < max && rs.next()) {
@@ -102,6 +122,8 @@ public final class BenchData {
                     }
                     out.add(r);
                 }
+            } finally {
+                free(temp);
             }
         }
         return out;
@@ -220,6 +242,8 @@ public final class BenchData {
         private final List<String> thesauri = new ArrayList<String>();
         private final List<String> sqes = new ArrayList<String>();
         private String explainProblem;
+        private final Map<String, BenchLookup> lookups = new java.util.LinkedHashMap<String, BenchLookup>();
+        private final List<BenchGroups.Source> clusterings = new ArrayList<BenchGroups.Source>();
 
         public List<Column> getColumns() { return columns; }
         /** Spalten des Primärschlüssels in ihrer Reihenfolge (höchstens drei). */
@@ -236,6 +260,21 @@ public final class BenchData {
         public List<String> getSqes() { return sqes; }
         /** Warum EXPLAIN nicht geht, oder {@code null}. */
         public String getExplainProblem() { return explainProblem; }
+
+        /** Anzeigespalten über Fremdschlüssel: Beschriftung („KATEGORIE.NAME“) → Verweis (Phase 28). */
+        public Map<String, BenchLookup> getLookups() { return lookups; }
+
+        /** Die Unterabfragen der Verweise für die Suche: Beschriftung → Ausdruck. */
+        public Map<String, String> expressions() {
+            Map<String, String> m = new java.util.LinkedHashMap<String, String>();
+            for (Map.Entry<String, BenchLookup> e : lookups.entrySet()) {
+                m.put(e.getKey(), e.getValue().expression());
+            }
+            return m;
+        }
+
+        /** Clustering-Ergebnisse, deren DOCIDs Schlüssel dieser Tabelle sind (Phase 28). */
+        public List<BenchGroups.Source> getClusterings() { return clusterings; }
 
         public Column column(String name) {
             for (Column c : columns) {
@@ -281,6 +320,7 @@ public final class BenchData {
         if (m.display == null) {
             m.display = fallback;
         }
+        lookups(con, watch, ix, m);
         for (Column c : m.columns) {
             if (m.geometry == null && c.getType().toUpperCase(Locale.ROOT).endsWith("SDO_GEOMETRY")) {
                 m.geometry = c.getName();
@@ -341,10 +381,90 @@ public final class BenchData {
                 // ohne gespeicherte Abfragen
             }
             m.explainProblem = explainProblem(con, watch, explainTable);
+            if (m.keys.size() == 1) {
+                m.clusterings.addAll(clusterings(con, watch, ix, m.keys.get(0)));
+            }
         } else {
             m.explainProblem = "Erklären gibt es nur für CONTEXT- und SEARCH-Indizes";
         }
         return m;
+    }
+
+    /** Bis zu dieser Länge (Bytes) zählt eine eigene Anzeigespalte als Kürzel (z. B. TEIL): dann ist der Name über den Verweis besser. */
+    static final int NAME_LENGTH = 20;
+
+    /**
+     * Anzeigespalten über einspaltige Fremdschlüssel. Ein Verweis wird
+     * Vorgabe, wenn die Tabelle keine eigene Anzeigespalte hat oder nur ein
+     * Kürzel (höchstens {@value #NAME_LENGTH} Bytes). Ohne Lesbarkeit der
+     * Constraints bleibt alles wie vorher.
+     */
+    private static void lookups(Connection con, SqlRunner.Watch watch, BenchIndex ix, Meta m) {
+        List<String[]> rows;
+        try {
+            rows = TextData.rows(con, watch, BenchSql.lookupsSql(ix.getTableOwner(), ix.getTable()), 100);
+        } catch (SQLException ex) {
+            return;
+        }
+        for (String[] r : rows) {
+            if (r.length < 5 || r[0] == null || r[4] == null) {
+                continue;
+            }
+            String label = r[2] + "." + r[4];
+            if (m.lookups.containsKey(label) || m.column(label) != null) {
+                label = r[0] + "." + r[4];
+            }
+            if (m.lookups.containsKey(label)) {
+                continue;
+            }
+            m.lookups.put(label, new BenchLookup(label, r[0], r[1], r[2], r[3], r[4]));
+            m.displayCandidates.add(label);
+        }
+        if (m.lookups.isEmpty()) {
+            return;
+        }
+        Column own = m.display == null ? null : m.column(m.display);
+        if (own == null || own.getLength() <= NAME_LENGTH) {
+            m.display = m.lookups.keySet().iterator().next();
+        }
+    }
+
+    /**
+     * Clustering-Ergebnisse im Schema der Tabelle, deren DOCIDs zu {@code key}
+     * passen: mindestens {@value BenchGroups#MIN_MATCH} der DOCIDs in der Tabelle,
+     * jede Gruppe in der Gruppentabelle, und die Tabelle höchstens doppelt so groß
+     * wie das Ergebnis (sonst trifft eine Nummernspalte nur zufällig).
+     */
+    static List<BenchGroups.Source> clusterings(Connection con, SqlRunner.Watch watch, BenchIndex ix, String key) {
+        List<BenchGroups.Source> out = new ArrayList<BenchGroups.Source>();
+        String owner = ix.getTableOwner();
+        List<String[]> pairs;
+        try {
+            pairs = TextData.rows(con, watch, BenchSql.clusterCandidatesSql(owner), 50);
+        } catch (SQLException ex) {
+            return out;
+        }
+        for (String[] p : pairs) {
+            if (p[0] == null || p[1] == null || p[0].equals(p[1])) {
+                continue;
+            }
+            try {
+                List<String[]> r = TextData.rows(con, watch, BenchSql.clusterMatchSql(owner, p[0], p[1], ix, key), 1);
+                if (r.isEmpty()) {
+                    continue;
+                }
+                long docs = parse(r.get(0)[0]);
+                long matched = parse(r.get(0)[1]);
+                long unknown = parse(r.get(0)[2]);
+                long rows = parse(r.get(0)[3]);
+                if (docs > 0 && matched >= BenchGroups.MIN_MATCH * docs && unknown == 0 && rows <= 2 * docs) {
+                    out.add(new BenchGroups.Source(owner, p[0], p[1], docs, matched));
+                }
+            } catch (SQLException ex) {
+                // DOCID passt nicht zum Schlüssel (z. B. Text statt Zahl): kein Angebot
+            }
+        }
+        return out;
     }
 
     /** Ob ein Abschnitt Facetten liefert: nur echte SDATA-Abschnitte (RESULT_SET gruppiert nach ihnen). */
@@ -565,10 +685,25 @@ public final class BenchData {
             int offset, int max) throws SQLException {
         long t0 = System.currentTimeMillis();
         String geo = meta == null ? null : meta.getGeometry();
-        BenchSql.Prepared p = BenchSql.searchSql(ix, q, shown, geo, offset, max + 1);
+        BenchSql.Prepared p = BenchSql.searchSql(ix, q, shown, meta == null ? null : meta.expressions(), geo, offset, max + 1);
+        return hits(con, watch, p, ix.hasScore(), shown, meta, geo, max, t0);
+    }
+
+    /** Die Dokumente einer Clustering-Gruppe als Treffer, nach SCORE der Zuordnung (Phase 28). */
+    public static Hits groupHits(Connection con, SqlRunner.Watch watch, BenchIndex ix, BenchGroups.Source s, int cluster,
+            List<String> shown, Meta meta, int offset, int max) throws SQLException {
+        long t0 = System.currentTimeMillis();
+        String geo = meta.getGeometry();
+        BenchSql.Prepared p = BenchSql.groupHitsSql(ix, s, meta.getKeys().get(0), cluster, shown, meta.expressions(), geo,
+                offset, max + 1);
+        return hits(con, watch, p, true, shown, meta, geo, max, t0);
+    }
+
+    private static Hits hits(Connection con, SqlRunner.Watch watch, BenchSql.Prepared p, boolean score, List<String> shown,
+            Meta meta, String geo, int max, long t0) throws SQLException {
         Hits h = new Hits();
         h.geometryColumn = geo;
-        if (ix.hasScore()) {
+        if (score) {
             h.columns.add("Score");
             h.numeric.add(Boolean.TRUE);
         }
@@ -774,6 +909,89 @@ public final class BenchData {
         }
         List<String[]> r = query(con, watch, BenchSql.documentSql(ix, rowid, false), 1);
         return r.isEmpty() || r.get(0)[0] == null ? "" : r.get(0)[0];
+    }
+
+    /** Klartext eines Dokuments über CTX_DOC.FILTER (auch PDF, Word, HTML ohne Tags). */
+    public static String plainText(Connection con, SqlRunner.Watch watch, BenchIndex ix, String rowid) throws SQLException {
+        return clobCall(con, watch, BenchSql.filterCall(), ix.qualified(), rowid);
+    }
+
+    /** Die Gruppen eines Clustering-Ergebnisses; Blätter markiert, Obergruppen eingetragen. */
+    public static List<BenchGroups.Group> groups(Connection con, SqlRunner.Watch watch, BenchGroups.Source s) throws SQLException {
+        List<BenchGroups.Group> out = new ArrayList<BenchGroups.Group>();
+        for (String[] r : TextData.rows(con, watch, BenchSql.groupsSql(s), 5000)) {
+            out.add(new BenchGroups.Group((int) parse(r[0]), r[1], r[2], parse(r[3]), parseDouble(r[4]),
+                    r[5] == null ? 0 : (int) parse(r[5]), parse(r[6])));
+        }
+        return BenchGroups.link(out);
+    }
+
+    private static double parseDouble(String s) {
+        try {
+            return s == null ? 0 : Double.parseDouble(s.trim().replace(',', '.'));
+        } catch (NumberFormatException ex) {
+            return 0;
+        }
+    }
+
+    /**
+     * Eine Zeile einer Regeltabelle mit Klassifikator (BLOB): ihre Spalten, die
+     * Größe des Modells, Klassifikator und Merkmale des Index. Der BLOB selbst ist
+     * binär und nicht lesbar.
+     */
+    public static TextData.Table model(Connection con, SqlRunner.Watch watch, BenchIndex ix, Meta meta, String rowid,
+            boolean own) throws SQLException {
+        TextData.Table t = new TextData.Table("Eigenschaft", "Wert");
+        List<String> cols = new ArrayList<String>();
+        for (Column c : meta.getColumns()) {
+            if (c.isScalar()) {
+                cols.add(c.getName());
+            }
+        }
+        List<String[]> r = query(con, watch, BenchSql.modelSql(ix, cols, rowid), 1);
+        if (r.isEmpty()) {
+            t.note("Zeile nicht gefunden", true);
+            return t;
+        }
+        for (int i = 0; i < cols.size(); i++) {
+            t.add(cols.get(i), r.get(0)[i]);
+        }
+        String bytes = r.get(0)[cols.size()];
+        t.add("Modell (" + ix.getColumn() + ")", bytes == null ? "leer – die Zeile steht nur für ihre Kategorie"
+                : String.format(Locale.GERMANY, "%,d Bytes", parse(bytes)) + " · binär, nicht lesbar");
+        try {
+            // wo das gelernte Modell steht (SVM_CLASSIFIER: eine eigene Zeile, CAT_ID -1, TYPE 1)
+            for (String[] m : TextData.rows(con, watch, BenchSql.modelRowsSql(ix, cols), 5)) {
+                StringBuilder where = new StringBuilder();
+                for (int i = 0; i < cols.size(); i++) {
+                    where.append(where.length() == 0 ? "" : " · ").append(cols.get(i)).append(' ').append(m[i] == null ? "NULL" : m[i]);
+                }
+                t.add("Gelerntes Modell", where + ": " + String.format(Locale.GERMANY, "%,d Bytes", parse(m[cols.size()]))
+                        + " · binär, nicht lesbar");
+            }
+        } catch (SQLException ex) {
+            // ohne Angabe
+        }
+        if (own) {
+            try {
+                for (String[] o : TextData.rows(con, watch, BenchSql.indexObjectsSql(ix.getName()), 20)) {
+                    if (o[0] != null && o[0].toUpperCase(Locale.ROOT).contains("CLASSIFIER")) {
+                        t.add("Klassifikator", o[1]);
+                    }
+                }
+            } catch (SQLException ex) {
+                // ohne Angabe
+            }
+        }
+        try {
+            List<String[]> f = TextData.rows(con, watch, "SELECT COUNT(*) FROM " + com.dan.oradev.sql.Sql.ident(ix.getOwner(),
+                    "DR$" + ix.getName() + "$I"), 1);
+            t.add("Merkmale im Index", f.isEmpty() ? null : f.get(0)[0] + " (DR$" + ix.getName() + "$I, im Objektbaum unter „Wörter“)");
+        } catch (SQLException ex) {
+            // Hilfstabelle nicht lesbar
+        }
+        t.note("Gelerntes Modell (CTX_CLS.TRAIN): MATCHES wendet es an; die Werkbank zeigt nur seine Eckdaten", false);
+        return t;
     }
 
     /** Wörter eines Dokuments, wie sie im Index liegen (CTX_DOC.TOKENS): Nr, Wort, Stelle, Länge. */

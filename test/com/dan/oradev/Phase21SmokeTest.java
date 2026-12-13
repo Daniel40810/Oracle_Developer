@@ -152,7 +152,9 @@ public final class Phase21SmokeTest {
         for (String[] c : TextCatalog.CATEGORIES) {
             String o = TextCatalog.objectsSql("DEMO", c[0], true);
             String f = TextCatalog.objectsSql("DEMO", c[0], false);
-            objects &= o.startsWith("SELECT ") && f.contains("'DEMO'") && o.contains("ORDER BY");
+            // Extraktions-Policies (seit Phase 28) gibt es nur im eigenen Schema: fremd eine leere Abfrage
+            boolean foreign = c[0].equals(TextCatalog.EXTRACT_POLICY) ? f.contains("1 = 0") : f.contains("'DEMO'");
+            objects &= o.startsWith("SELECT ") && foreign && o.contains("ORDER BY");
         }
         boolean wrong = false;
         try {
@@ -162,7 +164,7 @@ public final class Phase21SmokeTest {
         }
         check("Objekte je Art: Name, Status, N, Hinweis; unbekannte Art abgelehnt", objects && wrong
                 && TextCatalog.objectsSql("DEMO", TextCatalog.INDEX, true).contains("' · lokal'"));
-        check("Arten, Beschriftungen und Kürzel im Baum", TextCatalog.CATEGORIES.length == 6
+        check("Arten, Beschriftungen und Kürzel im Baum (seit Phase 28 sieben)", TextCatalog.CATEGORIES.length == 7
                 && Catalog.typeLabel(TextCatalog.INDEX).equals("Text-Index") && Catalog.badge(TextCatalog.INDEX).equals("Tx")
                 && Catalog.typeLabel(TextCatalog.THESAURUS).equals("Thesaurus") && Catalog.badge(TextCatalog.STOPLIST).equals("St")
                 && TextCatalog.isTextType(TextCatalog.INDEX_SET) && !TextCatalog.isTextType("INDEX")

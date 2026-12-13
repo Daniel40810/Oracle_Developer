@@ -589,7 +589,7 @@ public final class Phase23SmokeTest {
         ui(() -> {
             check("SDATA-Abschnitte aus CTX_USER_INDEX_SECTIONS, ohne NDATA: " + sdata(b.getMeta()),
                     sdata(b.getMeta()).equals(Arrays.asList("LAENGE NUMBER", "NAME VARCHAR2")) && "GEOMETRY".equals(b.getMeta().getGeometry()));
-            check("Pille „Facetten“ gleich nach der Vorschau", b.getDetailLabels().equals(Arrays.asList(TextBench.P_PREVIEW,
+            check("Pille „Facetten“ gleich nach der Vorschau", b.getDetailLabels().subList(0, 5).equals(Arrays.asList(TextBench.P_PREVIEW,
                     TextBench.P_FACETS, TextBench.P_TOKENS, TextBench.P_EXPLAIN, TextBench.P_SUGGEST)));
             b.selectDetail(TextBench.P_FACETS);
             check("Vor der ersten Suche: ein Satz statt Balken", b.getFacetView().getFacets().isEmpty()

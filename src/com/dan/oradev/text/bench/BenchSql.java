@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -36,6 +37,23 @@ public final class BenchSql {
     private static final Pattern SIMPLE = Pattern.compile("[A-Z][A-Z0-9_$#]*");
 
     private BenchSql() { }
+
+    /** Ab dieser Länge bindet MATCHES den Text als CLOB (VARCHAR2 in SQL hat höchstens 4000 Bytes). */
+    static final int LONG_TEXT = 1500;
+
+    /** Bindewert, der als CLOB gebunden wird. */
+    public static final class LongText {
+        private final String text;
+
+        LongText(String text) {
+            this.text = text;
+        }
+
+        @Override
+        public String toString() {
+            return text;
+        }
+    }
 
     /** Eine Anweisung mit ihren Bindewerten (String oder Integer) in der Reihenfolge der Fragezeichen. */
     public static final class Prepared {
@@ -165,7 +183,8 @@ public final class BenchSql {
                 binds.add(q.getText());
                 return "CATSEARCH(" + c + ", ?, " + (q.getCondition() == null ? "NULL" : Sql.lit(q.getCondition())) + ") > 0";
             case RULE:
-                binds.add(q.getText());
+                // MATCHES nimmt auch einen CLOB: lange Dokumente (Pille „Kategorien“) gehen so ganz hinein
+                binds.add(q.getText().length() > LONG_TEXT ? new LongText(q.getText()) : q.getText());
                 return "MATCHES(" + c + ", ?" + (label ? ", 1" : "") + ") > 0";
             case JSON:
                 return "JSON_TEXTCONTAINS(" + c + ", " + Sql.lit(q.getPath()) + ", " + Sql.lit(q.getText()) + ")";
@@ -192,15 +211,23 @@ public final class BenchSql {
      * Tabelle als {@link #GEO} vor der ROWID mit (für die Karte).
      */
     public static Prepared searchSql(BenchIndex ix, BenchQuery q, List<String> shown, String geometry, int offset, int max) {
+        return searchSql(ix, q, shown, null, geometry, offset, max);
+    }
+
+    /**
+     * Wie {@link #searchSql(BenchIndex, BenchQuery, List, String, int, int)};
+     * {@code expressions}: gezeigte Spalten, die eine Unterabfrage sind
+     * (Anzeigespalte über Fremdschlüssel, Beschriftung → Ausdruck), oder {@code null}.
+     */
+    public static Prepared searchSql(BenchIndex ix, BenchQuery q, List<String> shown, Map<String, String> expressions,
+            String geometry, int offset, int max) {
         List<Object> binds = new ArrayList<Object>();
         StringBuilder sb = new StringBuilder("SELECT ");
         String score = ix.getKind() == BenchIndex.Kind.RULE ? "MATCH_SCORE(1)" : "SCORE(1)";
         if (ix.hasScore()) {
             sb.append(score).append(" AS \"Score\", ");
         }
-        for (String s : shown) {
-            sb.append(col(s)).append(", ");
-        }
+        appendShown(sb, shown, expressions);
         if (geometry != null) {
             sb.append(col(geometry)).append(" AS ").append(GEO).append(", ");
         }
@@ -213,6 +240,14 @@ public final class BenchSql {
         binds.add(Integer.valueOf(offset));
         binds.add(Integer.valueOf(max));
         return new Prepared(sb.toString(), binds);
+    }
+
+    /** Die gezeigten Spalten; Unterabfragen mit ihrer Beschriftung als Alias. */
+    private static void appendShown(StringBuilder sb, List<String> shown, Map<String, String> expressions) {
+        for (String s : shown) {
+            String e = expressions == null ? null : expressions.get(s);
+            sb.append(e == null ? col(s) : e + " AS " + Sql.name(s)).append(", ");
+        }
     }
 
     /** Zahl der Zeilen, die die Suche liefert (bei CONTAINS ohne Label, sonst gleich). */
@@ -636,6 +671,12 @@ public final class BenchSql {
 
     /** Die Suche als lesbare SELECT mit Literalen, zum Weiterarbeiten im Worksheet. */
     public static String worksheetSql(BenchIndex ix, BenchQuery q, List<String> shown, String sessionSchema) {
+        return worksheetSql(ix, q, shown, null, sessionSchema);
+    }
+
+    /** Wie oben; {@code lookups}: Anzeigespalten über Fremdschlüssel (Beschriftung → Verweis) oder {@code null}. */
+    public static String worksheetSql(BenchIndex ix, BenchQuery q, List<String> shown, Map<String, BenchLookup> lookups,
+            String sessionSchema) {
         String c = "t." + nice(ix.getColumn());
         String table = (ix.getTableOwner().equalsIgnoreCase(sessionSchema) ? "" : nice(ix.getTableOwner()) + ".") + nice(ix.getTable());
         StringBuilder sb = new StringBuilder("-- Textsuche-Werkbank: ").append(ix.qualified()).append(" (")
@@ -644,9 +685,7 @@ public final class BenchSql {
         if (ix.hasScore()) {
             sb.append(score).append(" AS punkte, ");
         }
-        for (String s : shown) {
-            sb.append("t.").append(nice(s)).append(", ");
-        }
+        appendNice(sb, shown, lookups, sessionSchema);
         sb.append(c).append("\n  FROM ").append(table).append(" t\n WHERE ");
         switch (ix.getKind()) {
             case CATALOG:
@@ -667,5 +706,176 @@ public final class BenchSql {
             sb.append("\n ORDER BY punkte DESC");
         }
         return sb.append(";\n").toString();
+    }
+
+    private static void appendNice(StringBuilder sb, List<String> shown, Map<String, BenchLookup> lookups, String sessionSchema) {
+        for (String s : shown) {
+            BenchLookup l = lookups == null ? null : lookups.get(s);
+            if (l != null) {
+                sb.append(l.niceExpression(sessionSchema)).append(" AS ").append(l.niceAlias()).append(", ");
+            } else {
+                sb.append("t.").append(nice(s)).append(", ");
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Phase 28: Verweise, Klartext, Modell
+
+    /**
+     * Einspaltige Fremdschlüssel einer Tabelle: Spalte, Besitzer, Tabelle und
+     * Schlüsselspalte der verknüpften Tabelle, dazu deren Namensspalte (NAME,
+     * BEZEICHNUNG, TITEL, LABEL, sonst die erste kurze Zeichenspalte) oder NULL.
+     */
+    public static String lookupsSql(String owner, String table) {
+        return "SELECT cc.column_name, pc.owner, pc.table_name, pcc.column_name,\n"
+                + "       (SELECT MIN(x.column_name) KEEP (DENSE_RANK FIRST ORDER BY\n"
+                + "                 CASE x.column_name WHEN 'NAME' THEN 1 WHEN 'BEZEICHNUNG' THEN 2 WHEN 'TITEL' THEN 3\n"
+                + "                                    WHEN 'LABEL' THEN 4 ELSE 9 END, x.column_id)\n"
+                + "          FROM all_tab_columns x\n"
+                + "         WHERE x.owner = pc.owner AND x.table_name = pc.table_name\n"
+                + "           AND x.data_type IN ('VARCHAR2', 'NVARCHAR2') AND x.data_length <= 200\n"
+                + "           AND x.column_name <> pcc.column_name) AS name_spalte\n"
+                + "  FROM all_constraints c\n"
+                + "  JOIN all_cons_columns cc ON cc.owner = c.owner AND cc.constraint_name = c.constraint_name\n"
+                + "  JOIN all_constraints pc ON pc.owner = c.r_owner AND pc.constraint_name = c.r_constraint_name\n"
+                + "  JOIN all_cons_columns pcc ON pcc.owner = pc.owner AND pcc.constraint_name = pc.constraint_name\n"
+                + "                           AND pcc.position = cc.position\n"
+                + " WHERE c.owner = " + Sql.lit(owner) + " AND c.table_name = " + Sql.lit(table) + " AND c.constraint_type = 'R'\n"
+                + "   AND NOT EXISTS (SELECT 1 FROM all_cons_columns z\n"
+                + "                    WHERE z.owner = c.owner AND z.constraint_name = c.constraint_name AND z.position > 1)\n"
+                + " ORDER BY cc.column_name, c.constraint_name";
+    }
+
+    /** Klartext eines Dokuments (CTX_DOC.FILTER, auch für PDF und Word): 1 Index, 2 ROWID, 3 Ergebnis (CLOB). */
+    public static String filterCall() {
+        return "DECLARE\n"
+                + "  PRAGMA AUTONOMOUS_TRANSACTION;\n"
+                + "  l_out CLOB;\n"
+                + "BEGIN\n"
+                + "  ctx_doc.set_key_type('ROWID');\n"
+                + "  ctx_doc.filter(index_name => ?, textkey => ?, restab => l_out, plaintext => TRUE);\n"
+                + "  ? := l_out;\n"
+                + "  COMMIT;\n"
+                + "END;";
+    }
+
+    /** Eine Zeile einer Regeltabelle mit Klassifikator: ihre einfachen Spalten und die Größe des Modells in Bytes. */
+    public static Prepared modelSql(BenchIndex ix, List<String> columns, String rowid) {
+        StringBuilder sb = new StringBuilder("SELECT ");
+        for (String c : columns) {
+            sb.append(col(c)).append(", ");
+        }
+        sb.append("DBMS_LOB.GETLENGTH(").append(col(ix.getColumn())).append(") AS \"Bytes\" FROM ").append(from(ix))
+                .append(" WHERE t.ROWID = CHARTOROWID(?)");
+        return new Prepared(sb.toString(), Collections.<Object>singletonList(rowid));
+    }
+
+    /**
+     * Die Zeilen der Regeltabelle, in denen ein Modell steht (BLOB nicht leer), höchstens fünf: ihre
+     * einfachen Spalten und die Größe. Bei SVM_CLASSIFIER ist das eine eigene Zeile (CAT_ID -1, TYPE 1).
+     */
+    public static String modelRowsSql(BenchIndex ix, List<String> columns) {
+        StringBuilder sb = new StringBuilder("SELECT ");
+        for (String c : columns) {
+            sb.append(col(c)).append(", ");
+        }
+        return sb.append("DBMS_LOB.GETLENGTH(").append(col(ix.getColumn())).append(") AS \"Bytes\" FROM ").append(from(ix))
+                .append(" WHERE ").append(col(ix.getColumn())).append(" IS NOT NULL FETCH FIRST 5 ROWS ONLY").toString();
+    }
+
+    /** Klassen und Objekte eines eigenen Index (z. B. CLASSIFIER · SVM_CLASSIFIER). */
+    public static String indexObjectsSql(String name) {
+        return "SELECT ixo_class, ixo_object FROM ctx_user_index_objects WHERE ixo_index_name = " + Sql.lit(name)
+                + " ORDER BY ixo_class";
+    }
+
+    // ------------------------------------------------------------------ Phase 28: Clustering
+
+    private static final String[] DOC_COLUMNS = {"DOCID", "CLUSTERID", "SCORE"};
+    private static final String[] GROUP_COLUMNS = {"CLUSTERID", "DESCRIPT", "LABEL", "SZE", "QUALITY_SCORE", "PARENT"};
+
+    private static String tablesWith(String owner, String[] columns) {
+        StringBuilder in = new StringBuilder();
+        for (String c : columns) {
+            in.append(in.length() == 0 ? "" : ", ").append(Sql.lit(c));
+        }
+        return "SELECT table_name FROM all_tab_columns WHERE owner = " + Sql.lit(owner) + " AND column_name IN (" + in
+                + ") GROUP BY table_name HAVING COUNT(*) = " + columns.length;
+    }
+
+    /** Mögliche Paare (Dokumenttabelle, Gruppentabelle) eines Schemas, erkannt an den Spalten von CTX_CLS.CLUSTERING. */
+    public static String clusterCandidatesSql(String owner) {
+        return "SELECT d.table_name, g.table_name\n"
+                + "  FROM (" + tablesWith(owner, DOC_COLUMNS) + ") d\n"
+                + " CROSS JOIN (" + tablesWith(owner, GROUP_COLUMNS) + ") g\n"
+                + " ORDER BY 1, 2";
+    }
+
+    /**
+     * Passt ein Paar zur Tabelle des Index? Eine Zeile: verschiedene DOCIDs, davon
+     * in der Tabelle gefunden, Dokumentzeilen mit unbekannter Gruppe, Zeilen der Tabelle.
+     */
+    public static String clusterMatchSql(String owner, String docTable, String groupTable, BenchIndex ix, String key) {
+        String d = Sql.ident(owner, docTable);
+        String g = Sql.ident(owner, groupTable);
+        String t = Sql.ident(ix.getTableOwner(), ix.getTable());
+        return "SELECT (SELECT COUNT(DISTINCT d.docid) FROM " + d + " d),\n"
+                + "       (SELECT COUNT(DISTINCT d.docid) FROM " + d + " d WHERE EXISTS (SELECT 1 FROM " + t + " t WHERE t."
+                + Sql.name(key) + " = d.docid)),\n"
+                + "       (SELECT COUNT(*) FROM " + d + " d WHERE d.clusterid > 0\n"
+                + "           AND NOT EXISTS (SELECT 1 FROM " + g + " g WHERE g.clusterid = d.clusterid)),\n"
+                + "       (SELECT COUNT(*) FROM " + t + ")\n"
+                + "  FROM dual";
+    }
+
+    /**
+     * Die Gruppen eines Ergebnisses mit der Zahl ihrer Dokumentzeilen; dazu je
+     * CLUSTERID ohne Gruppe (CLUSTERING schreibt -1 für „Sonstiges“) eine Zeile
+     * ohne Beschriftung.
+     */
+    public static String groupsSql(BenchGroups.Source s) {
+        String d = Sql.ident(s.getOwner(), s.getDocTable());
+        String g = Sql.ident(s.getOwner(), s.getGroupTable());
+        return "SELECT g.clusterid, g.label, g.descript, g.sze, g.quality_score, g.parent,\n"
+                + "       (SELECT COUNT(*) FROM " + d + " d WHERE d.clusterid = g.clusterid) AS dokumente\n"
+                + "  FROM " + g + " g\n"
+                + "UNION ALL\n"
+                + "SELECT d.clusterid, NULL, NULL, COUNT(*), NULL, NULL, COUNT(*)\n"
+                + "  FROM " + d + " d\n"
+                + " WHERE NOT EXISTS (SELECT 1 FROM " + g + " g WHERE g.clusterid = d.clusterid)\n"
+                + " GROUP BY d.clusterid\n"
+                + " ORDER BY 1";
+    }
+
+    /** Die Dokumente einer Gruppe als Treffer: SCORE der Zuordnung, gezeigte Spalten, ggf. Geometrie, ROWID. */
+    public static Prepared groupHitsSql(BenchIndex ix, BenchGroups.Source s, String key, int cluster, List<String> shown,
+            Map<String, String> expressions, String geometry, int offset, int max) {
+        StringBuilder sb = new StringBuilder("SELECT d.score AS \"Score\", ");
+        appendShown(sb, shown, expressions);
+        if (geometry != null) {
+            sb.append(col(geometry)).append(" AS ").append(GEO).append(", ");
+        }
+        sb.append("ROWIDTOCHAR(t.ROWID) AS ").append(RID).append("\n  FROM ").append(from(ix))
+                .append(" JOIN ").append(Sql.ident(s.getOwner(), s.getDocTable())).append(" d ON d.docid = ").append(col(key))
+                .append("\n WHERE d.clusterid = ?\n ORDER BY d.score DESC, t.ROWID\nOFFSET ? ROWS FETCH NEXT ? ROWS ONLY");
+        List<Object> binds = new ArrayList<Object>();
+        binds.add(Integer.valueOf(cluster));
+        binds.add(Integer.valueOf(offset));
+        binds.add(Integer.valueOf(max));
+        return new Prepared(sb.toString(), binds);
+    }
+
+    /** Die Dokumente einer Gruppe als lesbare SELECT fürs Worksheet. */
+    public static String groupWorksheetSql(BenchIndex ix, BenchGroups.Source s, String key, BenchGroups.Group g,
+            List<String> shown, Map<String, BenchLookup> lookups, String sessionSchema) {
+        String table = (ix.getTableOwner().equalsIgnoreCase(sessionSchema) ? "" : nice(ix.getTableOwner()) + ".") + nice(ix.getTable());
+        String docs = (s.getOwner().equalsIgnoreCase(sessionSchema) ? "" : nice(s.getOwner()) + ".") + nice(s.getDocTable());
+        StringBuilder sb = new StringBuilder("-- Textsuche-Werkbank: Gruppe „").append(g.caption()).append("“ (CLUSTERID ")
+                .append(g.getId()).append(") aus ").append(s.label()).append("\nSELECT d.score AS punkte, ");
+        appendNice(sb, shown, lookups, sessionSchema);
+        sb.append("t.").append(nice(ix.getColumn())).append("\n  FROM ").append(table).append(" t\n  JOIN ").append(docs)
+                .append(" d ON d.docid = t.").append(nice(key)).append("\n WHERE d.clusterid = ").append(g.getId())
+                .append("\n ORDER BY punkte DESC;\n");
+        return sb.toString();
     }
 }

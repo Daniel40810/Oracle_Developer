@@ -64,6 +64,13 @@ public final class FakeDb {
      * ein Thesaurus. Ohne sie zählt die Abfrage nach Oracle Text nur Nullen.
      */
     public boolean text;
+    /**
+     * Phase 28: Klassifikation, Clustering und Entitäten wie in CTX_DEMO –
+     * MELDUNG_IX (Fremdschlüssel auf KATEGORIE), KLASSE_SVM_IX (Modell als BLOB),
+     * CLUSTER_DOK/CLUSTER_GRUPPE und zwei Extraktions-Policies. Ohne den Schalter
+     * gibt es nichts davon (die Tests der früheren Phasen bleiben unverändert).
+     */
+    public boolean learn;
     /** Ob die CTX-Sichten fehlen (ORA-00942); dann zählen nur die Text-Indizes aus ALL_INDEXES. */
     public boolean textViewsMissing;
     /** Belegung von USERS in Prozent; ein Test lässt sie zwischen zwei Auffrischungen steigen. */
@@ -584,6 +591,10 @@ public final class FakeDb {
                     ? new String[][] {{"CTX_INDEX", "2"}, {"CTX_PREFERENCE", "2"}, {"CTX_SECTION_GROUP", "1"}, {"CTX_STOPLIST", "1"},
                         {"CTX_THESAURUS", "1"}, {"CTX_INDEX_SET", "0"}}
                     : new String[][] {{"CTX_INDEX", "2"}};
+            if (union && u.contains("CTX_USER_EXTRACT_POLICIES")) {
+                rows = Arrays.copyOf(rows, rows.length + 1);
+                rows[rows.length - 1] = new String[] {"CTX_EXTRACT_POLICY", learn ? "2" : "0"};
+            }
             if (!demo) {
                 for (String[] r : rows) {
                     r[1] = "0";
@@ -830,6 +841,26 @@ public final class FakeDb {
                 row("ID", "3", "NAME", "Carla", "DATEN", "{\"heimathafen\":\"Kiel\",\"art\":\"Kutter\"}")));
         BENCH_TABLES.put("DOKU", Arrays.asList(
                 row("ID", "1", "TITEL", "Fremdes Dokument", "INHALT", "Ein Leuchtturm im fremden Schema")));
+        // Phase 28 (nur mit learn in der Liste der Indizes): Meldungen mit Kategorie, Gruppe und SCORE der Zuordnung
+        BENCH_TABLES.put("MELDUNG", Arrays.asList(
+                row("ID", "1", "KATEGORIE_SOLL", "1", "TEIL", "TRAIN", "KATEGORIE.NAME", "Seenot", "#CLUSTER", "2", "Score", "0.91",
+                        "TEXT", "Die Fähre Uthlande meldet vor Cuxhaven Seenot und Wassereinbruch"),
+                row("ID", "2", "KATEGORIE_SOLL", "1", "TEIL", "TRAIN", "KATEGORIE.NAME", "Seenot", "#CLUSTER", "2", "Score", "0.84",
+                        "TEXT", "Seenot vor Helgoland, der Seenotkreuzer läuft aus"),
+                row("ID", "3", "KATEGORIE_SOLL", "2", "TEIL", "TRAIN", "KATEGORIE.NAME", "Wetter", "#CLUSTER", "3", "Score", "0.77",
+                        "TEXT", "Sturm aus Nordwest, Wind 9 vor Cuxhaven"),
+                row("ID", "4", "KATEGORIE_SOLL", "2", "TEIL", "TEST", "KATEGORIE.NAME", "Wetter", "#CLUSTER", "3", "Score", "0.70",
+                        "TEXT", "Sturm und Regen über Bremerhaven"),
+                row("ID", "5", "KATEGORIE_SOLL", "3", "TEIL", "TRAIN", "KATEGORIE.NAME", "Hafen", "#CLUSTER", "4", "Score", "0.66",
+                        "TEXT", "Die Fähre legt im Hafen von Helgoland an"),
+                row("ID", "6", "KATEGORIE_SOLL", "1", "TEIL", "TEST", "KATEGORIE.NAME", "Seenot", "#CLUSTER", "2", "Score", "0.59",
+                        "TEXT", "Kutter Möwe in Seenot, Rufzeichen DABC2"),
+                row("ID", "7", "KATEGORIE_SOLL", "3", "TEIL", "TRAIN", "KATEGORIE.NAME", "Hafen", "#CLUSTER", "-1", "Score", "0",
+                        "TEXT", "Leuchtturm frisch gestrichen")));
+        BENCH_TABLES.put("KLASSE_SVM", Arrays.asList(
+                row("ID", "1", "CAT_ID", "1", "TYPE", "0", "KATEGORIE.NAME", "Seenot", "RULE", "Seenot"),
+                row("ID", "2", "CAT_ID", "2", "TYPE", "0", "KATEGORIE.NAME", "Wetter", "RULE", "Sturm"),
+                row("ID", "3", "CAT_ID", "3", "TYPE", "0", "KATEGORIE.NAME", "Hafen", "RULE", "Hafen")));
         List<Map<String, String>> many = new ArrayList<Map<String, String>>();
         for (int i = 1; i <= 450; i++) {
             many.add(row("EDGE_ID", String.valueOf(1000 + i), "STREET_NAME", "Weg " + i, "LENGTH_METERS", String.valueOf(i)));
@@ -862,7 +893,16 @@ public final class FakeDb {
         {"WARNREGEL", "ID", "NUMBER", "22", "1"}, {"WARNREGEL", "NAME", "VARCHAR2", "60", null},
         {"WARNREGEL", "REGEL", "VARCHAR2", "4000", null},
         {"SCHIFF", "ID", "NUMBER", "22", "1"}, {"SCHIFF", "NAME", "VARCHAR2", "60", null}, {"SCHIFF", "DATEN", "CLOB", "4000", null},
-        {"DOKU", "ID", "NUMBER", "22", "1"}, {"DOKU", "TITEL", "VARCHAR2", "100", null}, {"DOKU", "INHALT", "CLOB", "4000", null}};
+        {"DOKU", "ID", "NUMBER", "22", "1"}, {"DOKU", "TITEL", "VARCHAR2", "100", null}, {"DOKU", "INHALT", "CLOB", "4000", null},
+        {"MELDUNG", "ID", "NUMBER", "22", "1"}, {"MELDUNG", "KATEGORIE_SOLL", "NUMBER", "22", null},
+        {"MELDUNG", "TEIL", "VARCHAR2", "5", null}, {"MELDUNG", "TEXT", "VARCHAR2", "1000", null},
+        {"KLASSE_SVM", "CAT_ID", "NUMBER", "22", null}, {"KLASSE_SVM", "TYPE", "NUMBER", "22", null},
+        {"KLASSE_SVM", "RULE", "BLOB", "4000", null}};
+
+    /** Phase 28: Indizes, die es nur mit {@link #learn} gibt. */
+    private static final String[][] LEARN_INDEXES = {
+        {"DEMO", "MELDUNG_IX", "CONTEXT", "DEMO", "MELDUNG", "TEXT", "NO", "0"},
+        {"DEMO", "KLASSE_SVM_IX", "CTXRULE", "DEMO", "KLASSE_SVM", "RULE", "NO", "0"}};
 
     /** Wörter einer Zeichenkette in Großschrift (ß bleibt). */
     private static List<String> benchWords(String s) {
@@ -965,6 +1005,11 @@ public final class FakeDb {
                 return ix[5];
             }
         }
+        for (String[] ix : LEARN_INDEXES) {
+            if (ix[4].equals(table)) {
+                return ix[5];
+            }
+        }
         return null;
     }
 
@@ -978,6 +1023,17 @@ public final class FakeDb {
         String col = textColumn(table);
         List<Object> b = currentBinds;
         List<Map<String, String>> out = new ArrayList<Map<String, String>>();
+        if (u.contains("D.CLUSTERID = ?")) {
+            // Phase 28: Dokumente einer Gruppe nach SCORE
+            String cluster = b.isEmpty() ? "" : String.valueOf(b.get(0));
+            for (Map<String, String> r : rows) {
+                if (cluster.equals(r.get("#CLUSTER"))) {
+                    out.add(r);
+                }
+            }
+            out.sort((x, y) -> y.get("Score").compareTo(x.get("Score")));
+            return out;
+        }
         if (u.contains("JSON_TEXTCONTAINS(")) {
             Matcher m = Pattern.compile("JSON_TEXTCONTAINS\\(T\\.\"[A-Z_]+\", '((?:[^']|'')*)', '((?:[^']|'')*)'\\)").matcher(sql.toUpperCase(Locale.ROOT));
             if (!m.find()) {
@@ -1187,6 +1243,12 @@ public final class FakeDb {
                     rows.add(ix.clone());
                 }
             }
+            for (String[] ix : learn ? LEARN_INDEXES : new String[0][]) {
+                if (text && ix[0].equals(o) && (n == null || ix[1].equals(n))) {
+                    rows.add(ix.clone());
+                }
+            }
+            rows.sort((x, y) -> x[1].compareTo(y[1]));
             return named(new String[] {"OWNER", "INDEX_NAME", "ITYP_NAME", "TABLE_OWNER", "TABLE_NAME", "SPALTE", "PARTITIONED", "JSON"},
                     rows.toArray(new String[0][]));
         }
@@ -1317,6 +1379,86 @@ public final class FakeDb {
         return null;
     }
 
+    /** Phase 28: Gruppen von CLUSTER_GRUPPE (CLUSTERID, LABEL, DESCRIPT, SZE, QUALITY_SCORE, PARENT, Dokumente). */
+    private static final String[][] LEARN_GROUPS = {
+        {"-1", null, null, "1", null, null, "1"},
+        {"1", "Notfall", "SEENOT(0.31),STURM(0.22)", "5", "0.52", null, "0"},
+        {"2", "Seenot", "SEENOT(0.42),KUTTER(0.25),MOEWE(0.1)", "3", "0.81", "1", "3"},
+        {"3", "Wetter", "STURM(0.47),WIND(0.21)", "2", "0.74", "1", "2"},
+        {"4", "Hafen", "HAFEN(0.5),FAEHRE(0.3)", "1", "0.63", null, "1"}};
+
+    /**
+     * Die Abfragen von Phase 28 (Verweise, Clustering, Policies, Modell). Ohne
+     * {@link #learn} antworten sie leer – sonst bekämen sie die Demo-Zeilen.
+     */
+    private ResultSet learnAnswer(String u) {
+        if (u.startsWith("SELECT CC.COLUMN_NAME, PC.OWNER, PC.TABLE_NAME")) {
+            String[][] rows = new String[0][];
+            if (learn && u.contains("C.TABLE_NAME = 'MELDUNG'")) {
+                rows = new String[][] {{"KATEGORIE_SOLL", "DEMO", "KATEGORIE", "ID", "NAME"}};
+            } else if (learn && u.contains("C.TABLE_NAME = 'KLASSE_SVM'")) {
+                rows = new String[][] {{"CAT_ID", "DEMO", "KATEGORIE", "ID", "NAME"}};
+            }
+            return named(new String[] {"COLUMN_NAME", "OWNER", "TABLE_NAME", "R_COLUMN", "NAME_SPALTE"}, rows);
+        }
+        if (u.startsWith("SELECT D.TABLE_NAME, G.TABLE_NAME")) {
+            return named(new String[] {"D", "G"}, learn ? new String[][] {{"CLUSTER_DOK", "CLUSTER_GRUPPE"}} : new String[0][]);
+        }
+        if (u.startsWith("SELECT (SELECT COUNT(DISTINCT D.DOCID)")) {
+            boolean meldung = u.contains("\"DEMO\".\"MELDUNG\"");
+            return named(new String[] {"A", "B", "C", "D"}, new String[][] {meldung ? new String[] {"7", "7", "0", "7"}
+                : new String[] {"7", "1", "0", "8"}});
+        }
+        if (u.startsWith("SELECT G.CLUSTERID, G.LABEL, G.DESCRIPT")) {
+            return named(new String[] {"CLUSTERID", "LABEL", "DESCRIPT", "SZE", "QUALITY_SCORE", "PARENT", "DOKUMENTE"},
+                    learn ? LEARN_GROUPS : new String[0][]);
+        }
+        if (u.startsWith("SELECT EPL_NAME FROM CTX_USER_EXTRACT_POLICIES")) {
+            return named(new String[] {"EPL_NAME"}, learn ? new String[][] {{"CD_ENTITAETEN_DE"}, {"CD_ENTITAETEN_EN"}}
+                : new String[0][]);
+        }
+        if (u.startsWith("SELECT P.EPL_NAME, 'VALID'")) {
+            return named(new String[] {"NAME", "STATUS", "SPATIAL", "HINWEIS"}, learn ? new String[][] {
+                {"CD_ENTITAETEN_DE", "VALID", "N", "6 eigene Regeln · 1 Stopp-Entitäten"},
+                {"CD_ENTITAETEN_EN", "VALID", "N", "0 eigene Regeln · 0 Stopp-Entitäten"}} : new String[0][]);
+        }
+        if (u.contains("FROM CTX_USER_EXTRACT_RULES")) {
+            return named(new String[] {"Nr", "Typ", "Sprache", "Status", "Kommentar", "Regel"}, learn && u.contains("'CD_ENTITAETEN_DE'")
+                    ? new String[][] {{"3", "koordinate", "ENGLISH", "COMPILED", null,
+                        "<rule><expression>([0-9]{1,2}#[0-9]{1,2}(,[0-9]+)?'[NS] [0-9]{1,3}#[0-9]{1,2}(,[0-9]+)?'[EOW])</expression>"
+                            + "<type>koordinate</type></rule>"},
+                        {"6", "schiffsname", "ENGLISH", "COMPILED", "Schiffsname nach Kürzel oder Schiffsart",
+                            "<rule><expression>((MS|Kutter|Fahre) [A-Z][a-z]+)</expression><type>schiffsname</type></rule>"}}
+                    : new String[0][]);
+        }
+        if (u.contains("FROM CTX_USER_EXTRACT_STOP_ENTITIES")) {
+            return named(new String[] {"Name", "Typ", "Status", "Kommentar"}, learn && u.contains("'CD_ENTITAETEN_DE'")
+                    ? new String[][] {{"Kutter Mowe", "schiffsname", "COMPILED", "Probe: dieser Schiffsname wird ausgeblendet"}}
+                    : new String[0][]);
+        }
+        if (u.contains("FROM CTX_USER_EXTRACT_POLICY_VALUES")) {
+            boolean de = u.contains("'CD_ENTITAETEN_DE'");
+            return named(new String[] {"Klasse", "Objekt", "Attribut", "Wert"}, learn ? new String[][] {
+                {"POLICY", "AUTO_LEXER", "INCLUDE_SUPPLIED_RULES", de ? "NO" : "YES"},
+                {"POLICY", "AUTO_LEXER", "INCLUDE_SUPPLIED_DICTIONARY", de ? "NO" : "YES"}} : new String[0][]);
+        }
+        if (u.contains("DBMS_LOB.GETLENGTH(T.\"RULE\")") && u.contains("IS NOT NULL")) {
+            // wie in CTX_DEMO: das Modell steht in einer eigenen Zeile (CAT_ID -1, TYPE 1)
+            return named(new String[] {"CAT_ID", "TYPE", "Bytes"}, new String[][] {{"-1", "1", "13536"}});
+        }
+        if (u.contains("DBMS_LOB.GETLENGTH(T.\"RULE\")")) {
+            // die Kategoriezeilen (TYPE 0) haben keinen BLOB
+            String rid = currentBinds.isEmpty() ? "" : String.valueOf(currentBinds.get(0));
+            Map<String, String> r = byRid(rid);
+            return named(new String[] {"CAT_ID", "TYPE", "Bytes"}, r == null ? new String[0][]
+                    : new String[][] {{r.get("CAT_ID"), r.get("TYPE"), null}});
+        }
+        if (u.startsWith("SELECT COUNT(*) FROM \"DEMO\".\"DR$KLASSE_SVM_IX$I\"")) {
+            return named(new String[] {"N"}, new String[][] {{"692"}});
+        }
+        return null;
+    }
+
     /** Die autonomen Blöcke der Werkbank: COUNT_HITS, SNIPPET, MARKUP, TOKENS, BROWSE_WORDS, EXPLAIN. */
     private CallableStatement benchCall(final String sql) {
         final Map<Integer, Object> in = new java.util.TreeMap<Integer, Object>();
@@ -1386,6 +1528,16 @@ public final class FakeDb {
             String t = r.get(textColumn(r.get("#TABLE")));
             return "Abschnitt " + r.get(r.containsKey("EDGE_ID") ? "EDGE_ID" : "ID") + ": " + mark(t, String.valueOf(in.get(3)),
                     "\u0001", "\u0002") + "\nZweite Zeile ohne Treffer.";
+        }
+        if (l.contains("ctx_doc.filter")) {
+            Map<String, String> r = byRid(String.valueOf(in.get(2)));
+            if (r == null) {
+                throw new SQLException("DRG-10001: Zeile nicht gefunden", "99999", 20000);
+            }
+            return r.get(textColumn(r.get("#TABLE")));
+        }
+        if (l.contains("ctx_entity.extract")) {
+            return entities(String.valueOf(in.get(1)), String.valueOf(in.get(2)), (String) in.get(3));
         }
         if (l.contains("ctx_doc.tokens")) {
             Map<String, String> r = byRid(String.valueOf(in.get(2)));
@@ -1461,6 +1613,37 @@ public final class FakeDb {
             return sb.toString();
         }
         throw new SQLException("unbekannter Block", "99999", 20000);
+    }
+
+    /** Was CTX_ENTITY.EXTRACT in den Stellvertreter-Policies findet: Wort und Typ (Groß/klein wie Oracle). */
+    private static final String[][] ENTITY_WORDS = {{"Cuxhaven", "city"}, {"Helgoland", "city"}, {"Bremerhaven", "city"},
+        {"Kutter Seeadler", "schiffsname"}, {"Fahre Uthlande", "schiffsname"}, {"13.12.2026", "datum"},
+        {"DABC2", "rufzeichen"}};
+
+    /**
+     * EXTRACT wie in Oracle: XML mit Stelle (ab 0) und Länge. Der Stellvertreter
+     * findet nur ASCII-Wörter: den Kutter „Möwe“ erst in Umschrift („Mowe“).
+     */
+    private String entities(String policy, String text, String types) throws SQLException {
+        if (!learn || !policy.startsWith("CD_ENTITAETEN")) {
+            throw new SQLException("ORA-20000: Oracle Text-Fehler:\nDRG-13700: Extraktions-Policy " + policy + " nicht vorhanden",
+                    "99999", 20000);
+        }
+        StringBuilder sb = new StringBuilder("<entities>");
+        int id = 0;
+        String wanted = types == null ? null : types.toLowerCase(Locale.ROOT);
+        for (String[] e : ENTITY_WORDS) {
+            if (wanted != null && !wanted.contains(e[1])) {
+                continue;
+            }
+            Matcher m = Pattern.compile("\\b" + Pattern.quote(e[0]) + "\\b").matcher(text);
+            while (m.find()) {
+                sb.append("<entity id=\"").append(id++).append("\" offset=\"").append(m.start()).append("\" length=\"")
+                        .append(e[0].length()).append("\" source=\"").append(e[1].equals("city") ? "SuppliedDictionary" : "UserRule")
+                        .append("\"><text>").append(e[0]).append("</text><type>").append(e[1]).append("</type></entity>");
+            }
+        }
+        return sb.append("</entities>").toString();
     }
 
     /** Wie Oracle Text: Pfad-Abfragen (INPATH, HASPATH) markieren nichts. */
@@ -1674,6 +1857,10 @@ public final class FakeDb {
     }
 
     private ResultSet dictionary(String sql, String u) throws SQLException {
+        ResultSet learned = learnAnswer(u);
+        if (learned != null) {
+            return learned;
+        }
         if (u.contains(") DIAGRAMM_Q")) {
             return chartAnswer(sql);
         }
@@ -2314,7 +2501,8 @@ public final class FakeDb {
         String lower = sql.toLowerCase(Locale.ROOT);
         if (lower.contains("ctx_query.count_hits") || lower.contains("ctx_doc.snippet") || lower.contains("ctx_doc.markup")
                 || lower.contains("ctx_doc.tokens") || lower.contains("ctx_query.browse_words") || lower.contains("ctx_query.explain")
-                || lower.contains("ctx_query.result_set")) {
+                || lower.contains("ctx_query.result_set") || lower.contains("ctx_doc.filter")
+                || lower.contains("ctx_entity.extract")) {
             return benchCall(sql);
         }
         if (sql.toUpperCase(Locale.ROOT).contains("SDO_GEOR.IMPORTFROM")) {

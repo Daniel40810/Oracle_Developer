@@ -43,7 +43,7 @@ wie sie sind; nur `00_anlegen`, `60_pruefung` und `99_abbauen` sind ergänzt.
 | `05_rechte_nachtrag.sql` | DBA | EXECUTE auf `CTXSYS.CTX_CLS` und `CTX_ENTITY` für CTX_DEMO |
 | `60_pruefung.sql` | CTX_DEMO | neu einspielen: die Zahl der Präferenzen zählt die des Nachtrags nicht mit |
 | `80_meldungen.sql` | CTX_DEMO | `KATEGORIE`, `MELDUNG` (Teil TRAIN/TEST), `MELDUNG_KATEGORIE`, `MELDUNG_EN`; Index `MELDUNG_IX` |
-| `81_klassifikation.sql` | CTX_DEMO | `CTX_CLS.TRAIN` mit `RULE_CLASSIFIER` (lesbare Regeln in `KLASSE_REGEL`) und `SVM_CLASSIFIER` (binär in `KLASSE_SVM`), je ein CTXRULE-Index |
+| `81_klassifikation.sql` | CTX_DEMO | `CTX_CLS.TRAIN` mit `RULE_CLASSIFIER` (lesbare Regeln in `KLASSE_REGEL`) und `SVM_CLASSIFIER` (binär in `KLASSE_SVM`), je ein CTXRULE-Index; Fremdschlüssel auf `KATEGORIE` (seit Phase 28, bei `KLASSE_SVM` nur als Angabe) |
 | `82_clustering.sql` | CTX_DEMO | `CTX_CLS.CLUSTERING` (K-Means, höchstens 8 Gruppen) in `CLUSTER_DOK` und `CLUSTER_GRUPPE` |
 | `83_entitaeten.sql` | CTX_DEMO | Policies `CD_ENTITAETEN_EN` (Oracles Regeln und Wörterbuch) und `CD_ENTITAETEN_DE` (6 eigene Regeln: Leuchtfeuer-Kennung, Koordinate, Datum, Schiffsname), Stopp-Entitäten, `COMPILE` |
 | `84_lernen.sql` | CTX_DEMO | Paket `CTX_DEMO_LERNEN`: `klassifiziere`, `beste`, `pruefe`, `entitaeten`, `entitaeten_xml`, `umschrift` |
@@ -89,6 +89,11 @@ jederzeit neu ausführen. Wer `50_beispiele` neu einspielt, spielt danach `85` n
   den Punkt als Satzende bzw. Abkürzung. Die Beispiele 151 und 152 zeigen das (erwartet 0).
 - **Festgezogen:** Gezählte Ergebnisse erwarten den Wert aus dem Prüflauf vom 13.12.2026
   (`generator/gemessen.py`, `GEMESSEN_NACHTRAG`); was das Training lernt, behält eine Untergrenze.
+- **Fremdschlüssel auf KATEGORIE (Phase 28):** `TRAIN` schreibt nur Nummern. `81` legt danach
+  `KLASSE_REGEL.KATEGORIE_ID → KATEGORIE` an. In `KLASSE_SVM` haben die Kategoriezeilen (TYPE 0) keinen BLOB;
+  das gelernte Modell steht in einer eigenen Zeile mit CAT_ID -1 und TYPE 1 (13 536 Bytes am 13.12.2026). Darum
+  ist `KLASSE_SVM.CAT_ID → KATEGORIE` nur eine Angabe (`DISABLE NOVALIDATE`): Oracle prüft nichts, ein
+  neues TRAIN scheitert nicht daran. Die Werkbank zeigt in beiden Fällen den Namen (`KATEGORIE.NAME`).
 - **Policies in CTX_USER_INDEXES:** Die Sicht führt auch Extraktions-Policies (Status NO_INDEX, Tabelle
   `DR$POLICY_TAB`): 17 Indizes und 4 Policies ergeben 21 Zeilen.
 

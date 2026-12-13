@@ -395,9 +395,10 @@ public final class Phase22SmokeTest {
                     b.getIndexes().size() == 5 && b.getIndex().getName().equals("EDGES_TEXT_IX")
                     && b.getMeta().getKeys().equals(Arrays.asList("EDGE_ID")) && "STREET_NAME".equals(b.getMeta().getDisplay())
                     && b.getShown().equals(Arrays.asList("EDGE_ID", "STREET_NAME")));
-            check("Pillen für CONTAINS: Vorschau, Facetten (SDATA vorhanden), Wörter, Erklären, Vorschläge; Operator-Leiste sichtbar",
+            // seit Phase 28 dazu „Kategorien“, weil die Werkbank einen CTXRULE-Index kennt (REGEL_IX)
+            check("Pillen für CONTAINS: Vorschau, Facetten (SDATA vorhanden), Wörter, Erklären, Vorschläge, Kategorien; Operator-Leiste sichtbar",
                     b.getDetailLabels().equals(Arrays.asList(TextBench.P_PREVIEW, TextBench.P_FACETS, TextBench.P_TOKENS,
-                            TextBench.P_EXPLAIN, TextBench.P_SUGGEST))
+                            TextBench.P_EXPLAIN, TextBench.P_SUGGEST, TextBench.P_CATEGORIES))
                     && b.getOperatorBar().isVisible());
             check("WITHIN mit den Abschnitten des Index, Thesaurus mit SYN/BT/NT/RT, gespeicherte Abfragen",
                     b.getWithinBox().getItemCount() == 3 && "STRASSE".equals(b.getWithinBox().getItemAt(1))

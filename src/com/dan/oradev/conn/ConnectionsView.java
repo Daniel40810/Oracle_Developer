@@ -451,7 +451,8 @@ public class ConnectionsView extends JPanel {
         if (loader == null || parent == null) {
             return;
         }
-        loader.query(profileId, TextCatalog.countsSql(owner, isOwn(profileId, owner)), new Rows() {
+        final boolean own = isOwn(profileId, owner);
+        loader.query(profileId, TextCatalog.countsSql(owner, own), new Rows() {
             @Override
             public void rows(List<String[]> rows) {
                 showText(parent, profileId, owner, rows);
@@ -459,17 +460,37 @@ public class ConnectionsView extends JPanel {
 
             @Override
             public void failed(String message) {
-                loader.query(profileId, TextCatalog.indexCountSql(owner), new Rows() {
-                    @Override
-                    public void rows(List<String[]> rows) {
-                        showText(parent, profileId, owner, rows);
-                    }
+                if (own) {
+                    // vor 12c gibt es CTX_USER_EXTRACT_POLICIES nicht: ohne die Policies noch einmal
+                    loader.query(profileId, TextCatalog.countsSql(owner, true, false), new Rows() {
+                        @Override
+                        public void rows(List<String[]> rows) {
+                            showText(parent, profileId, owner, rows);
+                        }
 
-                    @Override
-                    public void failed(String message2) {
-                        showText(parent, profileId, owner, java.util.Collections.<String[]>emptyList());
-                    }
-                });
+                        @Override
+                        public void failed(String message2) {
+                            indexesOnly(parent, profileId, owner);
+                        }
+                    });
+                } else {
+                    indexesOnly(parent, profileId, owner);
+                }
+            }
+        });
+    }
+
+    /** Letzter Versuch, wenn die CTX-Sichten nicht lesbar sind: nur die Text-Indizes. */
+    private void indexesOnly(final DefaultMutableTreeNode parent, final String profileId, final String owner) {
+        loader.query(profileId, TextCatalog.indexCountSql(owner), new Rows() {
+            @Override
+            public void rows(List<String[]> rows) {
+                showText(parent, profileId, owner, rows);
+            }
+
+            @Override
+            public void failed(String message) {
+                showText(parent, profileId, owner, java.util.Collections.<String[]>emptyList());
             }
         });
     }

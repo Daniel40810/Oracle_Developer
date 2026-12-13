@@ -17,6 +17,8 @@ import com.dan.oradev.sql.RunListener;
 import com.dan.oradev.sql.SqlRunner;
 import com.dan.oradev.sql.SqlScriptSplitter;
 import com.dan.oradev.sql.SqlStatement;
+import com.dan.oradev.text.Entities;
+import com.dan.oradev.text.EntityView;
 import com.dan.oradev.text.TextCatalog;
 import com.dan.oradev.text.TextData;
 import com.dan.oradev.text.TextIndexInfo;
@@ -125,6 +127,13 @@ public final class ObjectView {
             add(new GridSection("Phrasen", TextCatalog.thesaurusPhrasesSql(owner, name, own)));
         } else if (TextCatalog.INDEX_SET.equals(type)) {
             add(new GridSection("Indizes", TextCatalog.indexSetIndexesSql(owner, name, own)));
+        } else if (TextCatalog.EXTRACT_POLICY.equals(type)) {
+            add(new GridSection("Regeln", Entities.rulesSql(name)));
+            add(new GridSection("Stopp-Entitäten", Entities.stopEntitiesSql(name)));
+            add(new GridSection("Eigenschaften", Entities.valuesSql(name)));
+            add(new EntitySection("Probe", name));
+            add(new WorkTextSection("Skript", (con, w) -> Entities.script(con, w, name),
+                    "Extraktions-Policy " + name, "Skript zum Neuanlegen (CTX_ENTITY mit Position), nur lesend"));
         } else if (TextCatalog.INDEX.equals(type)) {
             add(new DdlSection("DDL", "INDEX"));
         } else if (Catalog.isRelation(type)) {
@@ -367,6 +376,16 @@ public final class ObjectView {
         for (Section s : sections) {
             if (s instanceof WordsSection) {
                 return ((WordsSection) s).filter;
+            }
+        }
+        return null;
+    }
+
+    /** Die Probe einer Extraktions-Policy oder {@code null}. */
+    public EntityView getEntityView() {
+        for (Section s : sections) {
+            if (s instanceof EntitySection) {
+                return ((EntitySection) s).view;
             }
         }
         return null;
@@ -709,6 +728,33 @@ public final class ObjectView {
                     info(self, error.firstLine(), true);
                 }
             });
+        }
+    }
+
+    /** Probe einer Extraktions-Policy: Text eintippen, Entitäten suchen (CTX_ENTITY.EXTRACT). */
+    private final class EntitySection extends Section {
+        private final EntityView view;
+        private boolean ran;
+
+        EntitySection(String label, String policy) {
+            super(label);
+            view = new EntityView(runner, policy, true);
+            final EntitySection self = this;
+            view.setListener(() -> info(self, view.getNote(), view.isNoteError()));
+        }
+
+        @Override
+        JComponent component() {
+            return view;
+        }
+
+        @Override
+        void load() {
+            if (!ran) {
+                ran = true;
+                view.extract();
+            }
+            info(this, view.isBusy() ? "sucht Entitäten …" : view.getNote(), view.isNoteError());
         }
     }
 

@@ -25,17 +25,20 @@ public final class TextCatalog {
     public static final String STOPLIST = "CTX_STOPLIST";
     public static final String THESAURUS = "CTX_THESAURUS";
     public static final String INDEX_SET = "CTX_INDEX_SET";
+    /** Extraktions-Policies (CTX_ENTITY); Oracle zeigt sie nur im eigenen Schema. */
+    public static final String EXTRACT_POLICY = "CTX_EXTRACT_POLICY";
 
     public static final String[][] CATEGORIES = {
         {INDEX, "Text-Indizes"}, {PREFERENCE, "Präferenzen"}, {SECTION_GROUP, "Section Groups"},
-        {STOPLIST, "Stopplisten"}, {THESAURUS, "Thesauri"}, {INDEX_SET, "Index-Sets"}
+        {STOPLIST, "Stopplisten"}, {THESAURUS, "Thesauri"}, {INDEX_SET, "Index-Sets"},
+        {EXTRACT_POLICY, "Extraktions-Policies"}
     };
 
     /** Beschriftung des Sammelknotens. */
     public static final String NODE_LABEL = "Oracle Text";
 
     private static final Set<String> TYPES = new HashSet<String>(Arrays.asList(
-            INDEX, PREFERENCE, SECTION_GROUP, STOPLIST, THESAURUS, INDEX_SET));
+            INDEX, PREFERENCE, SECTION_GROUP, STOPLIST, THESAURUS, INDEX_SET, EXTRACT_POLICY));
 
     private TextCatalog() { }
 
@@ -69,6 +72,8 @@ public final class TextCatalog {
                 return "Thesaurus";
             case INDEX_SET:
                 return "Index-Set";
+            case EXTRACT_POLICY:
+                return "Extraktions-Policy";
             default:
                 return type;
         }
@@ -89,6 +94,8 @@ public final class TextCatalog {
                 return "Th";
             case INDEX_SET:
                 return "IS";
+            case EXTRACT_POLICY:
+                return "EP";
             default:
                 return "?";
         }
@@ -104,8 +111,17 @@ public final class TextCatalog {
     /**
      * Anzahl der Objekte je Art in einem Schema: Zeilen (Art, Anzahl). Im
      * eigenen Schema über {@code CTX_USER_…}, sonst über {@code CTX_…}.
+     * Extraktions-Policies nur im eigenen Schema.
      */
     public static String countsSql(String owner, boolean own) {
+        return countsSql(owner, own, own);
+    }
+
+    /**
+     * Wie {@link #countsSql(String, boolean)}; {@code policies}: mit den
+     * Extraktions-Policies (Sicht {@code CTX_USER_EXTRACT_POLICIES}, erst ab 12c).
+     */
+    public static String countsSql(String owner, boolean own, boolean policies) {
         String o = Sql.lit(owner);
         StringBuilder sb = new StringBuilder();
         sb.append("SELECT '").append(INDEX).append("' AS art, COUNT(*) AS anzahl FROM all_indexes WHERE owner = ")
@@ -116,6 +132,9 @@ public final class TextCatalog {
                     .append("\nUNION ALL SELECT '").append(STOPLIST).append("', COUNT(*) FROM ctx_user_stoplists")
                     .append("\nUNION ALL SELECT '").append(THESAURUS).append("', COUNT(*) FROM ctx_user_thesauri")
                     .append("\nUNION ALL SELECT '").append(INDEX_SET).append("', COUNT(*) FROM ctx_user_index_sets");
+            if (policies) {
+                sb.append("\nUNION ALL SELECT '").append(EXTRACT_POLICY).append("', COUNT(*) FROM ctx_user_extract_policies");
+            }
         } else {
             sb.append("\nUNION ALL SELECT '").append(PREFERENCE).append("', COUNT(*) FROM ctx_preferences WHERE pre_owner = ").append(o)
                     .append("\nUNION ALL SELECT '").append(SECTION_GROUP).append("', COUNT(*) FROM ctx_section_groups WHERE sgp_owner = ").append(o)
@@ -173,6 +192,17 @@ public final class TextCatalog {
                 return own
                         ? "SELECT ixs_name, 'VALID', 'N', NULL FROM ctx_user_index_sets ORDER BY ixs_name"
                         : "SELECT ixs_name, 'VALID', 'N', NULL FROM ctx_index_sets WHERE ixs_owner = " + o + " ORDER BY ixs_name";
+            case EXTRACT_POLICY:
+                // nur das eigene Schema: Oracle hat keine ALL-Sicht der Policies
+                return own
+                        ? "SELECT p.epl_name, 'VALID', 'N',\n"
+                        + "       (SELECT COUNT(*) FROM ctx_user_extract_rules r WHERE r.erl_policy_name = p.epl_name)\n"
+                        + "       || ' eigene Regeln · '\n"
+                        + "       || (SELECT COUNT(*) FROM ctx_user_extract_stop_entities s WHERE s.ese_policy_name = p.epl_name)\n"
+                        + "       || ' Stopp-Entitäten'\n"
+                        + "  FROM ctx_user_extract_policies p\n"
+                        + " ORDER BY p.epl_name"
+                        : "SELECT NULL, NULL, NULL, NULL FROM dual WHERE 1 = 0";
             default:
                 throw new IllegalArgumentException(type);
         }
