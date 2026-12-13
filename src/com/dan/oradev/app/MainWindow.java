@@ -37,6 +37,7 @@ import com.dan.oradev.dock.DockListener;
 import com.dan.oradev.dock.DockPane;
 import com.dan.oradev.dock.DockView;
 import com.dan.oradev.dock.DockZone;
+import com.dan.oradev.info.ClaudeInfo;
 import com.dan.oradev.meta.Catalog;
 import com.dan.oradev.meta.CatalogNode;
 import com.dan.oradev.meta.ObjectView;
@@ -164,6 +165,7 @@ public final class MainWindow implements ConnectionsView.Actions {
     private final WorksheetManager sheets;
     private final ObjectViews objects;
     private final SchemaProfiles schemaProfiles;
+    private final ClaudeInfo claudeInfo;
     private final TextBenches textBenches;
     private final MapView mapView;
     private final MapLink mapLink;
@@ -532,6 +534,32 @@ public final class MainWindow implements ConnectionsView.Actions {
                 addPowerShellButton(grid);
             }
         });
+        this.claudeInfo = new ClaudeInfo(manager, sheets::runner, new ClaudeInfo.Host() {
+            @Override
+            public Window window() {
+                return frame;
+            }
+
+            @Override
+            public void status(String text) {
+                status.setMessage(text);
+            }
+
+            @Override
+            public void hint(String text) {
+                MainWindow.this.hint(text);
+            }
+
+            @Override
+            public String setting(String key, String def) {
+                return settings.get(key, def);
+            }
+
+            @Override
+            public void putSetting(String key, String value) {
+                settings.put(key, value);
+            }
+        });
         this.textBenches = new TextBenches(dock, manager, sheets::runner, new TextBench.Host() {
             @Override
             public void status(String text) {
@@ -749,6 +777,15 @@ public final class MainWindow implements ConnectionsView.Actions {
             String schema = s.getCurrentSchema().isEmpty() ? s.getProfile().getUser().toUpperCase() : s.getCurrentSchema();
             schemaProfiles.open(s.getProfile().getId(), schema);
         }).hilfe("Alle Tabellen des eigenen Schemas auf einen Blick: Zeilen, NULL-Anteile, Zustand der Statistik; im Baum auch für andere Schemata");
+        neu("conn.claudeinfo", "Verbindung", "Claude-Info …", null, () -> {
+            OraSession s = manager.getActive();
+            if (s == null) {
+                hint("Nicht verbunden: Erst eine Verbindung öffnen");
+                return;
+            }
+            claudeInfo.open(s.getProfile().getId(), null);
+        }).hilfe("Steckbrief des Schemas für Claude als PDF und Markdown: Rechte, Tabellen, Beziehungen, Code, Spatial,"
+                + " Oracle Text, DDL – mit „Hinweisen für Claude“; im Baum auch für andere Schemata");
         neu("view.textbench", "Ansicht", "Textsuche-Werkbank", "ctrl shift F", () -> {
             OraSession s = manager.getActive();
             if (s == null) {
@@ -1980,6 +2017,11 @@ public final class MainWindow implements ConnectionsView.Actions {
     }
 
     @Override
+    public void claudeInfo(String profileId, String owner) {
+        claudeInfo.open(profileId, owner);
+    }
+
+    @Override
     public void insertText(String text) {
         sheets.insertText(text);
     }
@@ -2111,6 +2153,7 @@ public final class MainWindow implements ConnectionsView.Actions {
     public SqlHistory getHistory() { return history; }
     public ObjectViews getObjects() { return objects; }
     public SchemaProfiles getSchemaProfiles() { return schemaProfiles; }
+    public ClaudeInfo getClaudeInfo() { return claudeInfo; }
     public TextBenches getTextBenches() { return textBenches; }
     public MapView getMapView() { return mapView; }
     public MapLink getMapLink() { return mapLink; }

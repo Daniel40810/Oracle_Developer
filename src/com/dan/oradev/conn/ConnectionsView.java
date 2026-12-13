@@ -79,6 +79,9 @@ public class ConnectionsView extends JPanel {
 
         /** Die Textsuche-Werkbank öffnen, wahlweise mit einem Text-Index ({@code index} darf {@code null} sein). */
         default void textBench(String profileId, String owner, String index) { }
+
+        /** Eine Claude-Info (PDF und Markdown) über ein Schema erstellen. */
+        default void claudeInfo(String profileId, String owner) { }
     }
 
     /** Antwort auf eine Katalogabfrage (auf dem EDT). */
@@ -629,11 +632,27 @@ public class ConnectionsView extends JPanel {
         return path == null ? null : path.getLastPathComponent();
     }
 
+    /** Beschriftung des Menüeintrags für die Claude-Info. */
+    public static final String CLAUDE_INFO = "Claude-Info …";
+
     private void maybePopup(MouseEvent e) {
         if (!e.isPopupTrigger() || actions == null) {
             return;
         }
-        final Object node = nodeAt(e);
+        JPopupMenu menu = popupFor(nodeAt(e));
+        if (menu != null) {
+            menu.show(tree, e.getX(), e.getY());
+        }
+    }
+
+    /**
+     * Das Kontextmenü eines Knotens (Profil, Schema, Kategorie, Objekt) oder {@code null}
+     * ohne Aktionen; für Tests auch ohne Mausklick.
+     */
+    public JPopupMenu popupFor(final Object node) {
+        if (actions == null) {
+            return null;
+        }
         final ConnectionProfile p = profileOf(node);
         final CatalogNode cn = catalogOf(node);
         JPopupMenu menu = new JPopupMenu();
@@ -657,6 +676,12 @@ public class ConnectionsView extends JPanel {
                     @Override
                     public void run() {
                         actions.schemaProfile(p.getId(), schemaOf(open));
+                    }
+                }));
+                menu.add(item(CLAUDE_INFO, new Runnable() {
+                    @Override
+                    public void run() {
+                        actions.claudeInfo(p.getId(), schemaOf(open));
                     }
                 }));
             }
@@ -735,6 +760,14 @@ public class ConnectionsView extends JPanel {
                     }
                 }));
             }
+            if (cn.getKind() == CatalogNode.Kind.SCHEMA) {
+                menu.add(item(CLAUDE_INFO, new Runnable() {
+                    @Override
+                    public void run() {
+                        actions.claudeInfo(cn.getProfileId(), cn.getName());
+                    }
+                }));
+            }
             menu.add(item("Aktualisieren", new Runnable() {
                 @Override
                 public void run() {
@@ -753,7 +786,12 @@ public class ConnectionsView extends JPanel {
         FTheme t = FTheme.getInstance();
         menu.setBackground(t.getSurface());
         menu.setBorder(BorderFactory.createLineBorder(FColors.withAlpha(t.getGlassRim(), 60)));
-        menu.show(tree, e.getX(), e.getY());
+        return menu;
+    }
+
+    /** Der Knoten am Pfad (Profil, darunter Namen) für {@link #popupFor(Object)} oder {@code null}. */
+    public Object nodeAt(String profileId, String... names) {
+        return findNode(profileId, names);
     }
 
     private static JMenuItem item(String text, final Runnable action) {

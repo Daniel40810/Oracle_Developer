@@ -40,6 +40,7 @@ Geschrieben in Java 21 mit Swing, auf den eigenen Bibliotheken [**FStyle**](http
 | **Vektor** | Vektordateien (GeoPackage, Shapefile, GeoJSON …) als Tabelle mit `SDO_GEOMETRY` laden, über die Sitzung oder mit GDAL; Dateien ohne Laden auf Karte und im Grid ansehen; Tabellen, Abfragen und Auswahlen als GeoPackage, Shapefile, GeoJSON, KML, GPX oder CSV mit WKT exportieren |
 | **PowerShell** | Skripte und Konsole in einer bleibenden Sitzung; `sql '…'` fragt die offene Verbindung ab, `Out-OraGrid` füllt die Ergebnisfläche |
 | **Oracle Text** | Text-Indizes, Präferenzen, Stopplisten, Thesauri und Extraktions-Policies im Schemabaum; Textsuche-Werkbank mit Score, markierter Vorschau, Erklärbaum, Vorschlägen und Facetten; Kategorien, Gruppen und Entitäten zu jedem Treffer; Treffer mit Geometrie auf der Karte nach Score gefärbt; Übungsschema CTX_DEMO mit 152 Beispielen |
+| **Claude-Info** | Steckbrief eines Schemas für Claude als PDF und Markdown: Rechte und Kann-Liste, Tabellen mit Spalten und Schlüsseln, Beziehungen, Views und PL/SQL, Spatial, Oracle Text, im Anhang die DDL – vorn „Hinweise für Claude“ mit Fallstricken und Konventionen des Schemas |
 | **Dazu** | 275 Schnipsel mit Standardanweisungen, Plan-Graph, DBA-Cockpit mit Bildern (Nixie-Röhren, Wartegraph, Reagenzgläser, Echolot, Eisberge), Befehlspalette, zwei Themen, Paketierung als `.exe` |
 
 > Die Bilder zeigen Beispieldaten aus der Test-Datenbank des Projekts.
@@ -90,6 +91,32 @@ merkt sich Format, Seitenformat und ob die Datei danach geöffnet wird.
   kommen als Zahlen (mehr als 15 Stellen als Text), DATE und TIMESTAMP als Excel-Datum (vor 1900 als Text),
   Geometrie als WKT, NULL als leere Zelle; Kopf fixiert, Autofilter, Kopfzeile beim Drucken auf jeder Seite.
 - **Umfang:** Ein Blatt fasst bis 1 048 575 Zeilen, PDF und HTML nehmen 10 000.
+
+### Claude-Info für neue Projekte
+
+„Claude-Info …" im Kontextmenü einer verbundenen Verbindung (oder eines Schemas unter „Andere Benutzer", oder im Menü
+Verbindung) schreibt einen Steckbrief des Schemas, den Claude beim Anlegen eines neuen Projekts liest. Es entstehen
+zwei Dateien gleichen Inhalts: ein **PDF** zum Ansehen und eine **Markdown-Datei**, die maßgeblich ist – UTF-8,
+nichts gekürzt, nichts ersetzt. Am besten landen beide im Ordner `docs/` des neuen NetBeans-Projekts.
+
+- **Dialog:** Projekt und Auftrag (stehen oben in der Info), Häkchen „PL/SQL-Bodies mitnehmen" und „Beispielzeilen
+  lesen", Ordner und Dateiname, „PDF danach öffnen". Eine Zählung vorab schätzt die Größe in Tokens und folgt den
+  Häkchen. Ordner und Häkchen merkt sich das Programm, Projekt und Auftrag je Verbindung und Schema.
+- **Inhalt:** 1 Steckbrief mit **Hinweisen für Claude** (fehlende Rechte, nicht lesbare DBA_-/V$-Sichten, Quota,
+  Zeichensatz und Längensemantik, MAX_STRING_SIZE, Autoinkrement über Sequence + Trigger, Namensmuster wie
+  `PK_<TABELLE>` oder `<TABELLE>_SEQ`, gemeinsame Spalten, Fremdschlüssel ohne Index, Tabellen ohne Primärschlüssel,
+  ungültige Objekte, SRIDs, Text-Indizes) · 2 Umgebung · 3 Rechte (Kann-Liste, Rollen, System- und Objektrechte,
+  Quotas, Directories, aufrufbare Pakete, lesbare Sichten) · 4 Objekte, Kompilierfehler, Platz · 5 Tabellen mit
+  Spalten, Constraints, Indizes, Triggern · 6 Beziehungen · 7 Views, Sequenzen, Synonyme, Typen, PL/SQL
+  (Spezifikationen und Trigger ganz, Bodies auf Wunsch), Jobs, DB-Links · 8 Spatial · 9 Oracle Text und JSON ·
+  10 Beispielzeilen (nur auf Wunsch, je Tabelle drei, Werte gekürzt) · Anhang: DDL über `DBMS_METADATA` ohne
+  Speicherangaben, Indizes, Kommentare, Sequenzen.
+- **Liest nur.** Das eigene Schema über die schnellen USER_-Sichten, fremde über ALL_ (wo nötig DBA_); alle Abfragen
+  tragen die Marke `/* CI:… */`. Was nicht lesbar ist, steht als Vermerk in der Info statt eines Abbruchs. Die DDL kommt
+  in einem Massenabruf (`DBMS_METADATA.OPEN`/`FETCH_DDL`, Einstellungen nur am Griff, nichts an der Sitzung); scheitert
+  der, einzeln über `GET_DDL`, dann mit Einstellung der Sitzung und Rückstellung danach. Passwörter kommen nicht vor.
+- **PDF:** dasselbe Druck-Layout wie der Bericht, aber verlustfrei – Zellen werden ganz umbrochen, Tabellen nicht in
+  Spaltengruppen geteilt, lange Zeilen und Code laufen über Seiten weiter; Lesezeichen je Kapitel und Objekt.
 
 ### Schemabaum und Objektansichten
 
@@ -800,7 +827,7 @@ Alles liegt lokal unter `%APPDATA%\OracleDeveloper`, damit das Programm auch ohn
 |---|---|
 | `connections.properties` | Verbindungsprofile, ohne Passwörter |
 | `vault.properties` | Passwörter, nur bei „Passwort merken", verschlüsselt über Windows DPAPI für den angemeldeten Benutzer |
-| `settings.properties` | Fenster, Zonen, Thema, offene Ansichten, Datenbalken an oder aus, Bild im Schema-Profil an oder aus, von Hand genannte GDAL-Ordner (`gdal.dirs`), zuletzt benutzte Ordner der Dateiauswahl je Zweck (`dateiwahl.sql`, `dateiwahl.csv` …, `dateiwahl.letzte`); Bericht: Ordner, Format, Seitenformat und Öffnen danach (`export.ordner`, `export.format`, `export.seitenformat`, `export.oeffnen`); Cockpit: Bild an oder aus, seine Höhe, Reagenzgläser oder Echolot (`cockpit.bild`, `cockpit.bild.anteil`, `cockpit.speicher`); Kachelhintergrund: Schalter, Stärke, Adresse (`karte.kacheln`, `karte.kacheln.dunkel`, `karte.kacheln.adresse`); Werkbank: Name der Erklär-Tabelle (`werkbank.erklaertabelle`) und Verlauf je Profil und Index (`werkbank.verlauf.<Profil>.<Schema>.<Index>`) |
+| `settings.properties` | Fenster, Zonen, Thema, offene Ansichten, Datenbalken an oder aus, Bild im Schema-Profil an oder aus, von Hand genannte GDAL-Ordner (`gdal.dirs`), zuletzt benutzte Ordner der Dateiauswahl je Zweck (`dateiwahl.sql`, `dateiwahl.csv` …, `dateiwahl.letzte`); Bericht: Ordner, Format, Seitenformat und Öffnen danach (`export.ordner`, `export.format`, `export.seitenformat`, `export.oeffnen`); Cockpit: Bild an oder aus, seine Höhe, Reagenzgläser oder Echolot (`cockpit.bild`, `cockpit.bild.anteil`, `cockpit.speicher`); Kachelhintergrund: Schalter, Stärke, Adresse (`karte.kacheln`, `karte.kacheln.dunkel`, `karte.kacheln.adresse`); Werkbank: Name der Erklär-Tabelle (`werkbank.erklaertabelle`) und Verlauf je Profil und Index (`werkbank.verlauf.<Profil>.<Schema>.<Index>`); Claude-Info: Ordner, Häkchen und Öffnen (`claudeinfo.ordner`, `claudeinfo.bodies`, `claudeinfo.beispiele`, `claudeinfo.oeffnen`), Projekt und Auftrag je Profil und Schema (`claudeinfo.projekt.<Profil>.<Schema>`, `claudeinfo.auftrag.<Profil>.<Schema>`) |
 | `history.log` | Historie der Anweisungen |
 | `sheets`, `scripts` | ungespeicherte Worksheets und Skripte der letzten Sitzung |
 | `snippets` | eigene Schnipsel |
@@ -844,6 +871,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase26SmokeTest` | Cockpit über die DBA-Sichten: Skripte in `db/oradev_mon` (genau sechs Rechte, nichts Schreibendes), Abfragen mit BESITZER, DBA-Weg und Ersatz, zweiter Leseschritt je Besitzer (gleichnamige Indizes in zwei Schemata), Profil des Besitzers, Skripte für fremde Indizes mit und ohne Profil, Bild mit Besitzer; DBA-Sichten mit und ohne CTXSYS-Recht, ohne DBA-Sichten; „Auto“ merkt sich den Weg, „Aktualisieren“ fragt neu | 44 |
 | `Phase27SmokeTest` | Nachtrag in `db/ctx_demo` (05, 80–85, 89): Blöcke vollständig, CTX_CLS und CTX_ENTITY mit Position, Clustering mit Dezimalpunkt, Regeln in Umschrift und Umschrift vor EXTRACT, 38 Beispiele (mit zwei Grenzen), Bereiche wiederholbar angepasst; Dateiauswahl mit Gedächtnis: Ordner je Zweck, letzte Wahl als Rückfall, Ordner der Datei geht vor, gelöschte Ordner übergangen, nach dem Neustart aus den Einstellungen, Abbrechen merkt nichts; keine direkten Aufrufe des Dialogs mehr; Wörter eines SVM-Regel-Index (FEATURE_*); offene Datei neu laden: unverändert bleibt, auf der Platte geändert lädt neu, eigene Änderungen nur nach Rückfrage, Speichern setzt den Stand | 53 |
 | `Phase28SmokeTest` | Klassifikation, Clustering und Entitäten im Programm: Umschrift und Lesen des EXTRACT-Ergebnisses (Fund aus dem Original), Markierung; SQL für Verweise über Fremdschlüssel, langes Dokument für MATCHES als CLOB, Clustering-Ergebnis an den Spalten erkannt; Kategorie „Extraktions-Policies“ im Schemabaum, Objektansicht mit Regeln, Stopp-Entitäten, Eigenschaften, Probe (Umschrift an/aus, Typen, Sprung zur Fundstelle) und Skript; Werkbank: Anzeigespalte KATEGORIE.NAME, Pillen „Entitäten“ (CTX_DOC.FILTER, Policy wählbar), „Kategorien“ (Modell vorgewählt), „Gruppen“ (Blasen, Hinweis, Klick füllt die Trefferliste, Vorschau markiert, SQL, „Sonstiges“), „Modell“ beim SVM-Index; neun Schnipsel; Fremdschlüssel in `81` | 64 |
+| `Phase30SmokeTest` | Claude-Info: Lesen mit einem Stellvertreter (nur SELECT, Marken, Sichtprüfungen, DDL mit Einstellen und Zurücksetzen von `DBMS_METADATA`), Hinweise für Claude (Rechte, Sichten, Quota, Zeichensatz, Autoinkrement, Namensmuster, Fremdschlüssel ohne Index, Spatial, Oracle Text), Kapitel und Inhalte, Markdown (UTF-8, maskierte Zellen) und PDF (gültig, Lesezeichen, nichts gekürzt, Zellen und Code über Seiten), Bodies und Beispielzeilen, fremdes Schema mit Vermerken, Abbruch, Dialog mit Schätzung, Hauptfenster mit Kontextmenü und Befehl; verwaiste Spatial-Metadaten, Hilfssequenzen räumlicher Indizes, GeoRaster-Tabellen und ihre Trigger; DDL im Massenabruf mit Rückfall, eigenes Schema über USER_-Sichten | 109 |
 | `SnippetSmokeTest` | Schnipsel und Programmsymbol | 36 |
 
 **Gegen die echte Umgebung** – das Passwort wird abgefragt, Profile mit SYSDBA-Rolle werden abgelehnt:
@@ -875,6 +903,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase25Check` | Excel: ein Skript mit Ganzzahl, Dezimalzahl, 20 Stellen, 1,5E10, sehr kleiner Zahl, BINARY_DOUBLE unendlich und NaN, DATE mit und ohne Uhrzeit, TIMESTAMP mit Millisekunden, einem Datum von 1362, Umlauten und NULL, dazu 250 Zeilen, `USER_OBJECTS`, ein Fehler, `DBMS_OUTPUT`, Geometrie und CLOB; die Ausgabe als Mappe geschrieben und Zelle für Zelle gelesen; aus dem Grid alle 12 000 Zeilen (mehr als ein PDF fasst) | nichts; am Ende ein ROLLBACK ohne Änderung; die Mappen bleiben in `build/phase25` zum Öffnen in Excel; ohne Angabe nimmt der Lauf das Profil `DB02` |
 | `Phase26Check` | Cockpit mit dem Lese-Benutzer `ORADEV_MON`: genau drei Systemrechte, CTXSYS-Sichten lesbar, Sperren unmöglich (ORA-01031); alle sieben Abschnitte über die DBA-Sichten; „Oracle Text“ je Index gegen `CTX_PENDING` + `$C`, `CTX_INDEX_ERRORS`, `CTX_INDEXES`, `DBA_SEGMENTS`; SYNC/OPTIMIZE/Fehler für CTX_DEMO mit dem Profil des Besitzers; dieselben Zahlen wie das Cockpit von CTX_DEMO selbst; DB02 ohne Hinweis | nichts; braucht `db/oradev_mon/00_anlegen.sql` und das Profil „ORADEV_MON“; ohne Angabe nimmt der Lauf ORADEV_MON, CTX_DEMO und DB02; legt `docs/bilder/cockpit_oracle_text.png` ab |
 | `Phase28Check` | Klassifikation, Clustering und Entitäten gegen CTX_DEMO samt Nachtrag: Policies und Fremdschlüssel (`81` neu ausführen); Objektansicht beider Policies gegen die CTX_USER_EXTRACT-Sichten, Probe mit und ohne Umschrift gegen `CTX_DEMO_LERNEN.ENTITAETEN`, Skript gegen `83`; Werkbank auf MELDUNG_IX: KATEGORIE.NAME als Anzeigespalte gegen einen JOIN, Entitäten der ersten zehn Treffer gegen das Paket, beste Kategorie gegen MATCHES im SQL, Blasen gegen CLUSTER_GRUPPE, Klick gegen CLUSTER_DOK, SQL im Worksheet nachgezählt; übrige Text-Indizes ohne Gruppen; KLASSE_SVM_IX mit „Modell“, KLASSE_REGEL_IX mit „Regel“ | nichts (EXTRACT, FILTER und MARKUP als autonome Blöcke); ohne Angabe nimmt der Lauf das Profil CTX_DEMO; legt `docs/bilder/policy_probe.png`, `werkbank_entitaeten.png` und `werkbank_gruppen.png` ab |
+| `Phase30Check` | Claude-Info des eigenen Schemas (mit Bodies) gegen `USER_TABLES`, `USER_TAB_COLS`, `USER_SEQUENCES`, `USER_VIEWS`, `USER_CONSTRAINTS`, `USER_TRIGGERS`, Packages, `SESSION_PRIVS`, `USER_SDO_GEOM_METADATA` und `CTX_USER_INDEXES`; DDL je Tabelle ohne Speicherangaben, `DBMS_METADATA` danach wieder im Ausgangszustand; Schätzung gegen die geschriebene Größe; ein fremdes Schema | nichts; schreibt PDF und Markdown nach `build/phase30`; ohne Angabe nimmt der Lauf das Profil `DB02`, als zweite Angabe ein fremdes Schema |
 
 **In der Datenbank** – der Prüflauf des Übungsschemas, als CTX_DEMO im Worksheet:
 
@@ -909,6 +938,7 @@ Alles liegt unter `com.dan.oradev`; Bezeichner sind englisch, Kommentare und Obe
 | `text.bench` | Textsuche-Werkbank: Indizes und Masken, SQL und autonome Blöcke, Beispiele, Operator-Leiste, Facetten, Verweise über Fremdschlüssel, Kategorien, Gruppen aus dem Clustering |
 | `plan`, `dba` | Plan-Graph, Cockpit mit Bildern und Verlauf |
 | `report` | Protokoll der Läufe, Bericht aus Protokoll oder Ergebnis, eigener PDF-Schreiber (Standardschriften, WinAnsi, Lesezeichen), Setzen mit Umbruch und Spaltengruppen, HTML-Bericht, eigener Excel-Schreiber (.xlsx), Export-Dialog |
+| `info` | Claude-Info: Abfragen mit Marken, Leser (fehlertolerant, abbrechbar), Modell mit erkanntem Autoinkrement, Aufbau samt Hinweisen und Namensmustern, Markdown-Schreiber, verlustfreier PDF-Setzer, Dialog mit Schätzung |
 | `store` | Ablageorte und Einstellungen |
 
 **PowerShell-Sitzung:** ein dauerhafter Prozess mit einem kleinen Startskript. Aufträge und Antworten gehen
