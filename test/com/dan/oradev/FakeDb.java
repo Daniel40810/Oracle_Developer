@@ -1092,6 +1092,23 @@ public final class FakeDb {
         return out;
     }
 
+    /** Teilt eine SELECT-Liste an „, “ außerhalb von Klammern (z. B. ROUND(d.score, 4) bleibt ganz). */
+    private static String[] topLevel(String list) {
+        List<String> out = new ArrayList<String>();
+        int depth = 0;
+        int start = 0;
+        for (int i = 0; i < list.length(); i++) {
+            char c = list.charAt(i);
+            depth += c == '(' ? 1 : c == ')' ? -1 : 0;
+            if (depth == 0 && c == ',' && i + 1 < list.length() && list.charAt(i + 1) == ' ') {
+                out.add(list.substring(start, i));
+                start = i + 2;
+            }
+        }
+        out.add(list.substring(start));
+        return out.toArray(new String[0]);
+    }
+
     /** Stellvertreter-ROWID: eindeutig über alle Tabellen der Werkbank. */
     private static String rid(Map<String, String> r) {
         String id = r.containsKey("EDGE_ID") ? r.get("EDGE_ID") : r.get("ID");
@@ -1348,7 +1365,7 @@ public final class FakeDb {
             int max = b.size() >= 1 ? ((Number) b.get(b.size() - 1)).intValue() : 100;
             int offset = b.size() >= 2 ? ((Number) b.get(b.size() - 2)).intValue() : 0;
             String list = sql.substring("SELECT ".length(), sql.indexOf("\n  FROM"));
-            String[] items = list.split(", ");
+            String[] items = topLevel(list);
             String[] names = new String[items.length];
             for (int i = 0; i < items.length; i++) {
                 String it = items[i].trim();

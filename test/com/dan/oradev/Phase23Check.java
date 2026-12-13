@@ -644,6 +644,7 @@ public final class Phase23Check {
             check("Klick auf „" + sea + "“: " + rows(b) + " Treffer = Balken " + expectedSea + " = CONTAINS mit SDATA " + sql,
                     ok && rows(b) == expectedSea && sql == expectedSea && fv.getChart("MEER").getSelectedCategory() == 0
                     && fv.getCaption("MEER").endsWith("nur " + sea));
+            picture(b, "werkbank_facetten.png");
             BenchFacets.Facet fb2 = facet(fv, "BAUJAHR");
             int pick = fb2 == null ? -1 : firstWithCondition(fb2);
             if (pick >= 0) {
@@ -787,5 +788,35 @@ public final class Phase23Check {
         Arrays.fill(pw, '\0');
         System.out.println("Verbunden: " + session.describe() + ", Schema " + session.getCurrentSchema());
         return session;
+    }
+
+    /**
+     * Legt ein Bild des Fensters um {@code c} für die README ab, wenn der Lauf im Projektordner startet
+     * ({@code docs/bilder}). Phase 29.
+     */
+    private static void picture(java.awt.Component c, String file) {
+        java.io.File dir = new java.io.File("docs/bilder");
+        java.awt.Window w = c == null ? null : SwingUtilities.getWindowAncestor(c);
+        if (w == null || !dir.isDirectory()) {
+            note("Bild " + file + " nicht abgelegt (kein Fenster oder kein Ordner docs/bilder im Arbeitsverzeichnis)");
+            return;
+        }
+        try {
+            Thread.sleep(2500);
+            final java.awt.Component root = w instanceof javax.swing.RootPaneContainer
+                    ? ((javax.swing.RootPaneContainer) w).getRootPane() : w;
+            final java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(root.getWidth(), root.getHeight(),
+                    java.awt.image.BufferedImage.TYPE_INT_RGB);
+            SwingUtilities.invokeAndWait(() -> {
+                java.awt.Graphics2D g = img.createGraphics();
+                root.paint(g);
+                g.dispose();
+            });
+            java.io.File f = new java.io.File(dir, file);
+            javax.imageio.ImageIO.write(img, "png", f);
+            note("Bild für die README: " + f.getPath());
+        } catch (Exception ex) {
+            note("Bild " + file + " nicht geschrieben: " + ex.getMessage());
+        }
     }
 }

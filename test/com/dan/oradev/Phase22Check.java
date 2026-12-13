@@ -580,6 +580,8 @@ public final class Phase22Check {
                 && b.getMarkCount() > 0);
         ui(() -> b.selectHit(0));
         idle(b);
+        waitFor(() -> b.getMarkCount() > 0, WAIT);
+        picture(b, "werkbank_suche.png");
 
         ui(() -> b.toWorksheet());
         String[] script = host.scripts.isEmpty() ? null : host.scripts.get(host.scripts.size() - 1);
@@ -956,5 +958,35 @@ public final class Phase22Check {
         Arrays.fill(pw, '\0');
         System.out.println("Verbunden: " + session.describe() + ", Schema " + session.getCurrentSchema());
         return session;
+    }
+
+    /**
+     * Legt ein Bild des Fensters um {@code c} für die README ab, wenn der Lauf im Projektordner startet
+     * ({@code docs/bilder}). Phase 29.
+     */
+    private static void picture(java.awt.Component c, String file) {
+        java.io.File dir = new java.io.File("docs/bilder");
+        java.awt.Window w = c == null ? null : SwingUtilities.getWindowAncestor(c);
+        if (w == null || !dir.isDirectory()) {
+            note("Bild " + file + " nicht abgelegt (kein Fenster oder kein Ordner docs/bilder im Arbeitsverzeichnis)");
+            return;
+        }
+        try {
+            Thread.sleep(2500);
+            final java.awt.Component root = w instanceof javax.swing.RootPaneContainer
+                    ? ((javax.swing.RootPaneContainer) w).getRootPane() : w;
+            final java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(root.getWidth(), root.getHeight(),
+                    java.awt.image.BufferedImage.TYPE_INT_RGB);
+            SwingUtilities.invokeAndWait(() -> {
+                java.awt.Graphics2D g = img.createGraphics();
+                root.paint(g);
+                g.dispose();
+            });
+            java.io.File f = new java.io.File(dir, file);
+            javax.imageio.ImageIO.write(img, "png", f);
+            note("Bild für die README: " + f.getPath());
+        } catch (Exception ex) {
+            note("Bild " + file + " nicht geschrieben: " + ex.getMessage());
+        }
     }
 }

@@ -721,9 +721,10 @@ public final class Phase28Check {
         check("Klick auf „" + caption + "“: Trefferliste mit " + (b.getHits() == null ? -1 : b.getHits().size()) + " Dokumenten wie "
                 + "CLUSTER_DOK (" + docs + ") · " + b.getStatusText(), hit && b.getHits().size() == Math.min(docs, BenchData.PAGE)
                 && b.getStatusText().startsWith("Gruppe „" + caption + "“"));
-        Answer max = query(runner, "SELECT MAX(score) FROM cluster_dok WHERE clusterid = " + cluster, 1);
+        Answer max = query(runner, "SELECT ROUND(MAX(score), 4) FROM cluster_dok WHERE clusterid = " + cluster, 1);
         ResultCursor res = b.getGrid().getResult();
-        check("Erster Treffer mit dem höchsten SCORE der Gruppe (" + (res == null ? "–" : cell(res, 0, 0)) + ", SQL " + max.first() + ")",
+        check("Erster Treffer mit dem höchsten SCORE der Gruppe, auf vier Stellen (" + (res == null ? "–" : cell(res, 0, 0)) + ", SQL "
+                + max.first() + ")",
                 res != null && res.getRowCount() > 0 && Math.abs(num(cell(res, 0, 0)) - num(max.first())) < 1e-6);
         picture(benchFrame, "werkbank_gruppen.png");
         // Markierung gegen CONTAINS: markiert genau, wo ein Wort der Beschreibung im Dokument steht. In CTX_DEMO

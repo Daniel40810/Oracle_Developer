@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="#rundgang">Rundgang</a> ·
+  <a href="#oracle-text">Oracle Text</a> ·
   <a href="#tasten">Tasten</a> ·
   <a href="#bauen-und-starten">Bauen und starten</a> ·
   <a href="#prüfen">Prüfen</a> ·
@@ -38,7 +39,8 @@ Geschrieben in Java 21 mit Swing, auf den eigenen Bibliotheken [**FStyle**](http
 | **Raster** | Rasterdateien als GeoRaster laden, über die Sitzung oder mit GDAL; GeoRaster und Rasterdateien als Ebene auf der Karte, mit Farbverlauf und Schummerung; Katalog der GeoRaster, GDAL-Installationen des Rechners |
 | **Vektor** | Vektordateien (GeoPackage, Shapefile, GeoJSON …) als Tabelle mit `SDO_GEOMETRY` laden, über die Sitzung oder mit GDAL; Dateien ohne Laden auf Karte und im Grid ansehen; Tabellen, Abfragen und Auswahlen als GeoPackage, Shapefile, GeoJSON, KML, GPX oder CSV mit WKT exportieren |
 | **PowerShell** | Skripte und Konsole in einer bleibenden Sitzung; `sql '…'` fragt die offene Verbindung ab, `Out-OraGrid` füllt die Ergebnisfläche |
-| **Dazu** | 225 Schnipsel mit Standardanweisungen, Plan-Graph, DBA-Cockpit mit Bildern (Nixie-Röhren, Wartegraph, Reagenzgläser, Echolot, Eisberge), Befehlspalette, zwei Themen, Paketierung als `.exe` |
+| **Oracle Text** | Text-Indizes, Präferenzen, Stopplisten, Thesauri und Extraktions-Policies im Schemabaum; Textsuche-Werkbank mit Score, markierter Vorschau, Erklärbaum, Vorschlägen und Facetten; Kategorien, Gruppen und Entitäten zu jedem Treffer; Treffer mit Geometrie auf der Karte nach Score gefärbt; Übungsschema CTX_DEMO mit 152 Beispielen |
+| **Dazu** | 275 Schnipsel mit Standardanweisungen, Plan-Graph, DBA-Cockpit mit Bildern (Nixie-Röhren, Wartegraph, Reagenzgläser, Echolot, Eisberge), Befehlspalette, zwei Themen, Paketierung als `.exe` |
 
 > Die Bilder zeigen Beispieldaten aus der Test-Datenbank des Projekts.
 
@@ -55,19 +57,8 @@ Datei. Die Ausgabe zeigt Rückmeldungen, `DBMS_OUTPUT` und Fehler mit Fundstelle
 - Jedes Worksheet hat seine Verbindung; eine offene Transaktion steht in seiner Kopfzeile, Commit und Rollback
   liegen auf F11 und F12.
 - Die Historie (F8) merkt sich jede Anweisung mit Dauer und Zeilenzahl.
-- **Bericht:** „Exportieren …" in der Ausgabe (Strg+P) schreibt den letzten Lauf oder die ganze Ausgabe als PDF
-  oder HTML: Kopf mit Verbindung, Schema und Zeitpunkt, je Anweisung das SQL gefärbt wie im Editor, die
-  Ergebnistabelle (Kopf auf jeder Seite, Zahlen rechtsbündig, lange Texte umbrochen), Meldungen, `DBMS_OUTPUT` und
-  Fehler mit ORA-Code und Zeile; am Ende eine Zusammenfassung mit Verweisen. Zu breite Tabellen kommen ins
-  Querformat oder in Spaltengruppen. Das PDF schreibt das Programm selbst, ohne Fremdbibliothek, mit Lesezeichen je
-  Anweisung. Derselbe Knopf im Grid exportiert das Ergebnis: geladene Zeilen, alle (der Rest wird nachgeladen) oder
-  nur die Auswahl.
-- **Excel:** Im selben Dialog gibt es das Format „Excel“ (.xlsx, ebenfalls ohne Fremdbibliothek geschrieben). Aus
-  der Ausgabe entsteht eine Mappe mit dem Blatt „Übersicht“ (Kopfangaben und je Anweisung Nummer, Zeile, Ergebnis,
-  Dauer, Status und ein Verweis auf ihr Blatt), einem Blatt je Ergebnis und dem Blatt „SQL und Meldungen“; aus dem
-  Grid die Blätter „Ergebnis“ und „Info“. Zahlen kommen als Zahlen (mehr als 15 Stellen als Text), DATE und
-  TIMESTAMP als Excel-Datum (vor 1900 als Text), Geometrie als WKT, NULL als leere Zelle; Kopf fixiert, Autofilter,
-  Kopfzeile beim Drucken auf jeder Seite. Ein Blatt fasst bis 1 048 575 Zeilen, PDF und HTML nehmen 10 000.
+- **Bericht:** Strg+P schreibt die Ausgabe als PDF, HTML oder Excel, der Knopf „Exportieren …" im Grid das Ergebnis
+  ([Bericht: PDF, HTML, Excel](#bericht-pdf-html-excel)).
 - Verbindungen lassen sich aus einer `tnsnames.ora` übernehmen. Passwörter stehen nie in den Profilen
   ([Wo was liegt](#wo-was-liegt)).
 - Offene Worksheets und Skripte sind beim nächsten Start wieder da. Öffnest du eine Datei, die schon in einem
@@ -77,6 +68,28 @@ Datei. Die Ausgabe zeigt Rückmeldungen, `DBMS_OUTPUT` und Fehler mit Fundstelle
   mit „Alle laden"; die Null steht da, wo sie hingehört, negative Werte reichen rot nach links. Spalten mit
   „PROZENT", „ANTEIL" oder `_PCT` im Namen reichen bis 100. Schlüssel (`ID`, `…_ID`, `JAHR` …) bleiben ohne Balken.
   „Datenbalken im Grid" im Menü Ansicht schaltet sie für alle Grids ab; die Wahl wird gemerkt.
+
+### Bericht: PDF, HTML, Excel
+
+<p align="center">
+  <img src="docs/bilder/bericht_pdf.png" width="920" alt="Erste und siebte Seite eines PDF-Berichts: Kopf mit Verbindung und Dauer, Anweisungen mit Ergebnis, Zusammenfassung">
+</p>
+
+„Exportieren …" in der Ausgabe (Strg+P) schreibt den letzten Lauf oder die ganze Ausgabe als Bericht. Derselbe Knopf
+im Grid exportiert das Ergebnis: geladene Zeilen, alle (der Rest wird nachgeladen) oder nur die Auswahl. Der Dialog
+merkt sich Format, Seitenformat und ob die Datei danach geöffnet wird.
+
+- **PDF und HTML:** Kopf mit Verbindung, Schema, Worksheet, Zeitpunkt und Dauer; `PROMPT`-Zeilen des Skripts werden
+  Zwischenüberschriften. Je Anweisung das SQL gefärbt wie im Editor, die Ergebnistabelle (Kopf auf jeder Seite,
+  Zahlen rechtsbündig, lange Texte umbrochen), Meldungen, `DBMS_OUTPUT` und Fehler mit ORA-Code und Zeile; am Ende
+  eine Zusammenfassung mit Verweisen auf jede Anweisung. Zu breite Tabellen kommen ins Querformat oder in
+  Spaltengruppen. Das PDF schreibt das Programm selbst, ohne Fremdbibliothek, mit Lesezeichen je Anweisung.
+- **Excel** (.xlsx, ebenfalls ohne Fremdbibliothek geschrieben): Aus der Ausgabe entsteht eine Mappe mit dem Blatt
+  „Übersicht“ (Kopfangaben und je Anweisung Nummer, Zeile, Ergebnis, Dauer, Status und ein Verweis auf ihr Blatt),
+  einem Blatt je Ergebnis und dem Blatt „SQL und Meldungen“; aus dem Grid die Blätter „Ergebnis“ und „Info“. Zahlen
+  kommen als Zahlen (mehr als 15 Stellen als Text), DATE und TIMESTAMP als Excel-Datum (vor 1900 als Text),
+  Geometrie als WKT, NULL als leere Zelle; Kopf fixiert, Autofilter, Kopfzeile beim Drucken auf jeder Seite.
+- **Umfang:** Ein Blatt fasst bis 1 048 575 Zeilen, PDF und HTML nehmen 10 000.
 
 ### Schemabaum und Objektansichten
 
@@ -147,6 +160,9 @@ eigene Ebene mit eigener Farbe.
 - Punkte, Linien, Flächen mit Löchern, Rechtecke, Kreise und Bögen werden gelesen, ohne Oracle-Bibliotheken auf
   dem Klassenpfad.
 - Im Baum bringt „Auf Karte zeigen" eine Tabelle direkt auf die Karte.
+- Rechtsklick auf eine Ebene: „Farbe nach Spalte“ färbt jedes Objekt nach einer Zahlenspalte mit einem Farbverlauf;
+  die Ebenenliste zeigt den Verlauf mit kleinstem und größtem Wert. Treffer der Textsuche-Werkbank kommen gleich nach
+  Score gefärbt auf die Karte.
 
 **Kachelhintergrund**
 
@@ -463,6 +479,138 @@ Geometrie und „Ebene exportieren …" im Menü einer Kartenebene (Rechtsklick)
 - **Koordinatensystem:** Die Datei behält das System der Daten. „EPSG der Datei" rechnet um; das macht GDAL. Tragen
   die Zeilen verschiedene SRID, entsteht keine Datei: Eine Abfrage mit `SDO_CS.TRANSFORM` vereinheitlicht sie.
 
+### Oracle Text
+
+<p align="center">
+  <img src="docs/bilder/werkbank_suche.png" width="920" alt="Textsuche-Werkbank: Abfrage, Operator-Leiste, Treffer mit Score-Balken und Ausschnitt, Vorschau mit markierten Fundstellen">
+</p>
+
+Für Oracle Text (CTXSYS) hat das Programm einen eigenen Zweig im Schemabaum, die **Textsuche-Werkbank** und einen
+Abschnitt im [Cockpit](#plan-graph-und-dba-cockpit). Alles davon liest nur: Die Aufrufe von `CTX_DOC`, `CTX_QUERY`
+und `CTX_ENTITY` laufen als autonome Blöcke und berühren die Transaktion des Worksheets nicht; SYNC, OPTIMIZE,
+Training und Clustering entstehen als Skript im Worksheet. Zum Ausprobieren gibt es das Übungsschema
+[CTX_DEMO](#übungsschema-ctx_demo).
+
+#### Im Schemabaum
+
+<p align="center">
+  <img src="docs/bilder/text_index_woerter.png" width="920" alt="Objektansicht eines Text-Index mit den häufigsten Wörtern seiner Wörtertabelle">
+</p>
+
+Unter jedem Schema steht der Knoten **„Oracle Text“** mit sieben Arten, jede mit ihrer Zahl. Ein Doppelklick öffnet
+die Ansicht des Objekts; ein Text-Index öffnet sich auch aus der Pille „Indizes“ seiner Tabelle.
+
+| Art | Abschnitte |
+|---|---|
+| Text-Index | **Übersicht** (Indextyp, Tabelle und Spalte, die Bausteine aus den Präferenzen, Hilfstabellen `DR$…`; Knöpfe „SYNC-Skript …“, „OPTIMIZE-Skript …“, „In der Werkbank“) · **Wörter** aus der Wörtertabelle, häufigste zuerst, mit Suchfeld, bis 500 · **Wartend/Fehler** · **Partitionen** bei lokalen Indizes · **Bericht** (`CTX_REPORT`: Beschreibung und Größe) · **Skript** (`CTX_REPORT.CREATE_INDEX_SCRIPT`: Präferenzen und `CREATE INDEX` zum Nachbauen) |
+| Präferenz | Attribute · Skript |
+| Section Group | Abschnitte |
+| Stoppliste | Wörter |
+| Thesaurus | Inhalt · Phrasen |
+| Index-Set | Indizes |
+| Extraktions-Policy | Regeln mit Kommentar · Stopp-Entitäten · Eigenschaften (Lexer; ob Oracles eigene Regeln und sein Wörterbuch mitlaufen) · **Probe** · Skript zum Nachbauen |
+
+Die **Probe** einer Extraktions-Policy lässt `CTX_ENTITY.EXTRACT` auf einen Text los, den man eintippt; vorbelegt
+ist ein Satz in der Sprache der Policy. Die Funde stehen als Tabelle mit Typ, Text, Stelle, Länge, Quelle und Regel
+und markiert im Text; ein Klick springt zur Fundstelle, ein Feld schränkt die Typen ein. „Umschrift“ gibt EXTRACT den
+Text mit ä→a, ö→o, ü→u, ß→s, °→# (siehe [Grenzen](#grenzen)); der Fund kommt aus dem Original zurück.
+
+Der Editor hebt `CONTAINS`, `SCORE`, `CATSEARCH`, `MATCHES`, `JSON_TEXTCONTAINS` und die CTX-Pakete hervor. Steht in
+der Abfragezeichenkette von `CONTAINS` ein Bindestrich zwischen zwei Wörtern, sagt die Ausgabe (und in der Werkbank
+die Statuszeile), dass Oracle ihn als MINUS liest – `'Nord-Ostsee-Kanal'` findet dann oft nichts –, und schlägt
+`{Nord-Ostsee-Kanal}` vor.
+
+#### Textsuche-Werkbank
+
+Die Werkbank probiert Abfragen an einem Text-Index aus, eine Werkbank je Verbindung. Strg+Umschalt+F öffnet sie;
+mit einem bestimmten Index „In der Textsuche-Werkbank“ im Menü des Baums und des Cockpits oder „In der Werkbank“ in
+der Objektansicht. Oben wählt man den Index und die **Anzeigespalte**, die neben dem Score steht; verweist eine
+Spalte über einen Fremdschlüssel auf eine andere Tabelle, steht auch deren Name zur Wahl (etwa `KATEGORIE.NAME`).
+Enter sucht, Umschalt+Enter beginnt eine neue Zeile.
+
+- **Operator-Leiste:** UND, ODER, OHNE, ACCUM, NEAR, FUZZY, `$` Stamm, `!` Klang, `%` Anfang, `{ }` wörtlich; dazu
+  WITHIN mit den Abschnitten des Index, die Beziehungen eines Thesaurus (SYN, BT, NT, RT) und gespeicherte Abfragen
+  (SQE). Ein Knopf wendet den Operator auf die Auswahl im Abfragefeld an.
+- **Treffer:** Score als Balken, Schlüssel, Anzeigespalte und ein Ausschnitt mit markierter Fundstelle
+  (`CTX_DOC.SNIPPET`); je 200 Zeilen, „Weitere …“ holt die nächsten, `CTX_QUERY.COUNT_HITS` nennt die Gesamtzahl.
+  „Als SQL ins Worksheet“ legt die Abfrage mit `CONTAINS` und `SCORE` ins Worksheet.
+- **Masken:** Bei einem CTXCAT-Index kommt zur Abfrage von `CATSEARCH` das Feld für die Bedingung auf den Spalten des
+  Index-Sets. Bei einem CTXRULE-Index tippt man einen Text; Treffer sind die gespeicherten Regeln, die `MATCHES` zu
+  ihm findet, und die Pille „Regel“ zeigt die gewählte. Bei einem JSON-Suchindex gibt es Suche und Pfad für
+  `JSON_TEXTCONTAINS`, die Pille „Dokument“ zeigt das JSON des Treffers.
+- **Beispiele und Verlauf:** Links stehen die Beispiele aus `CTX_BEISPIEL`, wenn das Schema die Tabelle hat; was eine
+  reine Textbedingung ist, läuft in der Werkbank, die übrigen öffnen als SQL. „Alle durchlaufen“ vergleicht jede
+  Trefferzahl mit der erwarteten. Der Verlauf merkt sich die letzten 30 Abfragen je Index.
+
+Unter den Treffern zeigen Pillen den gewählten Treffer und die Abfrage von verschiedenen Seiten:
+
+| Pille | Zeigt |
+|---|---|
+| Vorschau | das ganze Dokument mit markierten Fundstellen (`CTX_DOC.MARKUP`), „◀ Fundstelle“ und „Fundstelle ▶“ springen |
+| Wörter | wie Oracle das Dokument in Wörter zerlegt (`CTX_DOC.TOKENS`) |
+| Erklären | die Abfrage als Baum, wie Oracle sie ausführt (`CTX_QUERY.EXPLAIN`); die Erklär-Tabelle legt „Erklär-Tabelle anlegen …“ als Skript an |
+| Vorschläge | ähnlich geschriebene Wörter, Wörter mit demselben Anfang, Nachbarn in der Wörtertabelle, Synonyme aus dem Thesaurus; findet eine Abfrage nichts, fragt die Statuszeile „Meinten Sie …“ |
+| Facetten | je SDATA-Abschnitt ein Balkenbild der Treffer (`CTX_QUERY.RESULT_SET`): Text nach Anzahl, Zahlen und Datum in Klassen mit runden Grenzen. Ein Klick hängt `AND SDATA(…)` an die Abfrage und sucht neu, ein zweiter nimmt es wieder heraus |
+| Entitäten, Kategorien, Gruppen, Modell | siehe [unten](#klassifikation-clustering-entitäten) |
+
+<p align="center">
+  <img src="docs/bilder/werkbank_facetten.png" width="920" alt="Facetten der Leuchttürme nach Meer, Baujahr und Höhe, eingegrenzt auf ein Meer">
+</p>
+
+Hat die Tabelle eine Spalte `SDO_GEOMETRY`, liest die Suche sie mit: Der Knopf „Karte“ unter den Treffern legt sie
+auf die Karte, gefärbt nach Score (hoch = gelb), und ein Klick auf einen Punkt zeigt die Vorschau seines Treffers.
+Lädt „Weitere …“ nach, wächst die Ebene mit.
+
+#### Klassifikation, Clustering, Entitäten
+
+<p align="center">
+  <img src="docs/bilder/werkbank_gruppen.png" width="920" alt="Pille Gruppen: Blasen der Clustering-Gruppen, Treffer einer Gruppe nach Score">
+</p>
+
+Was `CTX_CLS` und `CTX_ENTITY` erzeugen, zeigt die Werkbank zu jedem Treffer. Gelernt und gruppiert wird im Skript;
+die Werkbank liest die Ergebnistabellen.
+
+- **Kategorien:** Das Dokument des gewählten Treffers läuft mit `MATCHES` gegen einen Regel-Index des Schemas
+  (CTXRULE, wählbar; ein gelerntes Modell ist vorgewählt). Die Pille zeigt, welche Regeln oder Kategorien passen,
+  mit `MATCH_SCORE`, die beste zuerst; lange Dokumente gehen als CLOB an `MATCHES`. Öffnet man den Regel-Index eines
+  SVM-Modells selbst in der Werkbank, zeigt die Pille **Modell** die Zeilen der Regeltabelle, das binäre Modell als
+  eigene Zeile.
+- **Gruppen:** Liegt im Schema das Ergebnis von `CTX_CLS.CLUSTERING` (Tabellen mit Dokument, Gruppe und Score, mit
+  Beschreibung und Obergruppe), zeigt die Pille jede Gruppe als Blase, die Größe nach der Zahl der Dokumente, die
+  Farbe nach der Obergruppe. Ein Klick füllt die Trefferliste mit den Dokumenten der Gruppe nach Score, die Vorschau
+  markiert die Wörter ihrer Beschreibung; „Als SQL ins Worksheet“ schreibt die Abfrage dazu. Dokumente, die das
+  Clustering keiner Gruppe zuordnet (CLUSTERID −1), stehen unter „Sonstiges“.
+- **Entitäten:** `CTX_DOC.FILTER` macht aus dem Treffer Text, `CTX_ENTITY.EXTRACT` sucht darin mit der gewählten
+  Policy; Funde stehen markiert im Text und als Tabelle. „Umschrift“ wie in der Probe.
+
+<table align="center">
+  <tr>
+    <td align="center"><img src="docs/bilder/werkbank_entitaeten.png" width="456" alt="Pille Entitäten: Schiffsname im Treffer gefunden"><br><sub>Entitäten eines Treffers</sub></td>
+    <td align="center"><img src="docs/bilder/policy_probe.png" width="456" alt="Probe einer Extraktions-Policy mit Koordinate, Datum, Schiffsname und Leuchtfeuer-Kennung"><br><sub>Probe einer Extraktions-Policy</sub></td>
+  </tr>
+</table>
+
+Fünfzig Schnipsel der Gruppe „Oracle Text“ helfen beim Schreiben: Abfragen mit `CONTAINS` und seinen Operatoren,
+`CATSEARCH`, `MATCHES` und `JSON_TEXTCONTAINS`, Ausschnitt und Markierung, Indizes, Lexer, Stopplisten und Thesaurus
+anlegen, SYNC und OPTIMIZE, Abfragen aufs Dictionary, Bericht, Klassifikation, Clustering und Extraktion.
+
+#### Übungsschema CTX_DEMO
+
+`db/ctx_demo` legt das Schema CTX_DEMO an, ein kleines **Küstenarchiv**: Orte, Leuchttürme, Logbücher, Wetterberichte,
+Funksprüche, Hafenhandbücher, Dateien aus einem Directory und 168 Kurzmeldungen in sechs Kategorien. Darauf liegen
+17 Text-Indizes: CONTEXT mit eigenem, Mehrspalten-, Detail- und Verzeichnis-Datastore, mit HTML, XML, BLOB,
+Mehrsprachen-Lexer, SDATA-Abschnitten und lokal partitioniert; SEARCH INDEX, auch für JSON; CTXCAT mit Index-Set;
+CTXRULE für Warnregeln und die gelernten Klassen. Dazu ein Thesaurus, Klassifikation, Clustering und zwei
+Extraktions-Policies. Die Tabelle `CTX_BEISPIEL` hält 152 Beispiele mit der erwarteten Trefferzahl; das Paket
+`CTX_DEMO_DIENSTE` gibt Ausschnitt, Markup, Wörter, Trefferzahl, Erklärbaum und Facetten als Abfrage zurück.
+
+Reihenfolge, Rechte und Eigenheiten stehen in [`db/ctx_demo/LIESMICH.md`](db/ctx_demo/LIESMICH.md). Alle Skripte laufen
+im Worksheet. Ob alles stimmt, sagt der Prüflauf als CTX_DEMO:
+
+```sql
+SELECT * FROM TABLE(ctx_demo_pruefung.lauf);
+```
+
 ### PowerShell und die Brücke zur Datenbank
 
 <p align="center">
@@ -503,10 +651,11 @@ läuft sonst weiter.
 **Strg+J** öffnet an der Schreibmarke die Auswahl für die Sprache des Editors, wie in der PowerShell ISE: tippen
 sucht, Enter fügt ein, daneben steht der Text. Mehrzeilige Gerüste übernehmen die Einrückung der Zeile.
 
-Die Ansicht links (Strg+Umschalt+J) zeigt alle 225 Schnipsel nach Gruppen, wie die Snippets im SQL Developer:
+Die Ansicht links (Strg+Umschalt+J) zeigt alle 275 Schnipsel nach Gruppen, wie die Snippets im SQL Developer:
 
 - **SQL:** Abfragen · Daten ändern · Tabellen und Objekte · PL/SQL · Zeichenfunktionen · Zahlenfunktionen ·
-  Datum und Zeit · Umwandlung und NULL · Aggregat und Analyse · Pseudospalten und Hinweise · Spatial · Dictionary
+  Datum und Zeit · Umwandlung und NULL · Aggregat und Analyse · Pseudospalten und Hinweise · Spatial · Oracle Text ·
+  Dictionary
 - **PowerShell:** Sprache (if, switch, for, foreach, while, do, function, Cmdlet, try …) · Daten und Text ·
   Datenbank · Oracle am Rechner · Dateien und System
 
@@ -528,6 +677,15 @@ Das **Cockpit** (Alt+9) liest Sitzungen, Sperren, Speicher, größte Objekte, un
 die Text-Indizes von Oracle Text. Fehlen dem Benutzer die Rechte auf die DBA-Sichten, zeigt es die eigene Sicht statt
 eines Fehlers. Es führt nichts Veränderndes aus: „Sitzung beenden", „neu übersetzen", SYNC und OPTIMIZE legen ein
 Skript ins Worksheet.
+
+Der Abschnitt **„Oracle Text“** zeigt je Text-Index Art, Tabelle, Status, Pflege, Dokumente, wartende Zeilen (aus der
+Warteliste und den `$C`-Tabellen), Fehler und Größe; das Bild darüber ist ein Ständer mit einem Reagenzglas je Index,
+gefüllt nach dem Anteil wartender Zeilen, rot bei Fehlern. Ein Doppelklick öffnet den Index in der Objektansicht, das
+Kontextmenü in der Textsuche-Werkbank.
+
+<p align="center">
+  <img src="docs/bilder/cockpit_oracle_text.png" width="920" alt="Cockpit-Abschnitt Oracle Text mit einem Reagenzglas je Text-Index">
+</p>
 
 Für den vollen Blick gibt es den **Lese-Benutzer `ORADEV_MON`** (`db/oradev_mon`, als DBA einmal anlegen, dann ein
 Profil „ORADEV_MON“): Er sieht die DBA- und V$-Sichten, darf alle Tabellen lesen, aber keine Zeilen sperren
@@ -590,7 +748,10 @@ jeden Befehl über seinen Namen.
 | Strg+K | Befehlspalette | | Strg+T | Thema wechseln |
 | Strg+Umschalt+R | Raster-Werkzeuge | | Strg+Umschalt+G | Vektor-Werkzeuge |
 | F6 | Ergebnis als Diagramm | | Strg+Umschalt+D | Diagramm-Ansicht |
-| Strg+P | Ausgabe als Bericht (PDF, HTML, Excel) | | | |
+| Strg+P | Ausgabe als Bericht (PDF, HTML, Excel) | | Strg+Umschalt+F | Textsuche-Werkbank |
+| Strg+Umschalt+S | Speichern unter | | | |
+
+In der Werkbank sucht Enter, Umschalt+Enter beginnt eine neue Zeile im Abfragefeld.
 
 Ansichten: Alt+0 Start · Alt+1 Verbindungen · Alt+2 Protokoll · Alt+3 Ergebnis · Alt+4 Ausgabe · Alt+5 Karte ·
 Alt+6 Spatial · Alt+7 PowerShell-Konsole · Alt+8 Plan-Graph · Alt+9 Cockpit
@@ -639,7 +800,7 @@ Alles liegt lokal unter `%APPDATA%\OracleDeveloper`, damit das Programm auch ohn
 |---|---|
 | `connections.properties` | Verbindungsprofile, ohne Passwörter |
 | `vault.properties` | Passwörter, nur bei „Passwort merken", verschlüsselt über Windows DPAPI für den angemeldeten Benutzer |
-| `settings.properties` | Fenster, Zonen, Thema, offene Ansichten, Datenbalken an oder aus, Bild im Schema-Profil an oder aus, von Hand genannte GDAL-Ordner (`gdal.dirs`), zuletzt benutzte Ordner der Dateiauswahl je Zweck (`dateiwahl.sql`, `dateiwahl.csv` …, `dateiwahl.letzte`) und des Berichts-Exports (`export.ordner`) |
+| `settings.properties` | Fenster, Zonen, Thema, offene Ansichten, Datenbalken an oder aus, Bild im Schema-Profil an oder aus, von Hand genannte GDAL-Ordner (`gdal.dirs`), zuletzt benutzte Ordner der Dateiauswahl je Zweck (`dateiwahl.sql`, `dateiwahl.csv` …, `dateiwahl.letzte`); Bericht: Ordner, Format, Seitenformat und Öffnen danach (`export.ordner`, `export.format`, `export.seitenformat`, `export.oeffnen`); Cockpit: Bild an oder aus, seine Höhe, Reagenzgläser oder Echolot (`cockpit.bild`, `cockpit.bild.anteil`, `cockpit.speicher`); Kachelhintergrund: Schalter, Stärke, Adresse (`karte.kacheln`, `karte.kacheln.dunkel`, `karte.kacheln.adresse`); Werkbank: Name der Erklär-Tabelle (`werkbank.erklaertabelle`) und Verlauf je Profil und Index (`werkbank.verlauf.<Profil>.<Schema>.<Index>`) |
 | `history.log` | Historie der Anweisungen |
 | `sheets`, `scripts` | ungespeicherte Worksheets und Skripte der letzten Sitzung |
 | `snippets` | eigene Schnipsel |
@@ -673,8 +834,11 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase15SmokeTest` | Auswahl, Klick und Test-Haken in FTubeRack, FDepthSounder, FIcebergChart und FNetworkGraph, ganzzahlige Achse in FBarChart; Verlauf, Eisberg-Abfrage, die sechs Bilder des Cockpits mit Kopplung ans Grid, Einklappen und Merken, eigene Sicht ohne DBA-Rechte | 69 |
 | `Phase16SmokeTest` | Datenbalken: Maßstab, Schlüssel, Prozent, negative Werte, Pixel im Grid, Schalter und Merken; Spaltenprofil: Abfragen, Statistik und Zählung lesen (auch über 200 Spalten), Zeitabschnitte, Ansicht mit Liste und Bild, Abbrechen, View, ohne Statistik, Fehler, Pille in der Objektansicht; Kurve von FCurveLineChart nicht unter null | 72 |
 | `Phase17SmokeTest` | Kegel, Kegelstumpf und Reagenzglas in `MeshFactory` samt Komponenten, die sie brauchen; FBuoyField mit Auswahl, Test-Haken, logarithmischem Tiefgang, Bildrate und Pause im Verborgenen; Schema-Profil: Abfrage, Skript, Antwort lesen, welche Tabellen schwimmen, Bild und Liste gekoppelt, Profil der Tabelle öffnen, Fehler, Verwaltung der Ansichten, Hauptfenster | 59 |
-| `Phase19SmokeTest` | Kachelrechnung (Länge/Breite in Mercator und 3857 gegen die Formel der Kachelserver, Stufe zum Maßstab), Quelle und User-Agent, Zwischenspeicher (Ablauf aus den Antwortköpfen, ETag, Aufräumen, Leeren), Abruf von einem Kachelserver auf 127.0.0.1 (nur Ausschnitt und Rand, höchstens vier zugleich, 304, 404, Absage, abgebrochene Antwort mit zweitem Versuch, kein Netz, Wecken nach einer Pause, Wechsel des Ausschnitts), Zeichnen mit Ersatz aus gröberer Stufe, Kanten, Abdunkeln, Namensnennung, 3857 und UTM, Ebenenliste mit Regler und Menü, Dialog der Adresse, Hauptfenster mit Merken | 65 |
 | `Phase18SmokeTest` | Zeitstufen: Speicher gegen die Formatmasken für 80 Zeitpunkte (KW 53, KW 1 im Dezember, Schalttag, jede Stunde), Beschriftungen, Reihenfolge, Vorschlag je Zahl der Reihen und Bilder; kleine Bilder im Speicher (Ordnung, „Übrige", Mittelwert, Rest der Kategorien und Reihen, Zeilen, „Nur die Auswahl"), aus der Datenbank mit zwei Abfragen gegen den Speicher, Bereich in FBarChart und FCurveLineChart, Bezug in Blasen und Eisberg, gemeinsamer Maßstab der Darstellungen, Raster, Hauptfenster | 73 |
+| `Phase19SmokeTest` | Kachelrechnung (Länge/Breite in Mercator und 3857 gegen die Formel der Kachelserver, Stufe zum Maßstab), Quelle und User-Agent, Zwischenspeicher (Ablauf aus den Antwortköpfen, ETag, Aufräumen, Leeren), Abruf von einem Kachelserver auf 127.0.0.1 (nur Ausschnitt und Rand, höchstens vier zugleich, 304, 404, Absage, abgebrochene Antwort mit zweitem Versuch, kein Netz, Wecken nach einer Pause, Wechsel des Ausschnitts), Zeichnen mit Ersatz aus gröberer Stufe, Kanten, Abdunkeln, Namensnennung, 3857 und UTM, Ebenenliste mit Regler und Menü, Dialog der Adresse, Hauptfenster mit Merken | 65 |
+| `Phase21SmokeTest` | Oracle Text im Schemabaum: Katalogabfragen und Skripte, Hinweis zum Bindestrich in `CONTAINS`, Schnipsel „Oracle Text“ und Hervorhebung der CTX-Pakete, Knoten „Oracle Text“ mit sieben Arten, Ansichten für Text-Index, Präferenz, Section Group, Stoppliste und Thesaurus, Weg über die Pille „Indizes“, Hauptfenster | 66 |
+| `Phase22SmokeTest` | Textsuche-Werkbank: SQL und Blöcke, Zerlegen der Beispiele aus `CTX_BEISPIEL`, Operator-Leiste, Treffer mit Score und Ausschnitt, Vorschau mit Fundstellen, Wörter, Erklärbaum, Vorschläge, „Meinten Sie …“, Seiten, Anzeigespalte, Verlauf, Beispiele, Masken für CATSEARCH, MATCHES und JSON, ein fremder Index, Hauptfenster | 83 |
+| `Phase23SmokeTest` | Cockpit-Abschnitt „Oracle Text“ (Wartend aus Sicht und `$C`-Tabellen, Größe aus den Segmenten, Fehler, Skripte, Reagenzgläser); Facetten (RESULT_SET, Klassen, Eingrenzen per Klick, lokal partitionierter Index); „Farbe nach Spalte“ auf der Karte, Treffer der Werkbank nach Score, wachsendes Ergebnis | 65 |
 | `Phase24SmokeTest` | Bericht: Schriftbreiten und WinAnsi, PDF-Schreiber (Querverweise, Lesezeichen, Verweise), Umbruch, Spaltengruppen, Hoch- und Querformat, SQL-Färbung, Bericht aus dem Protokoll, PDF und HTML lesen; Protokoll im Worksheet-Lauf, Export-Dialog, Knöpfe in Ausgabe und Grid (Auswahl, alle Zeilen), Obergrenze des Protokolls, Namen ganz und gleichmäßige Spaltengruppen, Hauptfenster | 79 |
 | `Phase25SmokeTest` | Excel-Mappe: Spaltenbuchstaben, Blattnamen (verbotene Zeichen, eindeutig, 31 Zeichen), Datum als Excel-Zahl, Zahlen bis 15 Stellen, XML-Maskierung; Schreiber (fixierter Kopf, Autofilter, Druck, Verweise, 200 000 Zeilen aus der Quelle); Mappe der Ausgabe und aus dem Grid zurückgelesen; Zeilengrenze je Format (1,1 Mio. Zeilen füllen ein Blatt); Export-Dialog mit „Excel“, nicht schreibbare Datei; Hauptfenster; Programmende bei blockiertem EDT | 46 |
 | `Phase26SmokeTest` | Cockpit über die DBA-Sichten: Skripte in `db/oradev_mon` (genau sechs Rechte, nichts Schreibendes), Abfragen mit BESITZER, DBA-Weg und Ersatz, zweiter Leseschritt je Besitzer (gleichnamige Indizes in zwei Schemata), Profil des Besitzers, Skripte für fremde Indizes mit und ohne Profil, Bild mit Besitzer; DBA-Sichten mit und ohne CTXSYS-Recht, ohne DBA-Sichten; „Auto“ merkt sich den Weg, „Aktualisieren“ fragt neu | 44 |
@@ -702,12 +866,21 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase15Check` | Cockpit: alle Abschnitte samt neuer Spalte TABELLE, Stichprobe gegen `*_INDEXES`; die Eisberg-Abfrage in allen Fassungen (alle Benutzer und eigene, mit und ohne Spatial), die größte Tabelle unabhängig nachgerechnet; die sechs Bilder mit echten Zahlen; der Verlauf | nichts; ohne Angabe nimmt der Lauf das Profil `DB02` |
 | `Phase16Check` | Spaltenprofil an einer eigenen Tabelle mit Statistik: kleinster und größter Wert gegen `DBMS_STATS.CONVERT_RAW_VALUE`, geschätzte häufigste Werte; „Genau zählen" gegen eigene Abfragen je Spalte; Histogramm, Zeitabschnitte und häufigste Werte gegen die Zahl der Werte; Abbrechen; Pille in der Objektansicht; eine View | nichts; ohne Angabe nimmt der Lauf das Profil `DB02` und sucht die Tabelle selbst, als zweite Angabe lässt sie sich nennen |
 | `Phase17Check` | Schema-Profil des eigenen Schemas gegen `USER_TABLES`, `USER_TAB_STATISTICS` und `USER_TAB_COLUMNS`: Tabellen, Zeilen, Zustand und Sperre der Statistik, Spalten, NULL-Anteile nachgerechnet; welche Tabellen schwimmen, Klick ins Bild; das Skript für die Tabellen mit Handlungsbedarf (wird nicht ausgeführt); ein fremdes Schema | nichts; ohne Angabe nimmt der Lauf das Profil `DB02` |
-| `Phase19Check` | Kacheln von tile.openstreetmap.org (Bild, User-Agent, Ablauf aus den Antwortköpfen, bedingter Abruf); fünf Orte aus der Datenbank in 8307 über den Kacheln: Zahl der Abrufe, echte Karte, jeder Ort in seiner Kachel; dieselben Orte von Oracle nach 3857 (dieselben Kacheln, in Stufe 18 dieselbe Kachel je Ort) und nach 25832 (keine Kacheln). Braucht Internet; etwa 40 Abrufe in einen eigenen Zwischenspeicher im Temp-Ordner | nichts in der Datenbank; schreibt `docs/bilder/karte_kacheln.png`, wenn der Lauf im Projektordner startet; ohne Angabe nimmt der Lauf das Profil `DB02` |
 | `Phase18Check` | Zeitstufen: Die Datenbank verdichtet alle neun Stufen für DATE mit und ohne Uhrzeit und TIMESTAMP über 1500 erzeugte Zeilen (Jahreswechsel mit KW 53 und KW 1), das Programm rechnet sie ganz geladen nach; sechs Kreuztabellen nach Quartal, Wochentag, Monat im Jahr, Woche, Tag und Stunde; sechs Diagramme mit kleinen Bildern (NULL, „Übrige", Mittelwert, mit Aufteilen) gegen den Speicher; Woche und Wochentag unter dem NLS-Gebiet AMERICA | nichts; stellt nur das NLS-Gebiet der eigenen Sitzung kurz um und zurück; ohne Angabe nimmt der Lauf das Profil `DB02` |
+| `Phase19Check` | Kacheln von tile.openstreetmap.org (Bild, User-Agent, Ablauf aus den Antwortköpfen, bedingter Abruf); fünf Orte aus der Datenbank in 8307 über den Kacheln: Zahl der Abrufe, echte Karte, jeder Ort in seiner Kachel; dieselben Orte von Oracle nach 3857 (dieselben Kacheln, in Stufe 18 dieselbe Kachel je Ort) und nach 25832 (keine Kacheln). Braucht Internet; etwa 40 Abrufe in einen eigenen Zwischenspeicher im Temp-Ordner | nichts in der Datenbank; schreibt `docs/bilder/karte_kacheln.png`, wenn der Lauf im Projektordner startet; ohne Angabe nimmt der Lauf das Profil `DB02` |
+| `Phase21Check` | Oracle Text im Schemabaum gegen CTX_DEMO: Zahlen des Knotens gegen eigene Abfragen; jeder Text-Index mit Übersicht, Wörtern, Wartend/Fehler, Bericht und Skript ohne Fehler, Wörter, Partitionen und Warteliste gegen das Dictionary, SYNC-Skript je Partition; Präferenzen, Section Groups, Stopplisten, Thesaurus, Index-Set, Extraktions-Policies; die Abfrage-Schnipsel mit CTX_DEMO; Hinweis zum Bindestrich; CTX_DEMO als fremdes Schema aus DB02 | nichts (SYNC und OPTIMIZE nur als Text); ohne Angabe nimmt der Lauf die Profile CTX_DEMO und DB02; legt `docs/bilder/text_index_woerter.png` ab |
+| `Phase22Check` | Textsuche-Werkbank gegen CTX_DEMO: jedes Beispiel mit reiner Textbedingung gegen die erwartete Zahl und das eigene SQL des Beispiels; Treffer, Score, Ausschnitte, Markierungen, Wörter, Erklärbaum, Nachbarn und COUNT_HITS gegen `CTX_DEMO_DIENSTE`; Masken für CATSEARCH, MATCHES und JSON; die besonderen Datenquellen (Mehrspalten, Detail, eigener Datastore, BLOB, Verzeichnis, HTML, XML, Mehrsprachen, lokal partitioniert); das SQL fürs Worksheet nachgezählt; ein Index aus CTX_DEMO als fremder Index aus DB02 | nichts (CTX-Aufrufe als autonome Blöcke); ohne Angabe nimmt der Lauf die Profile CTX_DEMO und DB02; legt `docs/bilder/werkbank_suche.png` ab |
+| `Phase23Check` | Cockpit „Oracle Text“ je Index gegen `CTX_USER_PENDING` + `$C`, `CTX_USER_INDEX_ERRORS`, `CTX_USER_INDEXES`, `USER_SEGMENTS`, Skripte je Partition; DB02 ohne Text-Indizes mit Hinweis; Facetten von LEUCHTTURM_IX gegen `CTX_DEMO_DIENSTE.FACETTEN` (Beispiele 45 und 46), Eingrenzen gegen `CONTAINS` mit SDATA; Karte „Hallig OR Warft“ gefärbt in der Reihenfolge der Scores | nichts; ohne Angabe nimmt der Lauf die Profile CTX_DEMO und DB02; legt `docs/bilder/werkbank_facetten.png` ab |
 | `Phase24Check` | Bericht: ein Skript mit Umlauten, NULL, Datum, 250 Zeilen, einer breiten Abfrage, einem Fehler, `DBMS_OUTPUT`, einem absichtlichen PL/SQL-Fehler, Geometrie und CLOB; das Protokoll gegen das Skript, PDF (automatisch und hoch) und HTML geschrieben und gelesen; aus dem Grid die Auswahl und alle 450 Zeilen | nichts; am Ende ein ROLLBACK ohne Änderung; die Berichte bleiben in `build/phase24`; ohne Angabe nimmt der Lauf das Profil `DB02` |
 | `Phase25Check` | Excel: ein Skript mit Ganzzahl, Dezimalzahl, 20 Stellen, 1,5E10, sehr kleiner Zahl, BINARY_DOUBLE unendlich und NaN, DATE mit und ohne Uhrzeit, TIMESTAMP mit Millisekunden, einem Datum von 1362, Umlauten und NULL, dazu 250 Zeilen, `USER_OBJECTS`, ein Fehler, `DBMS_OUTPUT`, Geometrie und CLOB; die Ausgabe als Mappe geschrieben und Zelle für Zelle gelesen; aus dem Grid alle 12 000 Zeilen (mehr als ein PDF fasst) | nichts; am Ende ein ROLLBACK ohne Änderung; die Mappen bleiben in `build/phase25` zum Öffnen in Excel; ohne Angabe nimmt der Lauf das Profil `DB02` |
 | `Phase26Check` | Cockpit mit dem Lese-Benutzer `ORADEV_MON`: genau drei Systemrechte, CTXSYS-Sichten lesbar, Sperren unmöglich (ORA-01031); alle sieben Abschnitte über die DBA-Sichten; „Oracle Text“ je Index gegen `CTX_PENDING` + `$C`, `CTX_INDEX_ERRORS`, `CTX_INDEXES`, `DBA_SEGMENTS`; SYNC/OPTIMIZE/Fehler für CTX_DEMO mit dem Profil des Besitzers; dieselben Zahlen wie das Cockpit von CTX_DEMO selbst; DB02 ohne Hinweis | nichts; braucht `db/oradev_mon/00_anlegen.sql` und das Profil „ORADEV_MON“; ohne Angabe nimmt der Lauf ORADEV_MON, CTX_DEMO und DB02; legt `docs/bilder/cockpit_oracle_text.png` ab |
 | `Phase28Check` | Klassifikation, Clustering und Entitäten gegen CTX_DEMO samt Nachtrag: Policies und Fremdschlüssel (`81` neu ausführen); Objektansicht beider Policies gegen die CTX_USER_EXTRACT-Sichten, Probe mit und ohne Umschrift gegen `CTX_DEMO_LERNEN.ENTITAETEN`, Skript gegen `83`; Werkbank auf MELDUNG_IX: KATEGORIE.NAME als Anzeigespalte gegen einen JOIN, Entitäten der ersten zehn Treffer gegen das Paket, beste Kategorie gegen MATCHES im SQL, Blasen gegen CLUSTER_GRUPPE, Klick gegen CLUSTER_DOK, SQL im Worksheet nachgezählt; übrige Text-Indizes ohne Gruppen; KLASSE_SVM_IX mit „Modell“, KLASSE_REGEL_IX mit „Regel“ | nichts (EXTRACT, FILTER und MARKUP als autonome Blöcke); ohne Angabe nimmt der Lauf das Profil CTX_DEMO; legt `docs/bilder/policy_probe.png`, `werkbank_entitaeten.png` und `werkbank_gruppen.png` ab |
+
+**In der Datenbank** – der Prüflauf des Übungsschemas, als CTX_DEMO im Worksheet:
+
+| Aufruf | Prüft | Prüfungen |
+|---|---|---|
+| `SELECT * FROM TABLE(ctx_demo_pruefung.lauf)` | Text-Indizes gültig und ohne Fehler beim Indizieren, Präferenzen, Section Groups, Stopplisten, Thesaurus, Index-Set, Dienste-Paket, geladene Dateien; jedes der 152 Beispiele aus `CTX_BEISPIEL` (auch Klassifikation, Clustering und Entitäten) gegen seine erwartete Trefferzahl | 174 |
 
 ---
 
@@ -732,6 +905,8 @@ Alles liegt unter `com.dan.oradev`; Bezeichner sind englisch, Kommentare und Obe
 | `vector` | Datei-Auskunft für Vektordateien, GeoJSON-Leser, Geometrien als `SDO_GEOMETRY`, Felder und Zieltabelle, SQL, Plan und Ausführung eines Imports; GeoJSON- und CSV-Schreiber, Formate, Quellen, Plan und Ausführung eines Exports; Werkzeugkasten |
 | `ps` | PowerShell-Prozess, Sitzung, Konsole, Skripte, Brücke |
 | `snip` | Schnipsel: Bibliothek, Ansicht, Auswahl an der Schreibmarke |
+| `text` | Oracle Text im Schemabaum: Katalogabfragen und Skripte (`TextCatalog`), Daten der Objektansichten, Hinweise zu Abfragen, Extraktions-Policies mit Probe und Umschrift |
+| `text.bench` | Textsuche-Werkbank: Indizes und Masken, SQL und autonome Blöcke, Beispiele, Operator-Leiste, Facetten, Verweise über Fremdschlüssel, Kategorien, Gruppen aus dem Clustering |
 | `plan`, `dba` | Plan-Graph, Cockpit mit Bildern und Verlauf |
 | `report` | Protokoll der Läufe, Bericht aus Protokoll oder Ergebnis, eigener PDF-Schreiber (Standardschriften, WinAnsi, Lesezeichen), Setzen mit Umbruch und Spaltengruppen, HTML-Bericht, eigener Excel-Schreiber (.xlsx), Export-Dialog |
 | `store` | Ablageorte und Einstellungen |
@@ -810,6 +985,17 @@ und Schnipsel, die etwas ändern, erzeugen Text; PowerShell-Rezepte dieser Art t
 - **Cockpit:** nur lesend; ohne DBA-Rechte bleiben Sperren und teure Anweisungen leer, und „Oracle Text“ zeigt nur
   die eigenen Text-Indizes. Fehlt `ORADEV_MON` nur das Leserecht auf die CTXSYS-Sichten, sagt das die Zeile unter den
   Pillen.
+- **Oracle Text:** `CTX_ENTITY.EXTRACT` kennt nur Englisch; deutsche Funde gibt es nur über eigene Regeln, und nach
+  ä, ö, ü, ß oder ° verschluckt EXTRACT den folgenden Leerraum – darum die Umschrift, in der auch die Regeln stehen
+  müssen. Eine Koordinate direkt vor dem Satzpunkt und Monatsnamen im Datum finden die Regeln von CTX_DEMO nicht.
+  Extraktions-Policies zeigt der Baum nur im eigenen Schema; Oracle hat für sie nur die `CTX_USER_…`-Sichten.
+  Clustering-Ergebnisse erkennt die Werkbank an ihren Spalten, im Schema der Tabelle: Mindestens 90 % der
+  Dokumentnummern müssen Schlüssel der Tabelle sein, jede Gruppe muss in der Gruppentabelle stehen, und die Tabelle
+  darf höchstens doppelt so viele Zeilen haben, wie das Ergebnis Dokumente nennt. Die Wörter einer Beschreibung
+  stehen nicht in jedem Dokument der Gruppe; bei Sammelgruppen markiert die Vorschau darum oft nichts. Training und
+  Clustering gibt es nur als Skript. Erklären zeigt bei einem lokal partitionierten Index den Baum für eine Partition
+  (die des gewählten Treffers). `INPATH` und `HASPATH` markiert `CTX_DOC` nicht; die Vorschau markiert dann mit
+  `WITHIN` des letzten Elements oder nur die Wörter. Facetten gibt es nur für SDATA-Abschnitte mit Namen.
 - **Datenbalken:** Der Maßstab gilt für die geladenen Zeilen; nach „Alle laden" kann sich die Länge eines Balkens
   ändern. Ob eine Spalte ein Schlüssel ist, schließt das Programm aus ihrem Namen.
 - **Spaltenprofil:** Die Statistik ist so alt wie ihr letzter Lauf; Oracle hält bei Text nur den Anfang des

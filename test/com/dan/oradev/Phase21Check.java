@@ -488,6 +488,17 @@ public final class Phase21Check {
                 && words.getRow(0)[0].getText().equals(top.rows.get(0)[0]) && words.getRow(0)[1].getText().equals(top.rows.get(0)[1]);
         check("ORT_TEXT_IX: häufigstes Wort wie in DR$ORT_TEXT_IX$I (" + (top.rows == null || top.rows.isEmpty() ? top.error
                 : top.rows.get(0)[0] + ", " + top.rows.get(0)[1]) + ")", same);
+        // Bild für die README (Phase 29): die Wörter mit Datenbalken in einem eigenen Fenster
+        final javax.swing.JFrame[] frame = new javax.swing.JFrame[1];
+        ui(() -> {
+            v.select("Wörter");
+            frame[0] = new javax.swing.JFrame("Phase21Check · ORT_TEXT_IX");
+            frame[0].setContentPane(v.getComponent());
+            frame[0].setSize(1380, 880);
+            frame[0].setVisible(true);
+        });
+        waitFor(() -> !v.isCurrentLoading() && v.getCurrentResult() != null, 20000);
+        picture(v.getComponent(), "text_index_woerter.png");
         ui(() -> {
             v.select("Wörter");
             v.getWordFilter().setText("leucht");
@@ -499,6 +510,10 @@ public final class Phase21Check {
         check("Suchfeld „leucht“: " + (v.getCurrentResult() == null ? 0 : v.getCurrentResult().getRowCount())
                 + " Wörter, die mit LEUCHT anfangen, wie in der $I-Tabelle (" + n + ")", found
                 && v.getCurrentResult().getRowCount() == Math.min(n, 500));
+        ui(() -> {
+            frame[0].setContentPane(new javax.swing.JPanel());
+            frame[0].dispose();
+        });
     }
 
     /** FUNKSPRUCH_IX: Partitionen, Warteliste, SYNC-Skript je Partition (nicht ausgeführt). */
@@ -836,5 +851,35 @@ public final class Phase21Check {
         Arrays.fill(pw, '\0');
         System.out.println("Verbunden: " + session.describe() + ", Schema " + session.getCurrentSchema());
         return session;
+    }
+
+    /**
+     * Legt ein Bild des Fensters um {@code c} für die README ab, wenn der Lauf im Projektordner startet
+     * ({@code docs/bilder}). Phase 29.
+     */
+    private static void picture(java.awt.Component c, String file) {
+        File dir = new File("docs/bilder");
+        java.awt.Window w = c == null ? null : SwingUtilities.getWindowAncestor(c);
+        if (w == null || !dir.isDirectory()) {
+            note("Bild " + file + " nicht abgelegt (kein Fenster oder kein Ordner docs/bilder im Arbeitsverzeichnis)");
+            return;
+        }
+        try {
+            Thread.sleep(2500);
+            final java.awt.Component root = w instanceof javax.swing.RootPaneContainer
+                    ? ((javax.swing.RootPaneContainer) w).getRootPane() : w;
+            final java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(root.getWidth(), root.getHeight(),
+                    java.awt.image.BufferedImage.TYPE_INT_RGB);
+            SwingUtilities.invokeAndWait(() -> {
+                java.awt.Graphics2D g = img.createGraphics();
+                root.paint(g);
+                g.dispose();
+            });
+            File f = new File(dir, file);
+            javax.imageio.ImageIO.write(img, "png", f);
+            note("Bild für die README: " + f.getPath());
+        } catch (Exception ex) {
+            note("Bild " + file + " nicht geschrieben: " + ex.getMessage());
+        }
     }
 }

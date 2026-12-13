@@ -850,7 +850,8 @@ public final class BenchSql {
     /** Die Dokumente einer Gruppe als Treffer: SCORE der Zuordnung, gezeigte Spalten, ggf. Geometrie, ROWID. */
     public static Prepared groupHitsSql(BenchIndex ix, BenchGroups.Source s, String key, int cluster, List<String> shown,
             Map<String, String> expressions, String geometry, int offset, int max) {
-        StringBuilder sb = new StringBuilder("SELECT d.score AS \"Score\", ");
+        // SCORE der Zuordnung mit vier Stellen (Oracle liefert bis zu 17); sortiert wird nach dem ungerundeten Wert
+        StringBuilder sb = new StringBuilder("SELECT ROUND(d.score, 4) AS \"Score\", ");
         appendShown(sb, shown, expressions);
         if (geometry != null) {
             sb.append(col(geometry)).append(" AS ").append(GEO).append(", ");
@@ -871,11 +872,11 @@ public final class BenchSql {
         String table = (ix.getTableOwner().equalsIgnoreCase(sessionSchema) ? "" : nice(ix.getTableOwner()) + ".") + nice(ix.getTable());
         String docs = (s.getOwner().equalsIgnoreCase(sessionSchema) ? "" : nice(s.getOwner()) + ".") + nice(s.getDocTable());
         StringBuilder sb = new StringBuilder("-- Textsuche-Werkbank: Gruppe „").append(g.caption()).append("“ (CLUSTERID ")
-                .append(g.getId()).append(") aus ").append(s.label()).append("\nSELECT d.score AS punkte, ");
+                .append(g.getId()).append(") aus ").append(s.label()).append("\nSELECT ROUND(d.score, 4) AS punkte, ");
         appendNice(sb, shown, lookups, sessionSchema);
         sb.append("t.").append(nice(ix.getColumn())).append("\n  FROM ").append(table).append(" t\n  JOIN ").append(docs)
                 .append(" d ON d.docid = t.").append(nice(key)).append("\n WHERE d.clusterid = ").append(g.getId())
-                .append("\n ORDER BY punkte DESC;\n");
+                .append("\n ORDER BY d.score DESC;\n");
         return sb.toString();
     }
 }
