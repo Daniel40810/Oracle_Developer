@@ -46,6 +46,7 @@ public final class ResultCursor {
     private final List<Column> columns;
     private final List<Cell[]> rows = new ArrayList<Cell[]>();
     private boolean more = true;
+    private boolean cut;
     private boolean loading;
     private final List<Listener> listeners = new ArrayList<Listener>();
     private String colorHint;
@@ -117,6 +118,12 @@ public final class ResultCursor {
 
     /** {@code true}, solange die Datenbank noch Zeilen bereithält. */
     public boolean hasMore() { return more; }
+
+    /**
+     * {@code true}, wenn das Ergebnis geschlossen wurde, bevor alle Zeilen
+     * gelesen waren (die nächste Abfrage im Skript, Worksheet geschlossen).
+     */
+    public boolean isCut() { return cut; }
 
     public boolean isLoading() { return loading; }
 
@@ -227,6 +234,9 @@ public final class ResultCursor {
     }
 
     void markClosed() {
+        if (more) {
+            cut = true;
+        }
         more = false;
         loading = false;
         for (Listener l : new ArrayList<Listener>(listeners)) {

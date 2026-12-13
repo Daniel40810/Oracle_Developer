@@ -240,6 +240,7 @@ public final class MainWindow implements ConnectionsView.Actions {
                 planView.showPlan(statement.firstLine(110), rows);
             }
         });
+        sheets.setSettings(settings);
         this.mapView = new MapView(new MapModel());
         this.mapLink = new MapLink(mapView, new MapLink.Host() {
             @Override
@@ -621,6 +622,12 @@ public final class MainWindow implements ConnectionsView.Actions {
                 sheets.saveAs();
             }
         });
+        neu("sheet.exportOutput", "Datei", "Ausgabe exportieren …", "ctrl P", () -> {
+            openView(WorksheetManager.VIEW_OUTPUT);
+            sheets.exportOutput();
+        }).hilfe("Die Läufe der Ausgabe als Bericht: PDF oder HTML, je Anweisung SQL, Ergebnis, Meldungen und Fehler");
+        neu("sheet.exportResult", "Datei", "Ergebnis exportieren …", null, sheets::exportResult)
+                .hilfe("Das Ergebnis im Grid als Bericht: PDF oder HTML, Tabellenkopf auf jeder Seite");
         neu("app.exit", "Datei", "Beenden", null, () -> {
             shutdown();
             frame.dispose();

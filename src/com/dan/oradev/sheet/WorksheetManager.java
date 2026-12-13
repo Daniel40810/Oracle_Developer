@@ -15,6 +15,8 @@ import com.dan.oradev.dock.DockPane;
 import com.dan.oradev.dock.DockView;
 import com.dan.oradev.dock.DockZone;
 import com.dan.oradev.grid.ResultGrid;
+import com.dan.oradev.report.ReportExport;
+import com.dan.oradev.report.RunRecord;
 import com.dan.oradev.sql.OraError;
 import com.dan.oradev.sql.ResultCursor;
 import com.dan.oradev.sql.RunListener;
@@ -96,6 +98,7 @@ public final class WorksheetManager {
     private int counter;
 
     private ResultCursor foreign;
+    private final ReportExport reports;
 
     public WorksheetManager(DockPane dock, ConnectionManager manager, SqlHistory history, Host host) {
         this.dock = dock;
@@ -103,6 +106,23 @@ public final class WorksheetManager {
         this.history = history;
         this.host = host;
         this.historyView = new HistoryView(history);
+        this.reports = new ReportExport(new ReportExport.Host() {
+            @Override
+            public Window window() {
+                return WorksheetManager.this.host.window();
+            }
+
+            @Override
+            public void status(String text) {
+                WorksheetManager.this.host.status(text);
+            }
+
+            @Override
+            public void hint(String text) {
+                WorksheetManager.this.host.hint(text);
+            }
+        });
+        outputView.setExportAction(this::exportOutput);
 
         historyView.setHandler(new HistoryView.Handler() {
             @Override
@@ -133,6 +153,8 @@ public final class WorksheetManager {
                 exportCsv();
             }
         });
+        resultView.addFooterButton("Exportieren …", this::exportResult)
+                .setToolTipText("Das Ergebnis als Bericht speichern (PDF oder HTML)");
         dock.addDockListener(new DockListener() {
             @Override
             public void viewClosed(DockView view, DockZone zone) {
@@ -490,7 +512,8 @@ public final class WorksheetManager {
         ws.setRunning(true, "läuft …");
         host.status(ws.getName() + ": " + statements.size()
                 + (statements.size() == 1 ? " Anweisung läuft …" : " Anweisungen laufen …"));
-        runnerFor(session).run(ws, statements, script, new Run(ws, session, script, shift));
+        runnerFor(session).run(ws, statements, script, new Run(ws, session, script, shift,
+                script ? RunRecord.Kind.SCRIPT : RunRecord.Kind.STATEMENT));
     }
 
     /** Zeigt den Ausführungsplan der Anweisung an der Schreibmarke (F10). */
@@ -518,7 +541,10 @@ public final class WorksheetManager {
         ws.setRunning(true, "Plan …");
         ws.getOutput().append(RunListener.Tone.INFO, "Plan für: " + st.firstLine(100));
         host.showView(VIEW_OUTPUT);
-        runnerFor(session).explain(st, new Run(ws, session, true, selection != null ? ws.getEditor().getSelectionStart() : 0),
+        Run planRun = new Run(ws, session, true, selection != null ? ws.getEditor().getSelectionStart() : 0,
+                RunRecord.Kind.PLAN);
+        planRun.record.begin(st, planRun.lineOf(planRun.shift + st.getStart()));
+        runnerFor(session).explain(st, planRun,
                 new SqlRunner.PlanSink() {
                     @Override
                     public void plan(SqlStatement statement, List<String[]> rows) {
@@ -544,7 +570,7 @@ public final class WorksheetManager {
         if (session == null) {
             return;
         }
-        Run run = new Run(ws, session, true, 0);
+        Run run = new Run(ws, session, true, 0, commit ? RunRecord.Kind.COMMIT : RunRecord.Kind.ROLLBACK);
         if (commit) {
             runnerFor(session).commit(run);
         } else {
@@ -589,17 +615,27 @@ public final class WorksheetManager {
         private final boolean script;
         private final int shift;
         private boolean errorMarked;
+        /** Das Protokoll dieses Laufs (für den Bericht). */
+        final RunRecord record;
+        /** Beginn jeder Zeile im Text beim Start des Laufs; beim ersten Bedarf berechnet. */
+        private int[] lineStarts;
 
-        Run(Worksheet ws, OraSession session, boolean script, int shift) {
+        Run(Worksheet ws, OraSession session, boolean script, int shift, RunRecord.Kind kind) {
             this.ws = ws;
             this.session = session;
             this.script = script;
             this.shift = shift;
+            this.record = new RunRecord(kind, ws.getName(), ws.getFile() == null ? null : ws.getFile().getName(),
+                    session.getProfile().getName(), session.getProfile().shortLabel(), session.getProfile().getUser(),
+                    System.currentTimeMillis());
+            ws.getOutput().getProtocol().add(record);
+            lineOf(0);
         }
 
         @Override
         public void statementStarted(SqlStatement st, int index, int total) {
             ws.setRunning(true, total > 1 ? "läuft " + (index + 1) + " von " + total + " …" : "läuft …");
+            record.begin(st, lineOf(shift + st.getStart()));
             if (script) {
                 ws.getOutput().append(Tone.INFO, "› " + st.firstLine(110));
             }
@@ -608,10 +644,12 @@ public final class WorksheetManager {
         @Override
         public void message(Tone tone, String text) {
             ws.getOutput().append(tone, text);
+            record.message(tone, text);
         }
 
         @Override
         public void resultSet(ResultCursor cursor) {
+            record.result(cursor);
             ws.setResult(cursor);
             if (ws == getActive()) {
                 shown = ws;
@@ -626,9 +664,16 @@ public final class WorksheetManager {
         public void statementFailed(SqlStatement st, OraError error) {
             if (error.isCancelled()) {
                 ws.getOutput().append(Tone.WARN, "Abgebrochen: " + st.firstLine(90));
+                record.failed(error.getCode(), "Abgebrochen", 0, null, true);
                 return;
             }
             int offset = shift + st.getStart() + Math.max(0, error.getPosition());
+            List<String> details = new ArrayList<String>();
+            for (OraError.Detail d : error.getDetails()) {
+                details.add("Zeile " + lineOf(shift + st.getStart() + d.getOffset()) + ": " + d.getText());
+            }
+            record.failed(error.getCode(), error.getMessage(), error.getDetails().isEmpty() ? lineOf(offset) : 0, details,
+                    false);
             if (!script) {
                 ws.getOutput().append(Tone.INFO, "› " + st.firstLine(110));
             }
@@ -650,19 +695,29 @@ public final class WorksheetManager {
             }
         }
 
-        private int lineOf(int offset) {
-            String text = ws.getEditor().getText();
-            int line = 1;
-            for (int i = 0; i < Math.min(offset, text.length()); i++) {
-                if (text.charAt(i) == '\n') {
-                    line++;
+        /** Zeile (ab 1) einer Stelle im Text, wie er beim Start des Laufs war. */
+        int lineOf(int offset) {
+            if (lineStarts == null) {
+                String text = ws.getEditor().getText();
+                List<Integer> starts = new ArrayList<Integer>();
+                starts.add(0);
+                for (int i = 0; i < text.length(); i++) {
+                    if (text.charAt(i) == '\n') {
+                        starts.add(i + 1);
+                    }
+                }
+                lineStarts = new int[starts.size()];
+                for (int i = 0; i < lineStarts.length; i++) {
+                    lineStarts[i] = starts.get(i);
                 }
             }
-            return line;
+            int k = java.util.Arrays.binarySearch(lineStarts, Math.max(0, offset));
+            return k >= 0 ? k + 1 : -k - 1;
         }
 
         @Override
         public void statementDone(SqlStatement st, boolean ok, long millis, int rows) {
+            record.done(ok, millis, rows);
             if (st.getKind() != SqlStatement.Kind.SQLPLUS) {
                 history.add(new SqlHistory.Entry(System.currentTimeMillis(), session.getProfile().shortLabel(), ok,
                         millis, rows, st.getText()));
@@ -671,6 +726,8 @@ public final class WorksheetManager {
 
         @Override
         public void finished(int statements, int errors, long millis, boolean cancelled) {
+            record.finish(millis, cancelled);
+            ws.getOutput().getProtocol().changed();
             SqlRunner r = runners.get(session.getProfile().getId());
             boolean tx = r != null && r.hasOpenTransaction();
             ws.setRunning(false, tx ? "offene Transaktion" : "");
@@ -828,6 +885,54 @@ public final class WorksheetManager {
         } else {
             writeNow.run();
         }
+    }
+
+    // ------------------------------------------------------------------ Bericht (PDF, HTML)
+
+    /** Der Export der Berichte (für Einstellungen und Tests). */
+    public ReportExport getReportExport() {
+        return reports;
+    }
+
+    /** Merkt Ordner, Format und Seitenformat des Exports in den Einstellungen. */
+    public void setSettings(Settings settings) {
+        reports.setSettings(settings);
+    }
+
+    /** Exportiert die Ausgabe des gezeigten Worksheets als Bericht (Knopf „Exportieren …“ der Ausgabe). */
+    public void exportOutput() {
+        Worksheet ws = shown != null && sheets.containsKey(shown.getId()) ? shown : getActive();
+        if (ws == null) {
+            host.hint("Kein Worksheet aktiv. Die Ausgabe gehört immer zu einem Worksheet.");
+            return;
+        }
+        reports.exportOutput(ws.getOutput().getProtocol(), ws.getName(), ws.getFile());
+    }
+
+    /** Exportiert das Ergebnis im Grid als Bericht (Knopf „Exportieren …“ im Grid). */
+    public void exportResult() {
+        final ResultCursor c = resultView.getResult();
+        if (c == null) {
+            host.hint("Kein Ergebnis zum Exportieren");
+            return;
+        }
+        OraSession s = null;
+        String source;
+        if (c.getOwner() instanceof Worksheet) {
+            Worksheet ws = (Worksheet) c.getOwner();
+            s = ws.getProfileId() == null ? null : manager.getSession(ws.getProfileId());
+            source = ws.getName();
+        } else {
+            source = c == foreign ? "Ergebnis ohne Worksheet" : "Ergebnis";
+            if (c.getStatement() != null) {
+                s = manager.getActive();
+            }
+        }
+        final SqlRunner r = runnerOf(c);
+        reports.exportResult(c, resultView.getSelectedRows(),
+                s == null ? null : s.getProfile().getName() + " · " + s.getProfile().shortLabel(),
+                s == null ? null : s.getProfile().getUser(), source,
+                r == null ? null : done -> r.fetchAll(c, done));
     }
 
     // ------------------------------------------------------------------ Sitzung merken

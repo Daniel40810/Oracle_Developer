@@ -750,7 +750,7 @@ public final class SqlRunner {
                     }
                 });
                 if (script) {
-                    say(l, RunListener.Tone.ECHO, textTable(cursor.getColumns(), page, SCRIPT_ROWS));
+                    say(l, RunListener.Tone.TABLE, textTable(cursor.getColumns(), page, SCRIPT_ROWS));
                 }
                 say(l, RunListener.Tone.OK, rows + (rows == 1 ? " Zeile" : " Zeilen") + " geladen"
                         + (more ? ", weitere vorhanden" : "") + took(t0));

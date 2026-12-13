@@ -3,8 +3,12 @@ package com.dan.oradev.sql;
 /** Rückmeldungen eines Laufs; alle Aufrufe kommen auf dem EDT an. */
 public interface RunListener {
 
-    /** Art einer Ausgabezeile. */
-    enum Tone { INFO, OK, WARN, ERROR, DBMS, ECHO }
+    /**
+     * Art einer Ausgabezeile. {@code TABLE} ist das Ergebnis als Texttabelle
+     * im Skriptlauf: am Bildschirm wie {@code ECHO}, im Bericht ersetzt durch
+     * die richtige Tabelle.
+     */
+    enum Tone { INFO, OK, WARN, ERROR, DBMS, ECHO, TABLE }
 
     void statementStarted(SqlStatement statement, int index, int total);
 

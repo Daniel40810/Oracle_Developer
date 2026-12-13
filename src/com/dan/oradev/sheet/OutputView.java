@@ -16,6 +16,7 @@ import javax.swing.BorderFactory;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextPane;
+import javax.swing.event.ChangeListener;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.text.DefaultStyledDocument;
@@ -29,7 +30,10 @@ public class OutputView extends JPanel {
     private final JTextPane pane = new JTextPane();
     private final JLabel info = new JLabel(" ");
     private final JPanel footer = new JPanel(new BorderLayout());
+    private final FButton export = new FButton("Exportieren …");
     private transient OutputLog log;
+    private transient Runnable exportAction;
+    private final transient ChangeListener protocolListener = e -> syncExport();
     private final transient DocumentListener follow = new DocumentListener() {
         @Override
         public void insertUpdate(DocumentEvent e) {
@@ -66,8 +70,20 @@ public class OutputView extends JPanel {
                 }
             }
         });
+        export.setVariant(FButtonVariant.GHOST);
+        export.setToolTipText("Die Läufe dieser Ausgabe als Bericht speichern (PDF oder HTML)");
+        export.setVisible(false);
+        export.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (exportAction != null) {
+                    exportAction.run();
+                }
+            }
+        });
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         buttons.setOpaque(false);
+        buttons.add(export);
         buttons.add(clear);
         info.setBorder(BorderFactory.createEmptyBorder(0, 12, 0, 0));
         footer.setBorder(BorderFactory.createEmptyBorder(3, 0, 3, 6));
@@ -97,8 +113,13 @@ public class OutputView extends JPanel {
     public void showLog(OutputLog next, String title) {
         if (log != null) {
             log.getDocument().removeDocumentListener(follow);
+            log.getProtocol().removeChangeListener(protocolListener);
         }
         log = next;
+        if (next != null) {
+            next.getProtocol().addChangeListener(protocolListener);
+        }
+        syncExport();
         StyledDocument doc = next == null ? new DefaultStyledDocument() : next.getDocument();
         pane.setDocument(doc);
         if (next != null) {
@@ -106,6 +127,24 @@ public class OutputView extends JPanel {
         }
         pane.setCaretPosition(doc.getLength());
         info.setText(next == null ? "Kein Worksheet aktiv" : "Ausgabe von " + title);
+    }
+
+    /**
+     * Knopf „Exportieren …“: zeigt ihn und legt fest, was er tut. Ohne Aktion
+     * (Konsole) bleibt er verborgen; ohne Lauf im Protokoll ist er gesperrt.
+     */
+    public void setExportAction(Runnable action) {
+        exportAction = action;
+        export.setVisible(action != null);
+        syncExport();
+    }
+
+    public FButton getExportButton() {
+        return export;
+    }
+
+    private void syncExport() {
+        export.setEnabled(exportAction != null && log != null && !log.getProtocol().isEmpty());
     }
 
     /** Text links in der Fußzeile (die Konsole zeigt dort den Zustand der Sitzung). */

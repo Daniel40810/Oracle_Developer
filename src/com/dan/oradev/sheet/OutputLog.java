@@ -2,6 +2,7 @@ package com.dan.oradev.sheet;
 
 import com.dan.fstyle.FColors;
 import com.dan.oradev.app.OraLook;
+import com.dan.oradev.report.RunProtocol;
 import com.dan.oradev.sql.RunListener;
 
 import java.awt.Color;
@@ -12,12 +13,22 @@ import javax.swing.text.SimpleAttributeSet;
 import javax.swing.text.StyleConstants;
 import javax.swing.text.StyledDocument;
 
-/** Die Ausgabe eines Worksheets: farbiger Text, den die Ausgabe-Ansicht anzeigt. */
+/**
+ * Die Ausgabe eines Worksheets: farbiger Text, den die Ausgabe-Ansicht
+ * anzeigt, und daneben das Protokoll der Läufe ({@link RunProtocol}), aus
+ * dem der Bericht entsteht.
+ */
 public final class OutputLog {
 
     private static final int MAX_CHARS = 400000;
 
     private final DefaultStyledDocument doc = new DefaultStyledDocument();
+    private final RunProtocol protocol = new RunProtocol();
+
+    /** Die Läufe seit dem letzten „Leeren“ (für den Export). */
+    public RunProtocol getProtocol() {
+        return protocol;
+    }
 
     public StyledDocument getDocument() {
         return doc;
@@ -40,12 +51,14 @@ public final class OutputLog {
         }
     }
 
+    /** Leert Text und Protokoll. */
     public void clear() {
         try {
             doc.remove(0, doc.getLength());
         } catch (BadLocationException ex) {
             throw new IllegalStateException(ex);
         }
+        protocol.clear();
     }
 
     public String getText() {

@@ -1,0 +1,218 @@
+package com.dan.oradev.report;
+
+import com.dan.oradev.sql.RunListener;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * Ein Bericht, unabhängig vom Format: Kopf, Kapitel (je Lauf) mit ihren
+ * Einträgen und die Zusammenfassung. {@link ReportBuilder} baut ihn auf dem
+ * EDT aus dem Protokoll oder einem Ergebnis; {@link PdfReport} und
+ * {@link HtmlReport} schreiben ihn danach auf einem eigenen Thread.
+ */
+public final class Report {
+
+    /** Ausgang einer Anweisung. */
+    public enum Status {
+        OK("OK"), ERROR("Fehler"), CANCELLED("abgebrochen"), OPEN("läuft");
+
+        private final String label;
+
+        Status(String label) {
+            this.label = label;
+        }
+
+        public String getLabel() { return label; }
+    }
+
+    /** Art eines Eintrags. */
+    public enum EntryType {
+        /** Eine Anweisung mit SQL, Ergebnis, Meldungen und Fehler. */
+        STATEMENT,
+        /** Zwischenüberschrift (PROMPT im Skript). */
+        CAPTION,
+        /** Einzelne Meldung ohne Anweisung (Commit, SET SERVEROUTPUT …). */
+        NOTE
+    }
+
+    /** Eine Ergebnistabelle; {@code null} in einer Zeile heißt NULL. */
+    public static final class Table {
+        private final List<String> columns;
+        private final List<String> types;
+        private final boolean[] numeric;
+        private final List<String[]> rows;
+        private final boolean[][] numberCells;
+        private final int available;
+        private final boolean more;
+
+        Table(List<String> columns, List<String> types, boolean[] numeric, List<String[]> rows, boolean[][] numberCells,
+                int available, boolean more) {
+            this.columns = Collections.unmodifiableList(new ArrayList<String>(columns));
+            this.types = Collections.unmodifiableList(new ArrayList<String>(types));
+            this.numeric = numeric.clone();
+            this.rows = Collections.unmodifiableList(rows);
+            this.numberCells = numberCells;
+            this.available = available;
+            this.more = more;
+        }
+
+        public List<String> getColumns() { return columns; }
+        public List<String> getTypes() { return types; }
+        /** {@code true} für Spalten, deren Werte Zahlen sind (rechtsbündig). */
+        public boolean isNumeric(int column) { return numeric[column]; }
+        public List<String[]> getRows() { return rows; }
+        /** {@code true}, wenn die Zelle eine Zahl ist. */
+        public boolean isNumber(int row, int column) {
+            return numberCells != null && row >= 0 && column >= 0 && row < numberCells.length && column < numberCells[row].length
+                    && numberCells[row][column];
+        }
+        /** Geladene Zeilen (die Tabelle zeigt höchstens die ersten davon, siehe {@link #getRows()}). */
+        public int getAvailable() { return available; }
+        /** {@code true}, wenn die Datenbank weitere Zeilen hatte, die nicht geladen wurden. */
+        public boolean hasMore() { return more; }
+        /** {@code true}, wenn nicht alle geladenen Zeilen in der Tabelle stehen. */
+        public boolean isShortened() { return rows.size() < available; }
+    }
+
+    /** Ein Eintrag eines Kapitels. */
+    public static final class Entry {
+        EntryType type;
+        String id = "";
+        String label = "";
+        int line;
+        String sql = "";
+        String verb = "";
+        Status status = Status.OK;
+        long millis = -1;
+        String outcome = "";
+        Table table;
+        final List<RunRecord.Message> messages = new ArrayList<RunRecord.Message>();
+        int errorCode;
+        String errorText;
+        int errorLine;
+        final List<String> errorDetails = new ArrayList<String>();
+        String text = "";
+
+        Entry(EntryType type) {
+            this.type = type;
+        }
+
+        public EntryType getType() { return type; }
+        /** Anker für Verweise, z. B. {@code a1-3}. */
+        public String getId() { return id; }
+        /** Nummer, wie der Bericht sie zeigt: „3“ oder bei mehreren Läufen „2.3“; leer ohne Nummer. */
+        public String getLabel() { return label; }
+        public int getLine() { return line; }
+        public String getSql() { return sql; }
+        public String getVerb() { return verb; }
+        public Status getStatus() { return status; }
+        public long getMillis() { return millis; }
+        /** Kurzform des Ausgangs: „21 Zeilen“, „3 Zeilen eingefügt“, „ORA-00942“. */
+        public String getOutcome() { return outcome; }
+        public Table getTable() { return table; }
+        public List<RunRecord.Message> getMessages() { return messages; }
+        public boolean hasError() { return errorText != null; }
+        public int getErrorCode() { return errorCode; }
+        public String getErrorText() { return errorText; }
+        public int getErrorLine() { return errorLine; }
+        public List<String> getErrorDetails() { return errorDetails; }
+        /** Text einer Zwischenüberschrift oder Meldung. */
+        public String getText() { return text; }
+        /** Ton einer Meldung (nur {@link EntryType#NOTE}). */
+        public RunListener.Tone getTone() {
+            return messages.isEmpty() ? null : messages.get(0).getTone();
+        }
+    }
+
+    /** Ein Kapitel: ein Lauf bzw. das Ergebnis. */
+    public static final class Chapter {
+        String heading;
+        String anchor = "";
+        final List<String[]> meta = new ArrayList<String[]>();
+        final List<Entry> entries = new ArrayList<Entry>();
+
+        /** Überschrift; {@code null}, wenn der Bericht nur ein Kapitel hat. */
+        public String getHeading() { return heading; }
+        public String getAnchor() { return anchor; }
+        /** Angaben unter der Überschrift (Paare Bezeichnung, Wert). */
+        public List<String[]> getMeta() { return meta; }
+        public List<Entry> getEntries() { return entries; }
+    }
+
+    String title = "";
+    String kind = "";
+    final List<String[]> meta = new ArrayList<String[]>();
+    final List<Chapter> chapters = new ArrayList<Chapter>();
+    boolean summary = true;
+    long exportedAt;
+    String connection = "";
+    String started = "";
+    int statements;
+    int errors;
+    int cancelled;
+    long millis = -1;
+    String accentHex = "#1B5E6B";
+
+    public String getTitle() { return title; }
+    /** Art des Berichts: „Skriptlauf“, „Ausgabe“, „Ergebnis“. */
+    public String getKind() { return kind; }
+    /** Kopfangaben (Paare Bezeichnung, Wert). */
+    public List<String[]> getMeta() { return meta; }
+    public List<Chapter> getChapters() { return chapters; }
+    /** {@code true}, wenn am Ende eine Zusammenfassung steht. */
+    public boolean hasSummary() { return summary; }
+    public long getExportedAt() { return exportedAt; }
+    /** Verbindung für die Kopfzeile der Folgeseiten. */
+    public String getConnection() { return connection; }
+    /** Beginn des (ersten) Laufs, formatiert. */
+    public String getStarted() { return started; }
+    public int getStatements() { return statements; }
+    public int getErrors() { return errors; }
+    public int getCancelled() { return cancelled; }
+    /** Gesamtdauer der Läufe; -1, wenn nicht bekannt. */
+    public long getMillis() { return millis; }
+
+    /** Alle Anweisungen über alle Kapitel. */
+    public List<Entry> statements() {
+        List<Entry> out = new ArrayList<Entry>();
+        for (Chapter c : chapters) {
+            for (Entry e : c.entries) {
+                if (e.type == EntryType.STATEMENT) {
+                    out.add(e);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Alle Tabellen des Berichts. */
+    public List<Table> tables() {
+        List<Table> out = new ArrayList<Table>();
+        for (Chapter c : chapters) {
+            for (Entry e : c.entries) {
+                if (e.table != null) {
+                    out.add(e.table);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Zählung in einer Zeile: „7 Anweisungen · 2 Fehler“. */
+    public String countsLine() {
+        StringBuilder sb = new StringBuilder();
+        sb.append(statements).append(statements == 1 ? " Anweisung" : " Anweisungen");
+        sb.append(" · ").append(errors == 0 ? "keine Fehler" : errors + " Fehler");
+        if (cancelled > 0) {
+            sb.append(" · ").append(cancelled).append(" abgebrochen");
+        }
+        return sb.toString();
+    }
+
+    /** Zusammenfassung in einer Zeile: „7 Anweisungen · 2 Fehler · 1,23 s“. */
+    public String summaryLine() {
+        return millis >= 0 ? countsLine() + " · " + ReportBuilder.duration(millis) : countsLine();
+    }
+}
