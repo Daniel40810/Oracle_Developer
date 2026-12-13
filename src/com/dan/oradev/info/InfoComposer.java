@@ -46,6 +46,22 @@ public final class InfoComposer {
             "CREATE TRIGGER", "CREATE PROCEDURE", "CREATE TYPE", "CREATE MATERIALIZED VIEW", "CREATE SYNONYM",
             "CREATE JOB");
 
+    /**
+     * Systemrechte, die über ein Anwendungsschema hinausgehen (dazu jedes Recht mit „ANY“). UNLIMITED TABLESPACE steht
+     * schon in der Kann-Liste und im Platz-Hinweis.
+     */
+    public static final Set<String> POWERFUL = Collections.unmodifiableSet(new HashSet<String>(Arrays.asList(
+            "CREATE USER", "ALTER USER", "DROP USER", "BECOME USER", "CREATE ROLE", "ALTER DATABASE", "ALTER SYSTEM",
+            "AUDIT SYSTEM", "SET CONTAINER", "CREATE PLUGGABLE DATABASE", "MANAGE SCHEDULER", "CREATE EXTERNAL JOB",
+            "CREATE PUBLIC SYNONYM", "DROP PUBLIC SYNONYM", "CREATE PUBLIC DATABASE LINK", "DROP PUBLIC DATABASE LINK",
+            "ADMINISTER DATABASE TRIGGER", "ADMINISTER KEY MANAGEMENT", "EXEMPT ACCESS POLICY",
+            "EXEMPT REDACTION POLICY", "CREATE PROFILE", "ALTER PROFILE", "DROP PROFILE", "RESTRICTED SESSION",
+            "CREATE TABLESPACE", "ALTER TABLESPACE", "DROP TABLESPACE", "SYSDBA", "SYSOPER", "SYSBACKUP", "SYSDG",
+            "SYSKM")));
+
+    /** Tablespaces, in die keine Anwendungsobjekte gehören. */
+    static final List<String> SYSTEM_TABLESPACES = Arrays.asList("SYSTEM", "SYSAUX");
+
     private final InfoReader.Data d;
     private final InfoOptions opt;
     private final InfoModel m;
@@ -54,6 +70,8 @@ public final class InfoComposer {
     private final List<String> hints = new ArrayList<String>();
     private final List<InfoDoc.Tone> tones = new ArrayList<InfoDoc.Tone>();
     private final Map<String, String> nls = new LinkedHashMap<String, String>();
+    /** NLS der Sitzung, mit der gelesen wurde (Oracle_Developer). */
+    private final Map<String, String> nlsSession = new LinkedHashMap<String, String>();
     private final Map<String, String> params = new LinkedHashMap<String, String>();
     private final Set<String> sessionPrivs = new HashSet<String>();
     private final Set<String> directPrivs = new HashSet<String>();
@@ -150,6 +168,9 @@ public final class InfoComposer {
     private void prepare() {
         for (String[] r : rows(d, "CI:nls")) {
             nls.put(v(r, 0), v(r, 1));
+            if (v(r, 2) != null) {
+                nlsSession.put(v(r, 0), v(r, 2));
+            }
         }
         for (String[] r : rows(d, "CI:param")) {
             params.put(InfoReader.upper(v(r, 0)), v(r, 1));
@@ -377,6 +398,10 @@ public final class InfoComposer {
                     ? "MAX_STRING_SIZE = EXTENDED: VARCHAR2 bis 32767 Bytes."
                     : "MAX_STRING_SIZE = STANDARD: VARCHAR2 höchstens 4000 Bytes, längere Texte als CLOB.");
         }
+        String nlsHint = nlsHint(nls, nlsSession);
+        if (nlsHint != null) {
+            hint(InfoDoc.Tone.PLAIN, nlsHint);
+        }
         if (major > 0) {
             List<String> v = new ArrayList<String>();
             if (major < 23) {
@@ -390,6 +415,53 @@ public final class InfoComposer {
             }
             hint(InfoDoc.Tone.PLAIN, "Oracle " + major + (v.isEmpty() ? "" : ": " + String.join("; ", v)) + ".");
         }
+    }
+
+    /**
+     * Hinweis, wenn die Sitzung andere NLS-Werte hat als die Datenbank: Literale dann nie implizit umwandeln.
+     * {@code null}, wenn nichts abweicht oder die Sitzungswerte fehlen.
+     */
+    static String nlsHint(Map<String, String> db, Map<String, String> session) {
+        List<String> diff = new ArrayList<String>();
+        boolean literals = false;
+        boolean sort = false;
+        String[][] keys = {{"NLS_DATE_FORMAT", "Datum"}, {"NLS_TIMESTAMP_FORMAT", "Zeitstempel"},
+            {"NLS_NUMERIC_CHARACTERS", null}, {"NLS_LANGUAGE", "Sprache"}, {"NLS_TERRITORY", "Gebiet"},
+            {"NLS_SORT", "Sortierung"}, {"NLS_COMP", "Vergleich"}};
+        for (String[] k : keys) {
+            String a = db.get(k[0]);
+            String b = session.get(k[0]);
+            if (a == null || b == null || a.equals(b)) {
+                continue;
+            }
+            if (k[1] == null) {
+                diff.add(decimal(b) + " statt " + decimal(a));
+            } else {
+                diff.add(k[1] + " " + b + " statt " + a);
+            }
+            literals |= k[0].equals("NLS_DATE_FORMAT") || k[0].equals("NLS_TIMESTAMP_FORMAT")
+                    || k[0].equals("NLS_NUMERIC_CHARACTERS");
+            sort |= k[0].equals("NLS_SORT") || k[0].equals("NLS_COMP");
+        }
+        if (diff.isEmpty()) {
+            return null;
+        }
+        StringBuilder s = new StringBuilder("NLS: Die Sitzung von Oracle_Developer weicht von der Datenbank ab (")
+                .append(String.join(", ", diff))
+                .append("); jeder Client bringt eigene Werte mit (JDBC nach der Java-Locale).");
+        if (literals) {
+            s.append(" Datum und Zahlen darum nie implizit umwandeln: DATE '2026-01-31', TIMESTAMP '2026-01-31 12:00:00',"
+                    + " TO_DATE/TO_CHAR mit Formatmaske, TO_NUMBER mit NLS-Parameter.");
+        }
+        if (sort) {
+            s.append(" ORDER BY über Text hängt an NLS_SORT – wo die Reihenfolge zählt, NLSSORT ausdrücklich angeben.");
+        }
+        return s.toString();
+    }
+
+    private static String decimal(String numericChars) {
+        return numericChars.startsWith(",") ? "Dezimalkomma" : numericChars.startsWith(".") ? "Dezimalpunkt"
+                : numericChars.isEmpty() ? "Dezimalzeichen" : "Dezimalzeichen „" + numericChars.charAt(0) + "“";
     }
 
     // ------------------------------------------------------------------ 3 Rechte
@@ -487,12 +559,16 @@ public final class InfoComposer {
         List<String[]> qt = new ArrayList<String[]>();
         String defTs = user == null ? null : v(user, 1);
         String defQuota = null;
+        List<String> systemQuota = new ArrayList<String>();
         for (String[] r : rows(d, opt.isOwn() ? "CI:quotas" : "CI:quotas_f")) {
             long max = InfoReader.n(v(r, 2));
             String limit = max < 0 ? "unbegrenzt" : mb(max);
             qt.add(new String[] {v(r, 0), mb(InfoReader.n(v(r, 1))), limit});
             if (v(r, 0) != null && v(r, 0).equals(defTs)) {
                 defQuota = limit;
+            }
+            if (SYSTEM_TABLESPACES.contains(v(r, 0)) && max != 0) {
+                systemQuota.add(v(r, 0) + " " + limit);
             }
         }
         table(out, Arrays.asList("Tablespace", "belegt", "Grenze"), qt, "keine Quotas eingetragen");
@@ -600,6 +676,49 @@ public final class InfoComposer {
                 }
             }
         }
+        String powerful = powerfulHint(opt.isOwn() ? sessionPrivs : directPrivs, directPrivs, roles, opt.isOwn());
+        if (powerful != null) {
+            hint(InfoDoc.Tone.WARN, powerful);
+        }
+        if (!systemQuota.isEmpty()) {
+            hint(InfoDoc.Tone.WARN, "Quota auch auf " + String.join(", ", systemQuota) + ": dort gehören keine"
+                    + " Anwendungsobjekte hin – in DDL keinen dieser Tablespaces angeben"
+                    + (defTs == null || SYSTEM_TABLESPACES.contains(defTs) ? "." : " (Standard ist " + defTs + ")."));
+        }
+    }
+
+    /**
+     * Hinweis auf weitreichende Systemrechte (Liste {@link #POWERFUL} und alles mit „ANY“). {@code effective} sind die
+     * wirksamen Rechte, {@code direct} die direkt vergebenen; beim fremden Schema sind beide gleich (nur direkt).
+     */
+    static String powerfulHint(Set<String> effective, Set<String> direct, Set<String> roles, boolean own) {
+        List<String> dir = new ArrayList<String>();
+        List<String> viaRole = new ArrayList<String>();
+        for (String p : new java.util.TreeSet<String>(effective)) {
+            if (p == null || !(POWERFUL.contains(p) || p.contains(" ANY "))) {
+                continue;
+            }
+            if (direct.contains(p)) {
+                dir.add(p);
+            } else {
+                viaRole.add(p);
+            }
+        }
+        if (dir.isEmpty() && viaRole.isEmpty()) {
+            return null;
+        }
+        List<String> parts = new ArrayList<String>();
+        if (!dir.isEmpty()) {
+            parts.add((own ? "direkt: " : "direkt vergeben: ") + limit(dir, 12));
+        }
+        if (!viaRole.isEmpty()) {
+            List<String> r = new ArrayList<String>(new java.util.TreeSet<String>(roles));
+            parts.add((r.size() == 1 ? "über Rolle " + r.get(0) : r.isEmpty() ? "über Rollen" : "über Rollen ("
+                    + limit(r, 4) + ")") + ": " + limit(viaRole, 12));
+        }
+        return "Weitreichende Rechte, die über ein Anwendungsschema hinausgehen – " + String.join("; ", parts)
+                + ". Skripte nicht darauf bauen: in einer anderen Umgebung fehlen sie meist"
+                + (roles.contains("DBA") ? " (Rolle DBA)." : ".");
     }
 
     // ------------------------------------------------------------------ 4 Objekte
@@ -1631,6 +1750,10 @@ public final class InfoComposer {
         if (!naming.isEmpty()) {
             hint(InfoDoc.Tone.PLAIN, "Namen: " + String.join(", ", naming) + ".");
         }
+        String sysNames = systemNamesHint(m.tables.values());
+        if (sysNames != null) {
+            hint(InfoDoc.Tone.PLAIN, sysNames);
+        }
         // Präfix der Tabellennamen
         Map<String, Integer> prefix = new HashMap<String, Integer>();
         for (String t : m.tables.keySet()) {
@@ -1645,28 +1768,9 @@ public final class InfoComposer {
             }
         }
         // gemeinsame Spalten
-        Map<String, Integer> common = new HashMap<String, Integer>();
-        for (InfoModel.Table t : m.tables.values()) {
-            for (InfoModel.Column c : t.columns) {
-                common.merge(c.name, 1, Integer::sum);
-            }
-        }
-        List<Map.Entry<String, Integer>> cs = new ArrayList<Map.Entry<String, Integer>>();
-        for (Map.Entry<String, Integer> e : common.entrySet()) {
-            if (n >= 3 && e.getValue() * 2 >= n) {
-                cs.add(e);
-            }
-        }
-        cs.sort((a, b) -> {
-            int c = Integer.compare(b.getValue(), a.getValue());
-            return c != 0 ? c : a.getKey().compareTo(b.getKey());
-        });
-        if (!cs.isEmpty()) {
-            List<String> s = new ArrayList<String>();
-            for (int i = 0; i < Math.min(8, cs.size()); i++) {
-                s.add(cs.get(i).getKey() + " (" + cs.get(i).getValue() + " von " + n + ")");
-            }
-            hint(InfoDoc.Tone.PLAIN, "Spalten, die in vielen Tabellen vorkommen: " + String.join(", ", s) + ".");
+        String common = commonColumnsHint(m.tables.values());
+        if (common != null) {
+            hint(InfoDoc.Tone.PLAIN, common);
         }
         // Kommentare
         int tc = 0;
@@ -1716,6 +1820,115 @@ public final class InfoComposer {
         if (!opt.isSamples()) {
             hint(InfoDoc.Tone.MUTED, "Aus den Tabellen wurde nichts gelesen; Werte und Codelisten sind daher nicht bekannt.");
         }
+    }
+
+    /**
+     * Spalten, die in mindestens der Hälfte der Tabellen vorkommen (ab drei Tabellen). Ein Fremdschlüssel auf die
+     * gleichnamige Spalte der Elterntabelle zählt nicht als gemeinsame Spalte – das ist die Beziehung selbst, die in
+     * Kapitel 6 steht. Ausnahme: Verweisen mindestens drei Tabellen so auf dieselbe Elterntabelle (etwa MANDANT_ID),
+     * ist das eine Konvention; dann steht die Spalte mit „Fremdschlüssel auf …“ da.
+     */
+    static String commonColumnsHint(java.util.Collection<InfoModel.Table> tables) {
+        int n = tables.size();
+        if (n < 3) {
+            return null;
+        }
+        Map<String, Integer> total = new HashMap<String, Integer>();
+        Map<String, Integer> plain = new HashMap<String, Integer>();
+        Map<String, Map<String, Integer>> parents = new HashMap<String, Map<String, Integer>>();
+        for (InfoModel.Table t : tables) {
+            Map<String, String> fkSame = new HashMap<String, String>();
+            for (InfoModel.Constraint c : t.constraints) {
+                if (!"R".equals(c.type) || c.columns == null || c.rColumns == null) {
+                    continue;
+                }
+                String[] mine = c.columns.split(",\\s*");
+                String[] theirs = c.rColumns.split(",\\s*");
+                for (int i = 0; i < mine.length && i < theirs.length; i++) {
+                    if (mine[i].equals(theirs[i])) {
+                        fkSame.put(mine[i], c.rTable);
+                    }
+                }
+            }
+            Set<String> seen = new HashSet<String>();
+            for (InfoModel.Column c : t.columns) {
+                if (!seen.add(c.name)) {
+                    continue;
+                }
+                total.merge(c.name, 1, Integer::sum);
+                String parent = fkSame.get(c.name);
+                if (parent == null) {
+                    plain.merge(c.name, 1, Integer::sum);
+                } else {
+                    parents.computeIfAbsent(c.name, k -> new HashMap<String, Integer>()).merge(parent, 1, Integer::sum);
+                }
+            }
+        }
+        List<String[]> found = new ArrayList<String[]>();
+        for (Map.Entry<String, Integer> e : total.entrySet()) {
+            if (e.getValue() * 2 < n) {
+                continue;
+            }
+            String col = e.getKey();
+            String parent = null;
+            int kids = 0;
+            for (Map.Entry<String, Integer> p : parents.getOrDefault(col, Collections.<String, Integer>emptyMap())
+                    .entrySet()) {
+                if (p.getValue() > kids) {
+                    kids = p.getValue();
+                    parent = p.getKey();
+                }
+            }
+            if (plain.getOrDefault(col, 0) >= 2) {
+                found.add(new String[] {col, String.valueOf(e.getValue()), null});
+            } else if (kids >= 3) {
+                found.add(new String[] {col, String.valueOf(e.getValue()), parent});
+            }
+        }
+        if (found.isEmpty()) {
+            return null;
+        }
+        found.sort((a, b) -> {
+            int c = Integer.compare(Integer.parseInt(b[1]), Integer.parseInt(a[1]));
+            return c != 0 ? c : a[0].compareTo(b[0]);
+        });
+        List<String> s = new ArrayList<String>();
+        for (int i = 0; i < Math.min(8, found.size()); i++) {
+            String[] f = found.get(i);
+            s.add(f[0] + " (" + f[1] + " von " + n + (f[2] == null ? "" : ", Fremdschlüssel auf " + f[2]) + ")");
+        }
+        return "Spalten, die in vielen Tabellen vorkommen: " + String.join(", ", s) + ".";
+    }
+
+    /**
+     * Constraints mit vom System vergebenen Namen (SYS_C…): diese Namen sind in jeder Datenbank andere.
+     * {@code null}, wenn alle Constraints eigene Namen haben.
+     */
+    static String systemNamesHint(java.util.Collection<InfoModel.Table> tables) {
+        int all = 0;
+        List<String> sys = new ArrayList<String>();
+        for (InfoModel.Table t : tables) {
+            for (InfoModel.Constraint c : t.constraints) {
+                if (c.isNotNullCheck() || c.type == null || "PURC".indexOf(c.type) < 0 || c.type.length() != 1) {
+                    continue;
+                }
+                all++;
+                if ("GENERATED NAME".equals(c.generated)) {
+                    sys.add(t.name + " (" + c.typeLabel() + ")");
+                }
+            }
+        }
+        if (sys.isEmpty()) {
+            return null;
+        }
+        String rule = " Diese Namen sind in jeder Datenbank andere – in Skripten Constraints nicht über den Namen"
+                + " ansprechen; neue Constraints mit Namen anlegen (CONSTRAINT <name> PRIMARY KEY …).";
+        if (sys.size() == all) {
+            return "Constraints ohne eigene Namen: " + (all == 1 ? "der einzige trägt" : "alle " + all + " tragen")
+                    + " Systemnamen (SYS_C…)." + rule;
+        }
+        return "Constraints mit Systemnamen (SYS_C…): " + sys.size() + " von " + all + " – " + limit(sys, 6) + "."
+                + rule;
     }
 
     /**

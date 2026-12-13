@@ -215,7 +215,7 @@ public final class Phase30Check {
             return;
         }
         note(run.data.getStatements() + " Anweisungen in " + (System.currentTimeMillis() - t0) + " ms");
-        timings(run.data);
+        timings(run.data, new File(dir, "Zeiten " + owner + ".txt"));
         InfoDoc doc = InfoComposer.compose(run.data, opt, -1);
         long tokens = InfoMarkdown.tokens(InfoMarkdown.render(doc));
         doc = InfoComposer.compose(run.data, opt, tokens);
@@ -307,6 +307,37 @@ public final class Phase30Check {
         check("Lesbarkeit von DBA_TABLES wie im eigenen Versuch (" + (dba.error == null ? "lesbar" : "nicht lesbar") + ")",
                 text.contains("| DBA_TABLES | " + (dba.error == null ? "ja |" : "nein (")));
 
+        // Hinweise aus Nachtrag 30b
+        String hintText = section(text, "\n### Hinweise für Claude\n");
+        List<String> strong = new ArrayList<String>();
+        for (String p : sp) {
+            if (InfoComposer.POWERFUL.contains(p) || p.contains(" ANY ")) {
+                strong.add(p);
+            }
+        }
+        check("Hinweis „Weitreichende Rechte“ genau dann, wenn SESSION_PRIVS solche hat (" + strong.size() + ")",
+                strong.isEmpty() != hintText.contains("Weitreichende Rechte"));
+        List<String> sysQuota = names(runner, "SELECT tablespace_name FROM user_ts_quotas"
+                + " WHERE tablespace_name IN ('SYSTEM', 'SYSAUX') AND max_bytes <> 0");
+        check("Hinweis „Quota auch auf SYSTEM/SYSAUX“ genau dann, wenn eingetragen " + sysQuota,
+                sysQuota.isEmpty() != hintText.contains("Quota auch auf"));
+        List<String> nlsDiff = names(runner, "SELECT d.parameter FROM nls_database_parameters d"
+                + " JOIN nls_session_parameters s ON s.parameter = d.parameter"
+                + " WHERE d.parameter IN ('NLS_DATE_FORMAT', 'NLS_TIMESTAMP_FORMAT', 'NLS_NUMERIC_CHARACTERS',"
+                + " 'NLS_LANGUAGE', 'NLS_TERRITORY', 'NLS_SORT', 'NLS_COMP') AND s.value <> d.value");
+        check("Hinweis „NLS: Die Sitzung … weicht ab“ genau dann, wenn NLS abweicht " + nlsDiff,
+                nlsDiff.isEmpty() != hintText.contains("NLS: Die Sitzung"));
+        List<String> sysNamed = names(runner, "SELECT c.constraint_name FROM user_constraints c"
+                + " JOIN user_tables t ON t.table_name = c.table_name"
+                + " WHERE c.generated = 'GENERATED NAME' AND c.constraint_type IN ('P', 'U', 'R')"
+                + " AND t.secondary = 'N' AND t.nested = 'NO' AND t.dropped = 'NO'"
+                + " AND t.table_name NOT LIKE 'MDRT\\_%$' ESCAPE '\\' AND t.table_name NOT LIKE 'MDXT\\_%$' ESCAPE '\\'"
+                + " AND t.table_name NOT IN (SELECT mview_name FROM user_mviews)");
+        if (!sysNamed.isEmpty()) {
+            check("Hinweis „Systemnamen (SYS_C…)“ steht da (" + sysNamed.size() + " PK/UK/FK mit Systemnamen)",
+                    hintText.contains("Systemnamen (SYS_C…)"));
+        }
+
         // Spatial und Text
         Answer geo = query(runner, "SELECT table_name, column_name FROM user_sdo_geom_metadata ORDER BY 1, 2");
         if (geo.rows == null) {
@@ -370,8 +401,12 @@ public final class Phase30Check {
         }
     }
 
-    /** Die langsamsten Abfragen und die Summen je Gruppe (DDL, Sichtprüfungen), für die nächste Verbesserung. */
-    private static void timings(InfoReader.Data data) {
+    /**
+     * Die langsamsten Abfragen und die Summen je Gruppe (DDL, Sichtprüfungen), für die nächste Verbesserung; dazu alle
+     * Zeiten in {@code file} (absteigend, mit Zahl der Aufrufe), damit Claude sie direkt lesen kann.
+     */
+    private static void timings(InfoReader.Data data, File file) {
+        writeTimings(data, file);
         java.util.Map<String, Long> groups = new java.util.TreeMap<String, Long>();
         java.util.Map<String, Integer> sizes = new java.util.TreeMap<String, Integer>();
         List<java.util.Map.Entry<String, Long>> single = new ArrayList<java.util.Map.Entry<String, Long>>();
@@ -400,6 +435,33 @@ public final class Phase30Check {
         }
     }
 
+    /** Alle Zeiten je Marke als Textdatei: Dauer, Aufrufe, Marke; oben die Summen. */
+    private static void writeTimings(InfoReader.Data data, File file) {
+        List<java.util.Map.Entry<String, Long>> all = new ArrayList<java.util.Map.Entry<String, Long>>(
+                data.getTimings().entrySet());
+        all.sort((a, b) -> Long.compare(b.getValue(), a.getValue()));
+        long total = 0;
+        for (java.util.Map.Entry<String, Long> e : all) {
+            total += e.getValue();
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("# Zeiten der Claude-Info, ").append(new java.util.Date()).append('\n');
+        sb.append("# Lesen gesamt ").append(data.getMillis()).append(" ms, davon in Abfragen ").append(total)
+                .append(" ms; ").append(data.getStatements()).append(" Anweisungen; DDL: ")
+                .append(data.getDdlNote()).append('\n');
+        sb.append("#      ms  Aufrufe  Marke\n");
+        for (java.util.Map.Entry<String, Long> e : all) {
+            Integer c = data.getCalls().get(e.getKey());
+            sb.append(String.format("%8d  %7d  %s%n", e.getValue(), c == null ? 1 : c, e.getKey()));
+        }
+        try {
+            Files.write(file.toPath(), sb.toString().getBytes(StandardCharsets.UTF_8));
+            note("Alle Zeiten: " + file);
+        } catch (java.io.IOException ex) {
+            note("Zeiten nicht geschrieben: " + ex.getMessage());
+        }
+    }
+
     // ------------------------------------------------------------------ fremdes Schema
 
     private static void foreign(SqlRunner runner, OraSession session, String owner, String wanted, File dir)
@@ -422,7 +484,7 @@ public final class Phase30Check {
         if (run.data == null) {
             return;
         }
-        timings(run.data);
+        timings(run.data, new File(dir, "Zeiten " + other + ".txt"));
         InfoDoc doc = InfoComposer.compose(run.data, opt, -1);
         File md = new File(dir, "Claude-Info " + other + ".md");
         InfoMarkdown.write(doc, md);

@@ -63,6 +63,14 @@ public final class InfoReader {
         long millis;
         /** Dauer je Marke in Millisekunden (gleiche Marken zusammengezählt). */
         final Map<String, Long> timings = new LinkedHashMap<String, Long>();
+        /** Zahl der Aufrufe je Marke. */
+        final Map<String, Integer> calls = new LinkedHashMap<String, Integer>();
+
+        void time(String tag, long t0) {
+            String k = tag == null ? "?" : tag;
+            timings.merge(k, (System.nanoTime() - t0) / 1000000L, Long::sum);
+            calls.merge(k, 1, Integer::sum);
+        }
 
         /** Ergebnis einer Marke; {@code null}, wenn die Abfrage nicht lief. */
         public Result get(String tag) {
@@ -80,6 +88,8 @@ public final class InfoReader {
         public long getMillis() { return millis; }
         /** Dauer je Marke in Millisekunden, z. B. {@code CI:columns} oder {@code CI:ddl:TABLE:HAFEN}. */
         public Map<String, Long> getTimings() { return timings; }
+        /** Zahl der Aufrufe je Marke (gleiche Schlüssel wie {@link #getTimings()}). */
+        public Map<String, Integer> getCalls() { return calls; }
     }
 
     /** Wie groß das Schema ist, für die Schätzung im Dialog. */
@@ -382,7 +392,7 @@ public final class InfoReader {
                 data.ddlNote = "einzeln mit GET_DDL (Massenabruf " + type + " scheiterte: " + ex + ")";
                 return null;
             } finally {
-                data.timings.merge("CI:ddlbulk:" + type, (System.nanoTime() - t0) / 1000000L, Long::sum);
+                data.time("CI:ddlbulk:" + type, t0);
             }
             if (all == null) {
                 continue;
@@ -486,8 +496,7 @@ public final class InfoReader {
         } catch (RuntimeException ex) {
             return new Result(null, ex.getClass().getSimpleName() + ": " + ex.getMessage());
         } finally {
-            String tag = InfoSource.tag(sql);
-            data.timings.merge(tag == null ? "?" : tag, (System.nanoTime() - t0) / 1000000L, Long::sum);
+            data.time(InfoSource.tag(sql), t0);
         }
     }
 

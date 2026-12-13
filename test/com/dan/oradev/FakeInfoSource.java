@@ -48,6 +48,13 @@ final class FakeInfoSource implements InfoSource {
         demo();
     }
 
+    /** {@code false}: leer, ohne das DEMO-Schema – unbekannte Marken liefern leere Ergebnisse. */
+    FakeInfoSource(boolean withDemo) {
+        if (withDemo) {
+            demo();
+        }
+    }
+
     void onCols(String tag, String[] cols, String[]... rows) {
         answers.put(tag, new Rows(Arrays.asList(cols), Arrays.asList(rows)));
         errors.remove(tag);
@@ -319,13 +326,13 @@ final class FakeInfoSource implements InfoSource {
         on("CI:ctxstop", new String[] {"KUESTE_STOP", "BASIC", "12"});
     }
 
-    private static String[] col(String table, int id, String name, String type, String typeOwner, String charLen,
+    static String[] col(String table, int id, String name, String type, String typeOwner, String charLen,
             String charUsed, String prec, String scale, String len, String nullable, String comment, String def) {
         return new String[] {table, String.valueOf(id), name, type, typeOwner, charLen, charUsed, prec, scale, len,
             nullable, "NO", "NO", "NO", comment, def};
     }
 
-    private static String[] cons(String table, String name, String type, String cols, String rOwner, String rTable,
+    static String[] cons(String table, String name, String type, String cols, String rOwner, String rTable,
             String rCols, String deleteRule, String index, String condition) {
         return new String[] {table, name, type, cols, rOwner, rTable, rCols, deleteRule, "ENABLED", "VALIDATED",
             "NOT DEFERRABLE", "IMMEDIATE", name.startsWith("SYS_") ? "GENERATED NAME" : "USER NAME", index, condition};

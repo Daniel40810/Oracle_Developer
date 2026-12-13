@@ -112,6 +112,7 @@ public final class Phase30SmokeTest {
             testLossless(home);
             testOptions();
             testForeign();
+            testHints30b();
             testCancel();
             testDialog(home);
             if (GraphicsEnvironment.isHeadless()) {
@@ -565,6 +566,160 @@ public final class Phase30SmokeTest {
     }
 
     // ------------------------------------------------------------------ Abbruch
+
+    // ------------------------------------------------------------------ Nachtrag 30b
+
+    /** Schema wie ALDI: vier Tabellen, Fremdschlüssel auf gleichnamige Spalten, nur Systemnamen. */
+    private static FakeInfoSource aldi() {
+        FakeInfoSource s = new FakeInfoSource(false);
+        s.on("CI:env", new String[] {"ALDI", "ALDI", "PDBORCL", "PDBORCL", "pdborcl", "orcl", "2026-12-13 22:47:59",
+            "Europe/Berlin", "Europe/Berlin"});
+        s.on("CI:version", new String[] {"Oracle Database 21c Enterprise Edition", "21.3.0.0.0", "Production"});
+        s.on("CI:nls", new String[] {"NLS_CHARACTERSET", "AL32UTF8", null},
+                new String[] {"NLS_COMP", "BINARY", "BINARY"},
+                new String[] {"NLS_DATE_FORMAT", "DD-MON-RR", "DD.MM.RR"},
+                new String[] {"NLS_LANGUAGE", "AMERICAN", "GERMAN"},
+                new String[] {"NLS_LENGTH_SEMANTICS", "BYTE", "BYTE"},
+                new String[] {"NLS_NUMERIC_CHARACTERS", ".,", ",."},
+                new String[] {"NLS_SORT", "BINARY", "GERMAN"});
+        s.on("CI:user", new String[] {"ALDI", "USERS", "TEMP", "2026-07-02", "OPEN"});
+        s.on("CI:sysprivs", new String[] {"CREATE ANY TRIGGER", "NO"}, new String[] {"CREATE ANY TYPE", "NO"},
+                new String[] {"CREATE TRIGGER", "NO"}, new String[] {"CREATE TYPE", "NO"});
+        String[] sess = {"ALTER ANY SEQUENCE", "CREATE ANY TRIGGER", "CREATE ANY TYPE", "CREATE JOB",
+            "CREATE MATERIALIZED VIEW", "CREATE PROCEDURE", "CREATE SEQUENCE", "CREATE SESSION", "CREATE SYNONYM",
+            "CREATE TABLE", "CREATE TRIGGER", "CREATE TYPE", "CREATE USER", "CREATE VIEW", "SET CONTAINER"};
+        String[][] sp = new String[sess.length][];
+        for (int i = 0; i < sess.length; i++) {
+            sp[i] = new String[] {sess[i]};
+        }
+        s.on("CI:sessprivs", sp);
+        s.on("CI:roles", new String[] {"DB_CONNECT", "NO", "YES"});
+        s.on("CI:sessroles", new String[] {"DB_CONNECT"});
+        s.on("CI:quotas", new String[] {"SYSAUX", "0", "-1"}, new String[] {"SYSTEM", "0", "-1"},
+                new String[] {"USERS", "655360", "-1"});
+        s.on("CI:tables",
+                new String[] {"ITEM_CATEGORIES", "10", "2026-07-03 06:00", "NO", "NO", null, "N", null, "USERS",
+                    "DISABLED", null, null},
+                new String[] {"LIST_ITEMS", "18", "2026-07-03 06:00", "NO", "NO", null, "N", null, "USERS",
+                    "DISABLED", null, null},
+                new String[] {"PRODUCTS", "31", "2026-07-03 06:00", "NO", "NO", null, "N", null, "USERS",
+                    "DISABLED", null, null},
+                new String[] {"SHOPPING_LISTS", "5", "2026-07-03 06:00", "NO", "NO", null, "N", null, "USERS",
+                    "DISABLED", null, null});
+        s.on("CI:columns",
+                FakeInfoSource.col("ITEM_CATEGORIES", 1, "CATEGORY_ID", "NUMBER", null, null, null, null, null, "22", "N",
+                        null, null),
+                FakeInfoSource.col("ITEM_CATEGORIES", 2, "CATEGORY_NAME", "VARCHAR2", null, "50", "B", null, null, "50",
+                        "N", null, null),
+                FakeInfoSource.col("LIST_ITEMS", 1, "ITEM_ID", "NUMBER", null, null, null, null, null, "22", "N", null,
+                        null),
+                FakeInfoSource.col("LIST_ITEMS", 2, "LIST_ID", "NUMBER", null, null, null, null, null, "22", "N", null,
+                        null),
+                FakeInfoSource.col("LIST_ITEMS", 3, "PRODUCT_ID", "NUMBER", null, null, null, null, null, "22", "N", null,
+                        null),
+                FakeInfoSource.col("LIST_ITEMS", 4, "NOTES", "VARCHAR2", null, "500", "B", null, null, "500", "Y", null,
+                        null),
+                FakeInfoSource.col("PRODUCTS", 1, "PRODUCT_ID", "NUMBER", null, null, null, null, null, "22", "N", null,
+                        null),
+                FakeInfoSource.col("PRODUCTS", 2, "CATEGORY_ID", "NUMBER", null, null, null, null, null, "22", "N", null,
+                        null),
+                FakeInfoSource.col("PRODUCTS", 3, "NOTES", "VARCHAR2", null, "500", "B", null, null, "500", "Y", null,
+                        null),
+                FakeInfoSource.col("SHOPPING_LISTS", 1, "LIST_ID", "NUMBER", null, null, null, null, null, "22", "N", null,
+                        null),
+                FakeInfoSource.col("SHOPPING_LISTS", 2, "STATUS", "VARCHAR2", null, "20", "B", null, null, "20", "Y", null,
+                        "'ACTIVE'"));
+        s.on("CI:constraints",
+                FakeInfoSource.cons("ITEM_CATEGORIES", "SYS_C0014868", "P", "CATEGORY_ID", null, null, null, null,
+                        "SYS_C0014868", null),
+                FakeInfoSource.cons("ITEM_CATEGORIES", "SYS_C0014869", "U", "CATEGORY_NAME", null, null, null, null,
+                        "SYS_C0014869", null),
+                FakeInfoSource.cons("ITEM_CATEGORIES", "SYS_C0014867", "C", "CATEGORY_NAME", null, null, null, null, null,
+                        "\"CATEGORY_NAME\" IS NOT NULL"),
+                FakeInfoSource.cons("LIST_ITEMS", "SYS_C0014881", "P", "ITEM_ID", null, null, null, null, "SYS_C0014881",
+                        null),
+                FakeInfoSource.cons("LIST_ITEMS", "SYS_C0014882", "R", "LIST_ID", "ALDI", "SHOPPING_LISTS", "LIST_ID",
+                        "NO ACTION", null, null),
+                FakeInfoSource.cons("LIST_ITEMS", "SYS_C0014883", "R", "PRODUCT_ID", "ALDI", "PRODUCTS", "PRODUCT_ID",
+                        "NO ACTION", null, null),
+                FakeInfoSource.cons("PRODUCTS", "SYS_C0014872", "P", "PRODUCT_ID", null, null, null, null, "SYS_C0014872",
+                        null),
+                FakeInfoSource.cons("PRODUCTS", "SYS_C0014874", "R", "CATEGORY_ID", "ALDI", "ITEM_CATEGORIES",
+                        "CATEGORY_ID", "NO ACTION", null, null),
+                FakeInfoSource.cons("SHOPPING_LISTS", "SYS_C0014876", "P", "LIST_ID", null, null, null, null,
+                        "SYS_C0014876", null),
+                FakeInfoSource.cons("SHOPPING_LISTS", "SYS_C0014875", "C", "STATUS", null, null, null, null, null,
+                        "STATUS IN ('ACTIVE', 'COMPLETED', 'ARCHIVED')"));
+        return s;
+    }
+
+    private static void testHints30b() throws Exception {
+        System.out.println("Nachtrag 30b: Hinweise");
+        FakeInfoSource s = aldi();
+        InfoOptions o = new InfoOptions("ALDI", true).setProfileName("ALDI");
+        List<String> hs = hints(compose(InfoReader.read(s, o, null, null), o));
+        check("Fremdschlüssel-Paare zählen nicht als gemeinsame Spalten, NOTES schon",
+                hint(hs, "Spalten, die in vielen Tabellen vorkommen: NOTES (2 von 4).") && !hint(hs, "CATEGORY_ID (")
+                && !hint(hs, "LIST_ID (") && !hint(hs, "PRODUCT_ID ("));
+        check("Systemnamen: alle 9 Constraints (NOT NULL nicht mitgezählt)",
+                hint(hs, "Constraints ohne eigene Namen: alle 9 tragen Systemnamen (SYS_C…).")
+                && hint(hs, "nicht über den Namen ansprechen"));
+        check("Weitreichende Rechte: direkt und über Rolle getrennt",
+                hint(hs, "Weitreichende Rechte, die über ein Anwendungsschema hinausgehen – direkt: CREATE ANY TRIGGER,"
+                        + " CREATE ANY TYPE; über Rolle DB_CONNECT: ALTER ANY SEQUENCE, CREATE USER, SET CONTAINER."));
+        check("Quota auf SYSTEM und SYSAUX als Warnung, mit Standard-Tablespace",
+                hint(hs, "Quota auch auf SYSAUX unbegrenzt, SYSTEM unbegrenzt: dort gehören keine Anwendungsobjekte hin")
+                && hint(hs, "(Standard ist USERS)."));
+        check("NLS: Abweichungen genannt, Literale und Sortierung erklärt",
+                hint(hs, "NLS: Die Sitzung von Oracle_Developer weicht von der Datenbank ab (Datum DD.MM.RR statt"
+                        + " DD-MON-RR, Dezimalkomma statt Dezimalpunkt, Sprache GERMAN statt AMERICAN, Sortierung GERMAN"
+                        + " statt BINARY)") && hint(hs, "DATE '2026-01-31'") && hint(hs, "NLSSORT"));
+        int iRights = -1;
+        int iNls = -1;
+        int iNames = -1;
+        for (int i = 0; i < hs.size(); i++) {
+            iRights = hs.get(i).startsWith("Weitreichende") ? i : iRights;
+            iNls = hs.get(i).startsWith("NLS:") ? i : iNls;
+            iNames = hs.get(i).startsWith("Constraints ohne eigene Namen") ? i : iNames;
+        }
+        check("Gruppen: Rechte vor Umgebung vor Konventionen", iRights >= 0 && iRights < iNls && iNls < iNames);
+
+        // Konvention über Fremdschlüssel (MANDANT_ID aus drei Tabellen)
+        FakeInfoSource m = new FakeInfoSource(false);
+        m.on("CI:tables",
+                new String[] {"MANDANT", "3", null, "NO", "NO", null, "N", null, "USERS", "DISABLED", null, null},
+                new String[] {"AUFTRAG", "3", null, "NO", "NO", null, "N", null, "USERS", "DISABLED", null, null},
+                new String[] {"KUNDE", "3", null, "NO", "NO", null, "N", null, "USERS", "DISABLED", null, null},
+                new String[] {"LAGER", "3", null, "NO", "NO", null, "N", null, "USERS", "DISABLED", null, null});
+        List<String[]> cols = new ArrayList<String[]>();
+        List<String[]> cons = new ArrayList<String[]>();
+        cons.add(FakeInfoSource.cons("MANDANT", "PK_MANDANT", "P", "MANDANT_ID", null, null, null, null, "PK_MANDANT",
+                null));
+        for (String t : new String[] {"MANDANT", "AUFTRAG", "KUNDE", "LAGER"}) {
+            cols.add(FakeInfoSource.col(t, 1, "MANDANT_ID", "NUMBER", null, null, null, null, null, "22", "N", null,
+                    null));
+            if (!t.equals("MANDANT")) {
+                cons.add(FakeInfoSource.cons(t, "FK_" + t + "_MANDANT", "R", "MANDANT_ID", "X", "MANDANT", "MANDANT_ID",
+                        "NO ACTION", null, null));
+            }
+        }
+        m.on("CI:columns", cols.toArray(new String[0][]));
+        m.on("CI:constraints", cons.toArray(new String[0][]));
+        InfoOptions mo = new InfoOptions("X", true);
+        List<String> mh = hints(compose(InfoReader.read(m, mo, null, null), mo));
+        check("Fremdschlüssel aus drei Tabellen auf dieselbe Eltern: als Konvention genannt",
+                hint(mh, "MANDANT_ID (4 von 4, Fremdschlüssel auf MANDANT)"));
+        check("Ohne Systemnamen, Rechte, Quota und NLS: keine dieser Hinweise", !hint(mh, "Systemnamen")
+                && !hint(mh, "Weitreichende") && !hint(mh, "Quota auch auf") && !hint(mh, "NLS:"));
+
+        // DEMO: nur der NLS-Hinweis kommt hinzu
+        FakeInfoSource demo = new FakeInfoSource();
+        List<String> dh = hints(compose(InfoReader.read(demo, own(), null, null), own()));
+        check("DEMO: NLS-Hinweis (Dezimalkomma), keine Systemnamen (nur NOT NULL), keine weitreichenden Rechte",
+                hint(dh, "NLS: Die Sitzung von Oracle_Developer weicht von der Datenbank ab (Dezimalkomma statt"
+                        + " Dezimalpunkt)") && !hint(dh, "NLSSORT") && !hint(dh, "Systemnamen")
+                && !hint(dh, "Weitreichende") && hint(dh, "ERSTELLT_AM (3 von 4)"));
+    }
 
     private static void testCancel() throws Exception {
         System.out.println("Abbruch");
