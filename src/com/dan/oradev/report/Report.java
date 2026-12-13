@@ -1,5 +1,6 @@
 package com.dan.oradev.report;
 
+import com.dan.oradev.sql.Cell;
 import com.dan.oradev.sql.RunListener;
 
 import java.util.ArrayList;
@@ -37,23 +38,25 @@ public final class Report {
         NOTE
     }
 
-    /** Eine Ergebnistabelle; {@code null} in einer Zeile heißt NULL. */
+    /**
+     * Eine Ergebnistabelle. Sie hält die Zellen des Ergebnisses (unveränderlich, darum auch auf dem Thread des
+     * Schreibers sicher); {@link #getRows()} liefert dieselben Werte als Text, {@code null} heißt NULL.
+     */
     public static final class Table {
         private final List<String> columns;
         private final List<String> types;
         private final boolean[] numeric;
-        private final List<String[]> rows;
-        private final boolean[][] numberCells;
+        private final List<Cell[]> cells;
         private final int available;
         private final boolean more;
+        private volatile List<String[]> rows;
 
-        Table(List<String> columns, List<String> types, boolean[] numeric, List<String[]> rows, boolean[][] numberCells,
-                int available, boolean more) {
+        Table(List<String> columns, List<String> types, boolean[] numeric, List<Cell[]> cells, int available,
+                boolean more) {
             this.columns = Collections.unmodifiableList(new ArrayList<String>(columns));
             this.types = Collections.unmodifiableList(new ArrayList<String>(types));
             this.numeric = numeric.clone();
-            this.rows = Collections.unmodifiableList(rows);
-            this.numberCells = numberCells;
+            this.cells = Collections.unmodifiableList(cells);
             this.available = available;
             this.more = more;
         }
@@ -62,18 +65,47 @@ public final class Report {
         public List<String> getTypes() { return types; }
         /** {@code true} für Spalten, deren Werte Zahlen sind (rechtsbündig). */
         public boolean isNumeric(int column) { return numeric[column]; }
-        public List<String[]> getRows() { return rows; }
+
+        /** Die Werte als Text, {@code null} für NULL. */
+        public List<String[]> getRows() {
+            List<String[]> r = rows;
+            if (r == null) {
+                List<String[]> out = new ArrayList<String[]>(cells.size());
+                int n = columns.size();
+                for (Cell[] row : cells) {
+                    String[] t = new String[n];
+                    for (int k = 0; k < n; k++) {
+                        Cell c = k < row.length ? row[k] : null;
+                        t[k] = c == null || c.isNull() ? null : c.getText();
+                    }
+                    out.add(t);
+                }
+                r = Collections.unmodifiableList(out);
+                rows = r;
+            }
+            return r;
+        }
+
+        /** Zahl der Zeilen in der Tabelle (höchstens die Grenze des Formats). */
+        public int size() { return cells.size(); }
+
+        /** Die Zelle oder {@link Cell#NULL}. */
+        public Cell getCell(int row, int column) {
+            Cell[] r = cells.get(row);
+            Cell c = column < r.length ? r[column] : null;
+            return c == null ? Cell.NULL : c;
+        }
+
         /** {@code true}, wenn die Zelle eine Zahl ist. */
         public boolean isNumber(int row, int column) {
-            return numberCells != null && row >= 0 && column >= 0 && row < numberCells.length && column < numberCells[row].length
-                    && numberCells[row][column];
+            return row >= 0 && column >= 0 && row < cells.size() && getCell(row, column).getKind() == Cell.Kind.NUMBER;
         }
-        /** Geladene Zeilen (die Tabelle zeigt höchstens die ersten davon, siehe {@link #getRows()}). */
+        /** Geladene Zeilen (die Tabelle zeigt höchstens die ersten davon, siehe {@link #size()}). */
         public int getAvailable() { return available; }
         /** {@code true}, wenn die Datenbank weitere Zeilen hatte, die nicht geladen wurden. */
         public boolean hasMore() { return more; }
         /** {@code true}, wenn nicht alle geladenen Zeilen in der Tabelle stehen. */
-        public boolean isShortened() { return rows.size() < available; }
+        public boolean isShortened() { return cells.size() < available; }
     }
 
     /** Ein Eintrag eines Kapitels. */

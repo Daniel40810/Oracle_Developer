@@ -32,7 +32,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 
 /**
- * Fragt ab, wie ein Bericht entstehen soll: Titel, Format (PDF oder HTML),
+ * Fragt ab, wie ein Bericht entstehen soll: Titel, Format (PDF, HTML oder Excel),
  * Umfang, Seitenformat, Zieldatei und ob er danach geöffnet wird.
  */
 public final class ExportDialog {
@@ -40,7 +40,8 @@ public final class ExportDialog {
     /** Ausgabeformat. */
     public enum Format {
         PDF("PDF", "pdf", "PDF-Dokument"),
-        HTML("HTML", "html", "HTML-Seite");
+        HTML("HTML", "html", "HTML-Seite"),
+        XLSX("Excel", "xlsx", "Excel-Arbeitsmappe");
 
         private final String label;
         private final String extension;
@@ -264,10 +265,10 @@ public final class ExportDialog {
         orientationLabel.setEnabled(pdf);
     }
 
-    /** Ersetzt die Endung .pdf/.html/.htm bzw. hängt die passende an. */
+    /** Ersetzt die Endung .pdf/.html/.htm/.xlsx bzw. hängt die passende an. */
     public static String withExtension(String path, Format f) {
         String lower = path.toLowerCase(Locale.ROOT);
-        for (String ext : new String[] {".pdf", ".html", ".htm"}) {
+        for (String ext : new String[] {".pdf", ".html", ".htm", ".xlsx"}) {
             if (lower.endsWith(ext)) {
                 return path.substring(0, path.length() - ext.length()) + "." + f.getExtension();
             }

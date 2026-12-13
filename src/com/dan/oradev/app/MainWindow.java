@@ -625,9 +625,9 @@ public final class MainWindow implements ConnectionsView.Actions {
         neu("sheet.exportOutput", "Datei", "Ausgabe exportieren …", "ctrl P", () -> {
             openView(WorksheetManager.VIEW_OUTPUT);
             sheets.exportOutput();
-        }).hilfe("Die Läufe der Ausgabe als Bericht: PDF oder HTML, je Anweisung SQL, Ergebnis, Meldungen und Fehler");
+        }).hilfe("Die Läufe der Ausgabe als Bericht: PDF, HTML oder Excel, je Anweisung SQL, Ergebnis, Meldungen und Fehler");
         neu("sheet.exportResult", "Datei", "Ergebnis exportieren …", null, sheets::exportResult)
-                .hilfe("Das Ergebnis im Grid als Bericht: PDF oder HTML, Tabellenkopf auf jeder Seite");
+                .hilfe("Das Ergebnis im Grid als Bericht: PDF, HTML oder Excel-Mappe mit echten Zahlen und Datumswerten");
         neu("app.exit", "Datei", "Beenden", null, () -> {
             shutdown();
             frame.dispose();
@@ -2078,7 +2078,10 @@ public final class MainWindow implements ConnectionsView.Actions {
         if (tasten != null) {
             tasten.abmelden();
         }
-        if (palette != null) {
+        if (palette != null && javax.swing.SwingUtilities.isEventDispatchThread()) {
+            // Nur auf dem EDT: Außerhalb wartet dispose() auf den EDT. Im Shutdown-Hook kann der unter Windows in der
+            // Eingabemethode hängen (WInputMethod.getOpenStatus) – dann warteten Hook und Programmende ewig. Der
+            // Prozess endet dort ohnehin, die Palette muss nicht geschlossen werden.
             palette.dispose();
         }
     }

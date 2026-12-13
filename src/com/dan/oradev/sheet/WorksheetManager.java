@@ -154,7 +154,7 @@ public final class WorksheetManager {
             }
         });
         resultView.addFooterButton("Exportieren …", this::exportResult)
-                .setToolTipText("Das Ergebnis als Bericht speichern (PDF oder HTML)");
+                .setToolTipText("Das Ergebnis als Bericht speichern (PDF, HTML oder Excel)");
         dock.addDockListener(new DockListener() {
             @Override
             public void viewClosed(DockView view, DockZone zone) {

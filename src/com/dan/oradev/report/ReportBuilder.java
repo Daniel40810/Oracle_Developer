@@ -43,6 +43,14 @@ public final class ReportBuilder {
      * @param accent   Akzentfarbe als #RRGGBB (für HTML)
      */
     public static Report ofRuns(String title, List<RunRecord> runs, String scope, long now, String accent) {
+        return ofRuns(title, runs, scope, now, accent, MAX_TABLE_ROWS);
+    }
+
+    /**
+     * Wie {@link #ofRuns(String, List, String, long, String)}, mit eigener Grenze für die Zeilen je Tabelle
+     * (Excel fasst mehr als PDF und HTML).
+     */
+    public static Report ofRuns(String title, List<RunRecord> runs, String scope, long now, String accent, int maxRows) {
         Report r = new Report();
         r.title = title == null || title.trim().isEmpty() ? "Ausgabe" : title.trim();
         r.exportedAt = now;
@@ -72,7 +80,7 @@ public final class ReportBuilder {
         int runNo = 0;
         for (RunRecord run : runs) {
             runNo++;
-            Report.Chapter ch = chapter(run, runNo, runs.size() > 1);
+            Report.Chapter ch = chapter(run, runNo, runs.size() > 1, maxRows);
             r.chapters.add(ch);
         }
         for (Report.Entry e : r.statements()) {
@@ -105,7 +113,7 @@ public final class ReportBuilder {
         return r;
     }
 
-    private static Report.Chapter chapter(RunRecord run, int runNo, boolean several) {
+    private static Report.Chapter chapter(RunRecord run, int runNo, boolean several, int maxRows) {
         Report.Chapter ch = new Report.Chapter();
         ch.anchor = "lauf-" + runNo;
         if (several) {
@@ -134,7 +142,7 @@ public final class ReportBuilder {
                 continue;
             }
             n++;
-            ch.entries.add(statement(s, run, runNo, n, several));
+            ch.entries.add(statement(s, run, runNo, n, several, maxRows));
         }
         for (RunRecord.Message m : run.getMessages()) {
             ch.entries.add(note(m));
@@ -155,7 +163,8 @@ public final class ReportBuilder {
         return e;
     }
 
-    private static Report.Entry statement(RunRecord.Step s, RunRecord run, int runNo, int n, boolean several) {
+    private static Report.Entry statement(RunRecord.Step s, RunRecord run, int runNo, int n, boolean several,
+            int maxRows) {
         Report.Entry e = new Report.Entry(Report.EntryType.STATEMENT);
         e.id = "a" + runNo + "-" + n;
         e.label = several ? runNo + "." + n : String.valueOf(n);
@@ -179,7 +188,7 @@ public final class ReportBuilder {
             e.errorDetails.addAll(s.getErrorDetails());
         }
         if (s.getResult() != null) {
-            e.table = table(s.getResult(), null, MAX_TABLE_ROWS, s.hasMoreRows());
+            e.table = table(s.getResult(), null, maxRows, s.hasMoreRows());
         }
         String firstOk = null;
         for (RunRecord.Message m : s.getMessages()) {
@@ -228,6 +237,12 @@ public final class ReportBuilder {
      */
     public static Report ofResult(String title, ResultCursor cursor, int[] rows, String connection, String user,
             String source, long now, String accent) {
+        return ofResult(title, cursor, rows, connection, user, source, now, accent, MAX_TABLE_ROWS);
+    }
+
+    /** Wie {@link #ofResult(String, ResultCursor, int[], String, String, String, long, String)}, mit eigener Zeilengrenze. */
+    public static Report ofResult(String title, ResultCursor cursor, int[] rows, String connection, String user,
+            String source, long now, String accent, int maxRows) {
         Report r = new Report();
         r.title = title == null || title.trim().isEmpty() ? "Ergebnis" : title.trim();
         r.kind = "Ergebnis";
@@ -238,7 +253,7 @@ public final class ReportBuilder {
         r.connection = connection == null ? "" : connection;
         r.started = timestamp(now);
         r.summary = false;
-        Report.Table t = table(cursor, rows, MAX_TABLE_ROWS, rows == null && cursor.hasMore());
+        Report.Table t = table(cursor, rows, maxRows, rows == null && cursor.hasMore());
         Report.Chapter ch = new Report.Chapter();
         ch.anchor = "ergebnis";
         Report.Entry e = new Report.Entry(Report.EntryType.STATEMENT);
@@ -277,9 +292,10 @@ public final class ReportBuilder {
     // ------------------------------------------------------------------ Tabelle
 
     /**
-     * Kopiert die Zeilen eines Ergebnisses.
+     * Übernimmt die Zeilen eines Ergebnisses (die Zellen sind unveränderlich; kopiert wird nur die Liste).
      *
      * @param rows Modell-Indizes oder {@code null} für alle geladenen
+     * @param max  höchstens so viele Zeilen
      */
     static Report.Table table(ResultCursor c, int[] rows, int max, boolean more) {
         List<ResultCursor.Column> cols = c.getColumns();
@@ -294,8 +310,7 @@ public final class ReportBuilder {
         }
         int available = rows == null ? c.getRowCount() : rows.length;
         int take = Math.min(available, max);
-        List<String[]> out = new ArrayList<String[]>(take);
-        boolean[][] numbers = new boolean[take][];
+        List<Cell[]> out = new ArrayList<Cell[]>(take);
         int[] numberCount = new int[n];
         int[] valueCount = new int[n];
         for (int i = 0; i < take; i++) {
@@ -304,34 +319,24 @@ public final class ReportBuilder {
                 continue;
             }
             Cell[] cells = c.getRow(idx);
-            String[] row = new String[n];
-            boolean[] num = new boolean[n];
-            for (int k = 0; k < n; k++) {
-                Cell cell = k < cells.length ? cells[k] : Cell.NULL;
-                if (cell == null || cell.isNull()) {
-                    row[k] = null;
-                } else {
-                    row[k] = cell.getText();
-                    valueCount[k]++;
-                    if (cell.getKind() == Cell.Kind.NUMBER) {
-                        num[k] = true;
-                        numberCount[k]++;
+            out.add(cells);
+            if (i < 2000) {
+                for (int k = 0; k < n && k < cells.length; k++) {
+                    Cell cell = cells[k];
+                    if (cell != null && !cell.isNull()) {
+                        valueCount[k]++;
+                        if (cell.getKind() == Cell.Kind.NUMBER) {
+                            numberCount[k]++;
+                        }
                     }
                 }
             }
-            out.add(row);
-            numbers[out.size() - 1] = num;
-        }
-        boolean[][] trimmed = numbers;
-        if (out.size() < take) {
-            trimmed = new boolean[out.size()][];
-            System.arraycopy(numbers, 0, trimmed, 0, out.size());
         }
         boolean[] numeric = new boolean[n];
         for (int k = 0; k < n; k++) {
             numeric[k] = valueCount[k] > 0 ? numberCount[k] == valueCount[k] : typedNumeric[k];
         }
-        return new Report.Table(names, types, numeric, out, trimmed, available, more);
+        return new Report.Table(names, types, numeric, out, available, more);
     }
 
     private static boolean numericType(int sqlType) {

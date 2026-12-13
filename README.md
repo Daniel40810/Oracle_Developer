@@ -32,7 +32,7 @@ Geschrieben in Java 21 mit Swing, auf den eigenen Bibliotheken [**FStyle**](http
 
 | Bereich | Was es kann |
 |---|---|
-| **SQL** | Worksheet mit Hervorhebung, Skriptlauf, Ergebnis seitenweise mit Datenbalken, Historie, Schemabaum, Objektansichten mit Spaltenprofil, Schema-Profil mit Bojenfeld, PL/SQL mit Fehlerliste, Ausgabe und Ergebnis als Bericht (PDF oder HTML) |
+| **SQL** | Worksheet mit Hervorhebung, Skriptlauf, Ergebnis seitenweise mit Datenbalken, Historie, Schemabaum, Objektansichten mit Spaltenprofil, Schema-Profil mit Bojenfeld, PL/SQL mit Fehlerliste, Ausgabe und Ergebnis als Bericht (PDF, HTML oder Excel) |
 | **Spatial** | Geometrien im Ergebnis erkannt, Karte mit Ebenen über einem Kachelhintergrund von OpenStreetMap, Auswahl zwischen Tabelle und Karte gekoppelt, zehn Werkzeuge, die SQL erzeugen |
 | **Diagramm** | Jedes Ergebnis in elf Arten von Balken bis Gelände; die Art schlägt das Programm aus den Spalten vor, eine zweite Spalte teilt die Werte in Reihen auf, eine dritte in kleine Bilder mit gemeinsamem Maßstab, ein Datum je Stunde bis Jahr oder als Monat im Jahr und Wochentag; die Datenbank verdichtet und zählt, Auswahl zwischen Tabelle, Diagramm und Karte gekoppelt, das Diagramm als Bild |
 | **Raster** | Rasterdateien als GeoRaster laden, über die Sitzung oder mit GDAL; GeoRaster und Rasterdateien als Ebene auf der Karte, mit Farbverlauf und Schummerung; Katalog der GeoRaster, GDAL-Installationen des Rechners |
@@ -62,6 +62,12 @@ Datei. Die Ausgabe zeigt Rückmeldungen, `DBMS_OUTPUT` und Fehler mit Fundstelle
   Querformat oder in Spaltengruppen. Das PDF schreibt das Programm selbst, ohne Fremdbibliothek, mit Lesezeichen je
   Anweisung. Derselbe Knopf im Grid exportiert das Ergebnis: geladene Zeilen, alle (der Rest wird nachgeladen) oder
   nur die Auswahl.
+- **Excel:** Im selben Dialog gibt es das Format „Excel“ (.xlsx, ebenfalls ohne Fremdbibliothek geschrieben). Aus
+  der Ausgabe entsteht eine Mappe mit dem Blatt „Übersicht“ (Kopfangaben und je Anweisung Nummer, Zeile, Ergebnis,
+  Dauer, Status und ein Verweis auf ihr Blatt), einem Blatt je Ergebnis und dem Blatt „SQL und Meldungen“; aus dem
+  Grid die Blätter „Ergebnis“ und „Info“. Zahlen kommen als Zahlen (mehr als 15 Stellen als Text), DATE und
+  TIMESTAMP als Excel-Datum (vor 1900 als Text), Geometrie als WKT, NULL als leere Zelle; Kopf fixiert, Autofilter,
+  Kopfzeile beim Drucken auf jeder Seite. Ein Blatt fasst bis 1 048 575 Zeilen, PDF und HTML nehmen 10 000.
 - Verbindungen lassen sich aus einer `tnsnames.ora` übernehmen. Passwörter stehen nie in den Profilen
   ([Wo was liegt](#wo-was-liegt)).
 - Offene Worksheets und Skripte sind beim nächsten Start wieder da.
@@ -573,7 +579,7 @@ jeden Befehl über seinen Namen.
 | Strg+K | Befehlspalette | | Strg+T | Thema wechseln |
 | Strg+Umschalt+R | Raster-Werkzeuge | | Strg+Umschalt+G | Vektor-Werkzeuge |
 | F6 | Ergebnis als Diagramm | | Strg+Umschalt+D | Diagramm-Ansicht |
-| Strg+P | Ausgabe als Bericht (PDF, HTML) | | | |
+| Strg+P | Ausgabe als Bericht (PDF, HTML, Excel) | | | |
 
 Ansichten: Alt+0 Start · Alt+1 Verbindungen · Alt+2 Protokoll · Alt+3 Ergebnis · Alt+4 Ausgabe · Alt+5 Karte ·
 Alt+6 Spatial · Alt+7 PowerShell-Konsole · Alt+8 Plan-Graph · Alt+9 Cockpit
@@ -659,6 +665,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase19SmokeTest` | Kachelrechnung (Länge/Breite in Mercator und 3857 gegen die Formel der Kachelserver, Stufe zum Maßstab), Quelle und User-Agent, Zwischenspeicher (Ablauf aus den Antwortköpfen, ETag, Aufräumen, Leeren), Abruf von einem Kachelserver auf 127.0.0.1 (nur Ausschnitt und Rand, höchstens vier zugleich, 304, 404, Absage, abgebrochene Antwort mit zweitem Versuch, kein Netz, Wecken nach einer Pause, Wechsel des Ausschnitts), Zeichnen mit Ersatz aus gröberer Stufe, Kanten, Abdunkeln, Namensnennung, 3857 und UTM, Ebenenliste mit Regler und Menü, Dialog der Adresse, Hauptfenster mit Merken | 65 |
 | `Phase18SmokeTest` | Zeitstufen: Speicher gegen die Formatmasken für 80 Zeitpunkte (KW 53, KW 1 im Dezember, Schalttag, jede Stunde), Beschriftungen, Reihenfolge, Vorschlag je Zahl der Reihen und Bilder; kleine Bilder im Speicher (Ordnung, „Übrige", Mittelwert, Rest der Kategorien und Reihen, Zeilen, „Nur die Auswahl"), aus der Datenbank mit zwei Abfragen gegen den Speicher, Bereich in FBarChart und FCurveLineChart, Bezug in Blasen und Eisberg, gemeinsamer Maßstab der Darstellungen, Raster, Hauptfenster | 73 |
 | `Phase24SmokeTest` | Bericht: Schriftbreiten und WinAnsi, PDF-Schreiber (Querverweise, Lesezeichen, Verweise), Umbruch, Spaltengruppen, Hoch- und Querformat, SQL-Färbung, Bericht aus dem Protokoll, PDF und HTML lesen; Protokoll im Worksheet-Lauf, Export-Dialog, Knöpfe in Ausgabe und Grid (Auswahl, alle Zeilen), Obergrenze des Protokolls, Namen ganz und gleichmäßige Spaltengruppen, Hauptfenster | 79 |
+| `Phase25SmokeTest` | Excel-Mappe: Spaltenbuchstaben, Blattnamen (verbotene Zeichen, eindeutig, 31 Zeichen), Datum als Excel-Zahl, Zahlen bis 15 Stellen, XML-Maskierung; Schreiber (fixierter Kopf, Autofilter, Druck, Verweise, 200 000 Zeilen aus der Quelle); Mappe der Ausgabe und aus dem Grid zurückgelesen; Zeilengrenze je Format (1,1 Mio. Zeilen füllen ein Blatt); Export-Dialog mit „Excel“, nicht schreibbare Datei; Hauptfenster; Programmende bei blockiertem EDT | 46 |
 | `SnippetSmokeTest` | Schnipsel und Programmsymbol | 36 |
 
 **Gegen die echte Umgebung** – das Passwort wird abgefragt, Profile mit SYSDBA-Rolle werden abgelehnt:
@@ -684,6 +691,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase19Check` | Kacheln von tile.openstreetmap.org (Bild, User-Agent, Ablauf aus den Antwortköpfen, bedingter Abruf); fünf Orte aus der Datenbank in 8307 über den Kacheln: Zahl der Abrufe, echte Karte, jeder Ort in seiner Kachel; dieselben Orte von Oracle nach 3857 (dieselben Kacheln, in Stufe 18 dieselbe Kachel je Ort) und nach 25832 (keine Kacheln). Braucht Internet; etwa 40 Abrufe in einen eigenen Zwischenspeicher im Temp-Ordner | nichts in der Datenbank; schreibt `docs/bilder/karte_kacheln.png`, wenn der Lauf im Projektordner startet; ohne Angabe nimmt der Lauf das Profil `DB02` |
 | `Phase18Check` | Zeitstufen: Die Datenbank verdichtet alle neun Stufen für DATE mit und ohne Uhrzeit und TIMESTAMP über 1500 erzeugte Zeilen (Jahreswechsel mit KW 53 und KW 1), das Programm rechnet sie ganz geladen nach; sechs Kreuztabellen nach Quartal, Wochentag, Monat im Jahr, Woche, Tag und Stunde; sechs Diagramme mit kleinen Bildern (NULL, „Übrige", Mittelwert, mit Aufteilen) gegen den Speicher; Woche und Wochentag unter dem NLS-Gebiet AMERICA | nichts; stellt nur das NLS-Gebiet der eigenen Sitzung kurz um und zurück; ohne Angabe nimmt der Lauf das Profil `DB02` |
 | `Phase24Check` | Bericht: ein Skript mit Umlauten, NULL, Datum, 250 Zeilen, einer breiten Abfrage, einem Fehler, `DBMS_OUTPUT`, einem absichtlichen PL/SQL-Fehler, Geometrie und CLOB; das Protokoll gegen das Skript, PDF (automatisch und hoch) und HTML geschrieben und gelesen; aus dem Grid die Auswahl und alle 450 Zeilen | nichts; am Ende ein ROLLBACK ohne Änderung; die Berichte bleiben in `build/phase24`; ohne Angabe nimmt der Lauf das Profil `DB02` |
+| `Phase25Check` | Excel: ein Skript mit Ganzzahl, Dezimalzahl, 20 Stellen, 1,5E10, sehr kleiner Zahl, BINARY_DOUBLE unendlich und NaN, DATE mit und ohne Uhrzeit, TIMESTAMP mit Millisekunden, einem Datum von 1362, Umlauten und NULL, dazu 250 Zeilen, `USER_OBJECTS`, ein Fehler, `DBMS_OUTPUT`, Geometrie und CLOB; die Ausgabe als Mappe geschrieben und Zelle für Zelle gelesen; aus dem Grid alle 12 000 Zeilen (mehr als ein PDF fasst) | nichts; am Ende ein ROLLBACK ohne Änderung; die Mappen bleiben in `build/phase25` zum Öffnen in Excel; ohne Angabe nimmt der Lauf das Profil `DB02` |
 
 ---
 
@@ -709,7 +717,7 @@ Alles liegt unter `com.dan.oradev`; Bezeichner sind englisch, Kommentare und Obe
 | `ps` | PowerShell-Prozess, Sitzung, Konsole, Skripte, Brücke |
 | `snip` | Schnipsel: Bibliothek, Ansicht, Auswahl an der Schreibmarke |
 | `plan`, `dba` | Plan-Graph, Cockpit mit Bildern und Verlauf |
-| `report` | Protokoll der Läufe, Bericht aus Protokoll oder Ergebnis, eigener PDF-Schreiber (Standardschriften, WinAnsi, Lesezeichen), Setzen mit Umbruch und Spaltengruppen, HTML-Bericht, Export-Dialog |
+| `report` | Protokoll der Läufe, Bericht aus Protokoll oder Ergebnis, eigener PDF-Schreiber (Standardschriften, WinAnsi, Lesezeichen), Setzen mit Umbruch und Spaltengruppen, HTML-Bericht, eigener Excel-Schreiber (.xlsx), Export-Dialog |
 | `store` | Ablageorte und Einstellungen |
 
 **PowerShell-Sitzung:** ein dauerhafter Prozess mit einem kleinen Startskript. Aufträge und Antworten gehen

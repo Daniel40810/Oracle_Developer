@@ -71,7 +71,7 @@ public class OutputView extends JPanel {
             }
         });
         export.setVariant(FButtonVariant.GHOST);
-        export.setToolTipText("Die Läufe dieser Ausgabe als Bericht speichern (PDF oder HTML)");
+        export.setToolTipText("Die Läufe dieser Ausgabe als Bericht speichern (PDF, HTML oder Excel)");
         export.setVisible(false);
         export.addActionListener(new ActionListener() {
             @Override

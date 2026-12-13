@@ -21,7 +21,7 @@ import java.util.function.Function;
 import javax.swing.SwingUtilities;
 
 /**
- * Export der Ausgabe und des Ergebnis-Grids als Bericht (PDF oder HTML): fragt
+ * Export der Ausgabe und des Ergebnis-Grids als Bericht (PDF, HTML oder Excel): fragt
  * mit dem {@link ExportDialog}, baut den {@link Report} auf dem EDT und
  * schreibt ihn auf einem eigenen Thread. Ordner, Format, Seitenformat und
  * „öffnen“ merkt er sich in den Einstellungen.
@@ -42,14 +42,16 @@ public final class ReportExport {
         private final File file;
         private final ExportDialog.Format format;
         private final int pages;
+        private final int sheets;
         private final long bytes;
         private final String error;
         private final Report report;
 
-        Done(File file, ExportDialog.Format format, int pages, long bytes, String error, Report report) {
+        Done(File file, ExportDialog.Format format, int pages, int sheets, long bytes, String error, Report report) {
             this.file = file;
             this.format = format;
             this.pages = pages;
+            this.sheets = sheets;
             this.bytes = bytes;
             this.error = error;
             this.report = report;
@@ -57,8 +59,10 @@ public final class ReportExport {
 
         public File getFile() { return file; }
         public ExportDialog.Format getFormat() { return format; }
-        /** Seiten des PDF; 0 bei HTML. */
+        /** Seiten des PDF; 0 bei HTML und Excel. */
         public int getPages() { return pages; }
+        /** Blätter der Excel-Mappe; 0 bei PDF und HTML. */
+        public int getSheets() { return sheets; }
         public long getBytes() { return bytes; }
         /** Fehlermeldung oder {@code null}. */
         public String getError() { return error; }
@@ -69,6 +73,11 @@ public final class ReportExport {
     static final String KEY_FORMAT = "export.format";
     static final String KEY_ORIENTATION = "export.seitenformat";
     static final String KEY_OPEN = "export.oeffnen";
+
+    /** Zeilengrenze je Tabelle in PDF und HTML (lesbare Berichte). */
+    public static final int MAX_ROWS_DOCUMENT = ReportBuilder.MAX_TABLE_ROWS;
+    /** Zeilengrenze je Tabelle in Excel: ein Blatt bis zu seiner Grenze, unter der Kopfzeile. */
+    public static final int MAX_ROWS_EXCEL = XlsxReport.MAX_DATA_ROWS;
 
     private final Host host;
     private Settings settings;
@@ -143,7 +152,8 @@ public final class ReportExport {
             runs.add(last);
         }
         String scope = choice.getScope() == 1 && all.size() > 1 ? "ganze Ausgabe · " + all.size() + " Läufe" : "letzter Lauf";
-        Report r = ReportBuilder.ofRuns(choice.getTitle(), runs, scope, System.currentTimeMillis(), colors().accentHex());
+        Report r = ReportBuilder.ofRuns(choice.getTitle(), runs, scope, System.currentTimeMillis(), colors().accentHex(),
+                maxRows(choice.getFormat()));
         write(r, choice);
     }
 
@@ -181,6 +191,7 @@ public final class ReportExport {
         }
         String title = source == null || source.isEmpty() ? "Ergebnis" : "Ergebnis " + source;
         String intro = "Bericht über das Ergebnis im Grid: Abfrage, Tabelle mit Kopf auf jeder Seite, Zahlen rechtsbündig."
+                + " Als Excel-Mappe mit echten Zahlen und Datumswerten, fixiertem Kopf und Filter."
                 + (cursor.hasMore() ? " Die Datenbank hält noch weitere Zeilen bereit." : "");
         final ExportDialog.Choice choice = ask("Ergebnis exportieren", intro, scopes.toArray(new String[0]), title);
         if (choice == null) {
@@ -189,7 +200,7 @@ public final class ReportExport {
         final int kind = kinds.get(Math.max(0, Math.min(kinds.size() - 1, choice.getScope())));
         Runnable build = () -> {
             Report r = ReportBuilder.ofResult(choice.getTitle(), cursor, kind == 2 ? sel : null, connection, user, source,
-                    System.currentTimeMillis(), colors().accentHex());
+                    System.currentTimeMillis(), colors().accentHex(), maxRows(choice.getFormat()));
             write(r, choice);
         };
         if (kind == 1 && cursor.hasMore()) {
@@ -201,6 +212,11 @@ public final class ReportExport {
     }
 
     // ------------------------------------------------------------------ gemeinsam
+
+    /** Zeilengrenze je Tabelle für das Format. */
+    public static int maxRows(ExportDialog.Format format) {
+        return format == ExportDialog.Format.XLSX ? MAX_ROWS_EXCEL : MAX_ROWS_DOCUMENT;
+    }
 
     private ExportDialog.Choice ask(String heading, String intro, String[] scopes, String title) {
         ExportDialog.Format format = ExportDialog.Format.PDF;
@@ -268,14 +284,18 @@ public final class ReportExport {
             try {
                 if (choice.getFormat() == ExportDialog.Format.PDF) {
                     PdfReport.Result res = PdfReport.write(report, colors, choice.getOrientation(), choice.getFile());
-                    done = new Done(choice.getFile(), choice.getFormat(), res.getPages(), res.getBytes(), null, report);
+                    done = new Done(choice.getFile(), choice.getFormat(), res.getPages(), 0, res.getBytes(), null, report);
+                } else if (choice.getFormat() == ExportDialog.Format.XLSX) {
+                    int sheets = XlsxReport.write(report, colors, choice.getFile());
+                    done = new Done(choice.getFile(), choice.getFormat(), 0, sheets, choice.getFile().length(), null,
+                            report);
                 } else {
                     long bytes = HtmlReport.write(report, colors, choice.getFile());
-                    done = new Done(choice.getFile(), choice.getFormat(), 0, bytes, null, report);
+                    done = new Done(choice.getFile(), choice.getFormat(), 0, 0, bytes, null, report);
                 }
             } catch (IOException | RuntimeException ex) {
                 AppLog.warn("Bericht nicht geschrieben: " + ex);
-                done = new Done(choice.getFile(), choice.getFormat(), 0, 0, ex.getMessage() == null ? ex.toString()
+                done = new Done(choice.getFile(), choice.getFormat(), 0, 0, 0, ex.getMessage() == null ? ex.toString()
                         : ex.getMessage(), report);
             }
             final Done fDone = done;
@@ -293,7 +313,8 @@ public final class ReportExport {
             String size = done.getBytes() < 1024 ? done.getBytes() + " Bytes"
                     : ReportBuilder.count(Math.max(1, Math.round(done.getBytes() / 1024.0))) + " KB";
             host.status("Bericht gespeichert: " + done.getFile().getName() + " ("
-                    + (done.getPages() > 0 ? count(done.getPages(), "Seite", "Seiten") + ", " : "") + size + ")");
+                    + (done.getPages() > 0 ? count(done.getPages(), "Seite", "Seiten") + ", " : "")
+                    + (done.getSheets() > 0 ? count(done.getSheets(), "Blatt", "Blätter") + ", " : "") + size + ")");
             if (open && openFiles) {
                 openFile(done.getFile());
             }
