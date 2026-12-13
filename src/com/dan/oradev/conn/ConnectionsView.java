@@ -76,6 +76,9 @@ public class ConnectionsView extends JPanel {
 
         /** Das Schema-Profil eines Schemas öffnen: alle Tabellen mit Zeilen, NULL-Anteilen und Statistik. */
         default void schemaProfile(String profileId, String owner) { }
+
+        /** Die Textsuche-Werkbank öffnen, wahlweise mit einem Text-Index ({@code index} darf {@code null} sein). */
+        default void textBench(String profileId, String owner, String index) { }
     }
 
     /** Antwort auf eine Katalogabfrage (auf dem EDT). */
@@ -675,6 +678,14 @@ public class ConnectionsView extends JPanel {
                     }
                 }));
             }
+            if (TextCatalog.INDEX.equals(cn.getType())) {
+                menu.add(item("In der Textsuche-Werkbank", new Runnable() {
+                    @Override
+                    public void run() {
+                        actions.textBench(cn.getProfileId(), cn.getOwner(), cn.getName());
+                    }
+                }));
+            }
             if (Catalog.isRelation(cn.getType())) {
                 menu.add(item("SELECT ins Worksheet", new Runnable() {
                     @Override
@@ -684,6 +695,15 @@ public class ConnectionsView extends JPanel {
                 }));
             }
         } else if (cn != null && cn.getKind() != CatalogNode.Kind.INFO) {
+            if (cn.getKind() == CatalogNode.Kind.TEXT || (cn.getKind() == CatalogNode.Kind.CATEGORY
+                    && TextCatalog.INDEX.equals(cn.getType()))) {
+                menu.add(item("Textsuche-Werkbank", new Runnable() {
+                    @Override
+                    public void run() {
+                        actions.textBench(cn.getProfileId(), cn.getOwner(), null);
+                    }
+                }));
+            }
             if (cn.getKind() == CatalogNode.Kind.SCHEMA
                     || (cn.getKind() == CatalogNode.Kind.CATEGORY && "TABLE".equals(cn.getType()))) {
                 final String owner = cn.getKind() == CatalogNode.Kind.SCHEMA ? cn.getName() : cn.getOwner();

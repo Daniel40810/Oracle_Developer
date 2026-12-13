@@ -34,18 +34,18 @@ public final class TextData {
         private String note = "";
         private boolean noteError;
 
-        Table(String... names) {
+        public Table(String... names) {
             for (String n : names) {
                 columns.add(new ResultCursor.Column(n, "VARCHAR2", Types.VARCHAR));
             }
         }
 
-        void numberColumn(int index) {
+        public void numberColumn(int index) {
             ResultCursor.Column c = columns.get(index);
             columns.set(index, new ResultCursor.Column(c.getName(), "NUMBER", Types.NUMERIC));
         }
 
-        void add(Object... values) {
+        public void add(Object... values) {
             Cell[] row = new Cell[columns.size()];
             for (int i = 0; i < row.length; i++) {
                 Object v = i < values.length ? values[i] : null;
@@ -72,7 +72,7 @@ public final class TextData {
         public String getNote() { return note; }
         public boolean isNoteError() { return noteError; }
 
-        void note(String text, boolean error) {
+        public void note(String text, boolean error) {
             note = text;
             noteError = error;
         }
@@ -126,7 +126,7 @@ public final class TextData {
     // ------------------------------------------------------------------ Grundlagen
 
     /** Alle Zeilen einer Abfrage als Text; CLOBs werden gelesen. */
-    static List<String[]> rows(Connection con, SqlRunner.Watch watch, String sql, int max) throws SQLException {
+    public static List<String[]> rows(Connection con, SqlRunner.Watch watch, String sql, int max) throws SQLException {
         List<String[]> out = new ArrayList<String[]>();
         try (Statement st = con.createStatement()) {
             if (watch != null) {
@@ -146,7 +146,8 @@ public final class TextData {
         return out;
     }
 
-    private static String value(ResultSet rs, int c) throws SQLException {
+    /** Wert einer Spalte als Text; CLOBs werden gelesen. */
+    public static String value(ResultSet rs, int c) throws SQLException {
         int t = rs.getMetaData().getColumnType(c);
         if (t == Types.CLOB || t == Types.NCLOB) {
             Clob cl = rs.getClob(c);
@@ -155,7 +156,8 @@ public final class TextData {
         return rs.getString(c);
     }
 
-    private static String text(Clob cl) throws SQLException {
+    /** Inhalt eines CLOB (danach freigegeben) oder {@code null}. */
+    public static String text(Clob cl) throws SQLException {
         if (cl == null) {
             return null;
         }
@@ -168,7 +170,7 @@ public final class TextData {
     }
 
     /** Erste Zeile einer Fehlermeldung. */
-    static String first(Exception ex) {
+    public static String first(Exception ex) {
         String m = ex.getMessage() == null ? ex.toString() : ex.getMessage().trim();
         int nl = m.indexOf('\n');
         return nl < 0 ? m : m.substring(0, nl).trim();

@@ -38,6 +38,16 @@ public final class TextHints {
         return null;
     }
 
+    /**
+     * Hinweis zu einer Abfragezeichenkette für CONTAINS, wie sie in der
+     * Textsuche-Werkbank eingegeben wird (ohne SQL drumherum), oder {@code null}.
+     */
+    public static String checkQuery(String query) {
+        String word = query == null ? null : hyphenOutsideBraces(query);
+        return word == null ? null : "In CONTAINS ist „-“ der MINUS-Operator: „" + word + "“ sucht "
+                + word.replace("-", " minus ") + ". Für das Wort mit Bindestrich {" + word + "} schreiben.";
+    }
+
     /** Das erste Wort mit Bindestrich außerhalb von {@code {…}}, sonst {@code null}. */
     static String hyphenOutsideBraces(String query) {
         StringBuilder outside = new StringBuilder();

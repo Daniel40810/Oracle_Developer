@@ -51,6 +51,22 @@ public final class PlanCanvas extends JComponent {
     private Point dragFrom;
     private Point dragView;
 
+    /** Kleine Zeile unten auf der Karte; ohne Angabe Zeilen und Kosten (Ausführungsplan). */
+    private java.util.function.Function<PlanNode, String> facts;
+    /** Text, solange kein Baum da ist; ohne Angabe der Hinweis auf F10. */
+    private String emptyText;
+
+    /** Andere Fakten auf den Karten, z. B. für den Erklärbaum von Oracle Text (Phase 22). */
+    public void setFacts(java.util.function.Function<PlanNode, String> facts) {
+        this.facts = facts;
+        repaint();
+    }
+
+    public void setEmptyText(String text) {
+        this.emptyText = text;
+        repaint();
+    }
+
     public PlanCanvas() {
         setOpaque(true);
         MouseAdapter mouse = new MouseAdapter() {
@@ -231,7 +247,8 @@ public final class PlanCanvas extends JComponent {
             if (model == null || model.isEmpty()) {
                 g2.setFont(OraLook.font(FFontRole.BODY));
                 g2.setColor(OraLook.muted());
-                g2.drawString("Noch kein Plan. Im Worksheet die Schreibmarke in eine Anweisung setzen und F10 drücken.", 16, 28);
+                g2.drawString(emptyText != null ? emptyText
+                        : "Noch kein Plan. Im Worksheet die Schreibmarke in eine Anweisung setzen und F10 drücken.", 16, 28);
                 return;
             }
             g2.scale(zoom, zoom);
@@ -314,8 +331,8 @@ public final class PlanCanvas extends JComponent {
         }
         g2.setFont(OraLook.font(FFontRole.CAPTION));
         g2.setColor(OraLook.muted());
-        String facts = "Zeilen " + PlanModel.count(n.getRows()) + "  ·  Kosten " + PlanModel.count(n.getCost())
-                + (share >= 0.005 ? "  ·  " + Math.round(share * 100) + " % des Plans" : "");
+        String facts = this.facts != null ? this.facts.apply(n) : "Zeilen " + PlanModel.count(n.getRows()) + "  ·  Kosten "
+                + PlanModel.count(n.getCost()) + (share >= 0.005 ? "  ·  " + Math.round(share * 100) + " % des Plans" : "");
         g2.drawString(clip(g2.getFontMetrics(), facts, CARD_W - 40), tx, (int) y + 51);
 
         if (n.getWarning() != null) {

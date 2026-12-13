@@ -22,6 +22,7 @@ import java.util.Arrays;
 import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
@@ -216,6 +217,7 @@ public final class FakeDb {
     /** Vorbereitete Anweisung: merkt sich die Bindewerte und führt den Text wie eine gewöhnliche Anweisung aus. */
     private java.sql.PreparedStatement prepared(final String sql) {
         final Statement inner = statement();
+        final Map<Integer, Object> mine = new java.util.TreeMap<Integer, Object>();
         return proxy(java.sql.PreparedStatement.class, new InvocationHandler() {
             @Override
             public Object invoke(Object p, Method m, Object[] a) throws Throwable {
@@ -225,11 +227,17 @@ public final class FakeDb {
                     synchronized (binds) {
                         binds.add(a[0] + "=" + (n.equals("setNull") ? "NULL" : a[1].getClass().getSimpleName() + ":" + a[1]));
                     }
+                    mine.put((Integer) a[0], n.equals("setNull") ? null : a[1]);
                     return null;
                 }
                 try {
-                    if (n.equals("execute") && (a == null || a.length == 0)) {
-                        return inner.execute(sql);
+                    if ((n.equals("execute") || n.equals("executeQuery")) && (a == null || a.length == 0)) {
+                        if (sql.contains("AS MDSYS.SDO_GEORASTER")) {
+                            // der zweite Weg zum Verweis eines GeoRaster: wie beim Treiber ohne Typzuordnung
+                            throw new SQLException("ORA-00932: Inkonsistente Datentypen: MDSYS.SDO_GEORASTER erwartet", "42000", 932);
+                        }
+                        currentBinds = new ArrayList<Object>(mine.values());
+                        return n.equals("execute") ? inner.execute(sql) : inner.executeQuery(sql);
                     }
                     return Statement.class.getMethod(n, m.getParameterTypes()).invoke(inner, a);
                 } catch (java.lang.reflect.InvocationTargetException ex) {
@@ -766,6 +774,495 @@ public final class FakeDb {
         });
     }
 
+    // ------------------------------------------------------------------ Textsuche-Werkbank (Phase 22)
+
+    /** Ob die Erklär-Tabelle CTX_ERKLAERUNG im eigenen Schema da ist. */
+    public boolean explainTable = true;
+    /** Bindewerte der zuletzt ausgeführten vorbereiteten Anweisung, nach ihrer Stelle. */
+    private volatile List<Object> currentBinds = new ArrayList<Object>();
+
+    /** Eine Zeile der kleinen Tabellen hinter den Text-Indizes der Werkbank. */
+    private static Map<String, String> row(String... kv) {
+        Map<String, String> m = new java.util.LinkedHashMap<String, String>();
+        for (int i = 0; i + 1 < kv.length; i += 2) {
+            m.put(kv[i], kv[i + 1]);
+        }
+        return m;
+    }
+
+    private static final Map<String, List<Map<String, String>>> BENCH_TABLES = new java.util.HashMap<String, List<Map<String, String>>>();
+
+    static {
+        BENCH_TABLES.put("NETWORK_EDGES", Arrays.asList(
+                row("EDGE_ID", "1", "STREET_NAME", "Strandallee", "LENGTH_METERS", "120.5"),
+                row("EDGE_ID", "2", "STREET_NAME", "Strandallee", "LENGTH_METERS", "80"),
+                row("EDGE_ID", "3", "STREET_NAME", "Strandallee", "LENGTH_METERS", "45.25"),
+                row("EDGE_ID", "4", "STREET_NAME", "Hafenstraße", "LENGTH_METERS", "300"),
+                row("EDGE_ID", "5", "STREET_NAME", "Hafenstraße", "LENGTH_METERS", "210"),
+                row("EDGE_ID", "6", "STREET_NAME", "Kurpromenade", "LENGTH_METERS", "500"),
+                row("EDGE_ID", "7", "STREET_NAME", "Am Kurpark", "LENGTH_METERS", "75"),
+                row("EDGE_ID", "8", "STREET_NAME", "Strandweg", "LENGTH_METERS", "60")));
+        BENCH_TABLES.put("FUNKSPRUCH", Arrays.asList(
+                row("ID", "1", "GESENDET", "2024-03-01 10:00:00", "TEXT", "Mayday Mayday, Kutter in Seenot vor Büsum"),
+                row("ID", "2", "GESENDET", "2025-07-12 08:30:00", "TEXT", "Seenot gemeldet, Rettungskreuzer läuft aus"),
+                row("ID", "3", "GESENDET", "2026-01-05 21:15:00", "TEXT", "Sturm aus Nordwest, alle Boote in den Hafen")));
+        BENCH_TABLES.put("SEEWETTER", Arrays.asList(
+                row("ID", "1", "GEBIET", "Elbe", "TEXT", "Sturm aus Nordwest, Böen 9"),
+                row("ID", "2", "GEBIET", "Elbe", "TEXT", "Sturm und Regen, See 4 Meter"),
+                row("ID", "3", "GEBIET", "Weser", "TEXT", "Sturm abflauend"),
+                row("ID", "4", "GEBIET", "Elbe", "TEXT", "Nebel, Sicht unter 1 Kilometer")));
+        BENCH_TABLES.put("WARNREGEL", Arrays.asList(
+                row("ID", "1", "NAME", "Sturmwarnung", "REGEL", "Sturm"),
+                row("ID", "2", "NAME", "Nebelwarnung", "REGEL", "Nebel")));
+        BENCH_TABLES.put("SCHIFF", Arrays.asList(
+                row("ID", "1", "NAME", "Anna", "DATEN", "{\"heimathafen\":\"Husum\",\"art\":\"Kutter\"}"),
+                row("ID", "2", "NAME", "Berta", "DATEN", "{\"heimathafen\":\"Husum\",\"art\":\"Ewer\"}"),
+                row("ID", "3", "NAME", "Carla", "DATEN", "{\"heimathafen\":\"Kiel\",\"art\":\"Kutter\"}")));
+        BENCH_TABLES.put("DOKU", Arrays.asList(
+                row("ID", "1", "TITEL", "Fremdes Dokument", "INHALT", "Ein Leuchtturm im fremden Schema")));
+        List<Map<String, String>> many = new ArrayList<Map<String, String>>();
+        for (int i = 1; i <= 450; i++) {
+            many.add(row("EDGE_ID", String.valueOf(1000 + i), "STREET_NAME", "Weg " + i, "LENGTH_METERS", String.valueOf(i)));
+        }
+        BENCH_TABLES.put("NETWORK_EDGES#ALLE", many);
+        for (Map.Entry<String, List<Map<String, String>>> e : BENCH_TABLES.entrySet()) {
+            for (Map<String, String> r : e.getValue()) {
+                r.put("#T", e.getKey().replace("#ALLE", ""));
+            }
+        }
+    }
+
+    /** Text-Indizes der Werkbank: Besitzer, Name, Typ, Tabellenbesitzer, Tabelle, Spalte, partitioniert, JSON. */
+    private static final String[][] BENCH_INDEXES = {
+        {"DEMO", "EDGES_TEXT_IX", "CONTEXT", "DEMO", "NETWORK_EDGES", "STREET_NAME", "NO", "0"},
+        {"DEMO", "FUNK_IX", "CONTEXT", "DEMO", "FUNKSPRUCH", "TEXT", "YES", "0"},
+        {"DEMO", "REGEL_IX", "CTXRULE", "DEMO", "WARNREGEL", "REGEL", "NO", "0"},
+        {"DEMO", "SCHIFF_JSON_IX", "CONTEXT_V2", "DEMO", "SCHIFF", "DATEN", "NO", "1"},
+        {"DEMO", "WETTER_CAT_IX", "CTXCAT", "DEMO", "SEEWETTER", "TEXT", "NO", "0"},
+        {"OGP", "FREMD_IX", "CONTEXT", "OGP", "DOKU", "INHALT", "NO", "0"}};
+
+    private static final String[][] BENCH_COLUMNS = {
+        {"NETWORK_EDGES", "EDGE_ID", "NUMBER", "22", "1"}, {"NETWORK_EDGES", "STREET_NAME", "VARCHAR2", "60", null},
+        {"NETWORK_EDGES", "LENGTH_METERS", "NUMBER", "22", null}, {"NETWORK_EDGES", "ANGELEGT", "DATE", "7", null},
+        {"NETWORK_EDGES", "GEOMETRY", "SDO_GEOMETRY", "1", null},
+        {"FUNKSPRUCH", "ID", "NUMBER", "22", "1"}, {"FUNKSPRUCH", "GESENDET", "DATE", "7", null},
+        {"FUNKSPRUCH", "TEXT", "CLOB", "4000", null},
+        {"SEEWETTER", "ID", "NUMBER", "22", "1"}, {"SEEWETTER", "GEBIET", "VARCHAR2", "30", null},
+        {"SEEWETTER", "TEXT", "VARCHAR2", "4000", null},
+        {"WARNREGEL", "ID", "NUMBER", "22", "1"}, {"WARNREGEL", "NAME", "VARCHAR2", "60", null},
+        {"WARNREGEL", "REGEL", "VARCHAR2", "4000", null},
+        {"SCHIFF", "ID", "NUMBER", "22", "1"}, {"SCHIFF", "NAME", "VARCHAR2", "60", null}, {"SCHIFF", "DATEN", "CLOB", "4000", null},
+        {"DOKU", "ID", "NUMBER", "22", "1"}, {"DOKU", "TITEL", "VARCHAR2", "100", null}, {"DOKU", "INHALT", "CLOB", "4000", null}};
+
+    /** Wörter einer Zeichenkette in Großschrift (ß bleibt). */
+    private static List<String> benchWords(String s) {
+        List<String> out = new ArrayList<String>();
+        Matcher m = Pattern.compile("[\\p{L}\\p{N}]+%?").matcher(s == null ? "" : s);
+        while (m.find()) {
+            out.add(m.group().toUpperCase(Locale.ROOT));
+        }
+        return out;
+    }
+
+    /** Ob ein Text zu einer Abfrage passt: jedes Wort der Abfrage (ohne Operatoren) steht im Text; „x%“ als Wortanfang. */
+    private static boolean benchMatch(String text, String query) {
+        query = query.replaceAll("(?i)\\b(INPATH|HASPATH)\\s*\\([^)]*\\)", " ");
+        query = query.replaceAll("(?i)\\s+WITHIN\\s+\\S+", " ");
+        List<String> doc = benchWords(text);
+        boolean any = false;
+        for (String q : benchWords(query)) {
+            if (q.matches("AND|OR|NOT|ACCUM|NEAR|WITHIN|FUZZY|\\d+")) {
+                continue;
+            }
+            any = true;
+            boolean prefix = q.endsWith("%");
+            String w = prefix ? q.substring(0, q.length() - 1) : q;
+            boolean hit = false;
+            for (String d : doc) {
+                hit |= prefix ? d.startsWith(w) : d.equals(w);
+            }
+            if (!hit) {
+                return false;
+            }
+        }
+        return any;
+    }
+
+    /** Ob ein einzelnes Wort zu einem der Wörter der Abfrage passt. */
+    private static boolean benchTerm(String word, String query) {
+        String d = word.toUpperCase(Locale.ROOT);
+        for (String q : benchWords(query)) {
+            if (q.matches("AND|OR|NOT|ACCUM|NEAR|WITHIN|FUZZY|\\d+")) {
+                continue;
+            }
+            boolean prefix = q.endsWith("%");
+            String w = prefix ? q.substring(0, q.length() - 1) : q;
+            if (prefix ? d.startsWith(w) : d.equals(w)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String benchTable(String u) {
+        Matcher m = Pattern.compile("FROM \"[A-Z_]+\"\\.\"([A-Z_]+)\" T").matcher(u);
+        return m.find() ? m.group(1) : null;
+    }
+
+    private static String textColumn(String table) {
+        for (String[] ix : BENCH_INDEXES) {
+            if (ix[4].equals(table)) {
+                return ix[5];
+            }
+        }
+        return null;
+    }
+
+    /** Zeilen, die eine Suche der Werkbank trifft, in der Reihenfolge des Scores. */
+    private List<Map<String, String>> benchHits(String sql, String u) throws SQLException {
+        String table = benchTable(u);
+        List<Map<String, String>> rows = BENCH_TABLES.get(table);
+        if (rows == null) {
+            return null;
+        }
+        String col = textColumn(table);
+        List<Object> b = currentBinds;
+        List<Map<String, String>> out = new ArrayList<Map<String, String>>();
+        if (u.contains("JSON_TEXTCONTAINS(")) {
+            Matcher m = Pattern.compile("JSON_TEXTCONTAINS\\(T\\.\"[A-Z_]+\", '((?:[^']|'')*)', '((?:[^']|'')*)'\\)").matcher(sql.toUpperCase(Locale.ROOT));
+            if (!m.find()) {
+                return out;
+            }
+            String path = m.group(1).replace("$.", "").replace("$", "").toLowerCase(Locale.ROOT);
+            String word = m.group(2).replace("''", "'");
+            for (Map<String, String> r : rows) {
+                String json = r.get(col);
+                Matcher v = Pattern.compile("\"" + (path.isEmpty() ? "[a-z]+" : Pattern.quote(path)) + "\":\"([^\"]*)\"").matcher(json);
+                boolean hit = false;
+                while (v.find()) {
+                    hit |= benchMatch(v.group(1), word);
+                }
+                if (hit) {
+                    out.add(r);
+                }
+            }
+            return out;
+        }
+        String query = b.isEmpty() ? "" : String.valueOf(b.get(0));
+        if (query.toUpperCase(Locale.ROOT).contains("ABOUT(")) {
+            throw new SQLException("DRG-10599: Spalte ist nicht für Themen indiziert", "99999", 29902);
+        }
+        if (u.contains("MATCHES(")) {
+            for (Map<String, String> r : rows) {
+                if (benchMatch(query, r.get(col))) {
+                    out.add(r);
+                }
+            }
+            return out;
+        }
+        if (u.contains("CATSEARCH(")) {
+            Matcher lit = Pattern.compile("(?i)CATSEARCH\\([^,]+, \\?, '((?:[^']|'')*)'\\)").matcher(sql);
+            String cond = lit.find() ? lit.group(1).replace("''", "'") : null;
+            for (Map<String, String> r : rows) {
+                boolean ok = benchMatch(r.get(col), query.replace("|", " OR "));
+                if (ok && cond != null) {
+                    Matcher c = Pattern.compile("(?i)gebiet\\s*=\\s*'([^']*)'").matcher(cond);
+                    ok = !c.find() || c.group(1).equalsIgnoreCase(r.get("GEBIET"));
+                }
+                if (ok) {
+                    out.add(r);
+                }
+            }
+            return out;
+        }
+        if (table.equals("NETWORK_EDGES") && query.trim().equalsIgnoreCase("alle")) {
+            return BENCH_TABLES.get("NETWORK_EDGES#ALLE");
+        }
+        for (Map<String, String> r : rows) {
+            if (benchMatch(r.get(col), query)) {
+                out.add(r);
+            }
+        }
+        return out;
+    }
+
+    /** Stellvertreter-ROWID: eindeutig über alle Tabellen der Werkbank. */
+    private static String rid(Map<String, String> r) {
+        String id = r.containsKey("EDGE_ID") ? r.get("EDGE_ID") : r.get("ID");
+        return r.get("#T") + "." + id;
+    }
+
+    private static Map<String, String> byRid(String rid) {
+        for (Map.Entry<String, List<Map<String, String>>> e : BENCH_TABLES.entrySet()) {
+            for (Map<String, String> r : e.getValue()) {
+                if (rid(r).equals(rid)) {
+                    Map<String, String> m = new java.util.LinkedHashMap<String, String>(r);
+                    m.put("#TABLE", r.get("#T"));
+                    return m;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Die Abfragen der Werkbank; {@code null}, wenn es keine ist. */
+    private ResultSet benchAnswer(String sql, String u) throws SQLException {
+        if (u.startsWith("SELECT I.OWNER, I.INDEX_NAME, I.ITYP_NAME")) {
+            List<String[]> rows = new ArrayList<String[]>();
+            Matcher own = Pattern.compile("I\\.OWNER = '([^']*)'").matcher(u);
+            Matcher name = Pattern.compile("I\\.INDEX_NAME = '([^']*)'").matcher(u);
+            String o = own.find() ? own.group(1) : "";
+            String n = name.find() ? name.group(1) : null;
+            for (String[] ix : BENCH_INDEXES) {
+                if (text && ix[0].equals(o) && (n == null || ix[1].equals(n))) {
+                    rows.add(ix.clone());
+                }
+            }
+            return named(new String[] {"OWNER", "INDEX_NAME", "ITYP_NAME", "TABLE_OWNER", "TABLE_NAME", "SPALTE", "PARTITIONED", "JSON"},
+                    rows.toArray(new String[0][]));
+        }
+        if (u.startsWith("SELECT C.COLUMN_NAME, C.DATA_TYPE, C.DATA_LENGTH,")) {
+            List<String[]> rows = new ArrayList<String[]>();
+            for (String[] c : BENCH_COLUMNS) {
+                if (u.contains("C.TABLE_NAME = '" + c[0] + "'")) {
+                    rows.add(new String[] {c[1], c[2], c[3], c[4]});
+                }
+            }
+            return named(new String[] {"COLUMN_NAME", "DATA_TYPE", "DATA_LENGTH", "PK"}, rows.toArray(new String[0][]));
+        }
+        if (u.startsWith("SELECT * FROM CTX_USER_INDEX_SECTIONS")) {
+            // Spaltennamen wie in 21c (Daniels Prüflauf)
+            return named(new String[] {"ISC_IDX_NAME", "ISC_SEC_TYPE", "ISC_SEC_NAME", "ISC_SEC_TAG"},
+                    new String[][] {{"EDGES_TEXT_IX", "FIELD", "STRASSE", "strasse"}, {"EDGES_TEXT_IX", "ZONE", "ABSCHNITT", "abschnitt"},
+                        {"EDGES_TEXT_IX", "SDATA", "LAENGE", "laenge"}, {"FUNK_IX", "ZONE", "RUFZEICHEN", "ruf"}});
+        }
+        if (u.startsWith("SELECT PARTITION_NAME FROM ALL_IND_PARTITIONS")) {
+            return named(new String[] {"PARTITION_NAME"}, String.valueOf(currentBinds).contains("FUNK_IX")
+                    ? new String[][] {{"P2024"}, {"P2025"}} : new String[0][]);
+        }
+        if (u.startsWith("SELECT IP.PARTITION_NAME")) {
+            return named(new String[] {"PARTITION_NAME"}, String.valueOf(currentBinds).contains("FUNK_IX")
+                    ? new String[][] {{"P2025"}} : new String[0][]);
+        }
+        if (u.startsWith("SELECT THS_NAME FROM CTX_USER_THESAURI")) {
+            return named(new String[] {"THS_NAME"}, text ? new String[][] {{"KUESTE"}} : new String[0][]);
+        }
+        if (u.startsWith("SELECT SQE_NAME FROM CTX_USER_SQES")) {
+            return named(new String[] {"SQE_NAME"}, text ? new String[][] {{"SQE_STURM"}} : new String[0][]);
+        }
+        if (u.startsWith("SELECT COLUMN_NAME FROM USER_TAB_COLUMNS WHERE TABLE_NAME = ")) {
+            String[][] cols = explainTable && u.contains("'CTX_ERKLAERUNG'") ? new String[][] {{"EXPLAIN_ID"}, {"ID"}, {"PARENT_ID"},
+                {"OPERATION"}, {"OPTIONS"}, {"OBJECT_NAME"}, {"POSITION"}, {"CARDINALITY"}} : new String[0][];
+            return named(new String[] {"COLUMN_NAME"}, cols);
+        }
+        if (u.startsWith("SELECT COUNT(*) FROM USER_TABLES WHERE TABLE_NAME = 'CTX_BEISPIEL'")) {
+            return named(new String[] {"N"}, new String[][] {{text ? "1" : "0"}});
+        }
+        if (u.startsWith("SELECT NR, MODUL, THEMA, TITEL, INDEX_NAME, ABFRAGE")) {
+            return named(new String[] {"NR", "MODUL", "THEMA", "TITEL", "INDEX_NAME", "ABFRAGE", "ERWARTET_MIN", "ERWARTET_MAX",
+                "PFLICHT", "ERKLAERUNG"}, new String[][] {
+                {"1", "1", "Grundlagen", "Wort im Straßennamen", "EDGES_TEXT_IX",
+                    "SELECT edge_id, street_name FROM network_edges WHERE CONTAINS(street_name, 'Strandallee') > 0", "3", "3", "J",
+                    "Drei Abschnitte der Strandallee"},
+                {"2", "1", "Grundlagen", "Wortanfang", "EDGES_TEXT_IX",
+                    "SELECT edge_id FROM network_edges WHERE CONTAINS(street_name, 'Strand%', 1) > 0 ORDER BY SCORE(1) DESC", "4", "4",
+                    "J", "Strandallee und Strandweg"},
+                {"3", "1", "Grundlagen", "Absichtlich falsch erwartet", "EDGES_TEXT_IX",
+                    "SELECT edge_id FROM network_edges WHERE CONTAINS(street_name, 'Hafen') > 0", "5", "5", "J",
+                    "Hafenstraße ist ein Wort: Hafen allein trifft nicht"},
+                {"4", "2", "Katalog", "CATSEARCH mit Bedingung", "WETTER_CAT_IX",
+                    "SELECT id FROM seewetter WHERE CATSEARCH(text, 'Sturm', 'gebiet = ''Elbe'' order by id') > 0", "2", "2", "J", ""},
+                {"5", "3", "Regeln", "MATCHES", "REGEL_IX",
+                    "SELECT id, name FROM warnregel WHERE MATCHES(regel, 'Nordwest 8, Sturm') > 0", "1", "1", "J", ""},
+                {"6", "4", "JSON", "Heimathafen", "SCHIFF_JSON_IX",
+                    "SELECT id FROM schiff WHERE JSON_TEXTCONTAINS(daten, '$.heimathafen', 'Husum')", "2", "2", "J", ""},
+                {"7", "5", "Raum", "Text und Raum", "EDGES_TEXT_IX",
+                    "SELECT edge_id FROM network_edges WHERE CONTAINS(street_name, 'Strand%') > 0 AND SDO_ANYINTERACT(geometry, g) = 'TRUE'",
+                    "1", "1", "J", "Nur als SQL"},
+                {"8", "6", "Dictionary", "Text-Indizes des Schemas", null, "SELECT idx_name FROM ctx_user_indexes", "5", "5", "J", ""},
+                {"9", "6", "Dictionary", "ABOUT (Wissensbasis)", "EDGES_TEXT_IX",
+                    "SELECT edge_id FROM network_edges WHERE CONTAINS(street_name, 'ABOUT(storm)') > 0", "1", "1", "N", "ohne Wissensbasis ein Fehler"}});
+        }
+        if (u.contains("UTL_MATCH.JARO_WINKLER_SIMILARITY")) {
+            return named(new String[] {"Wort", "Dokumente"}, u.contains("'HAFEN'") ? new String[][] {{"HAFENSTRASSE", "2"}}
+                    : new String[0][]);
+        }
+        if (u.startsWith("SELECT CTX_THES.SYN(?, ?) FROM DUAL")) {
+            String w = currentBinds.isEmpty() ? "" : String.valueOf(currentBinds.get(0)).toUpperCase(Locale.ROOT);
+            return named(new String[] {"SYN"}, new String[][] {{w.equals("LEUCHTTURM") ? "{LEUCHTTURM}|{LEUCHTFEUER}" : "{" + w + "}"}});
+        }
+        if (u.contains("WHERE T.ROWID = CHARTOROWID(?)")) {
+            Map<String, String> r = byRid(currentBinds.isEmpty() ? "" : String.valueOf(currentBinds.get(0)));
+            String col = r == null ? null : textColumn(r.get("#TABLE"));
+            String v = r == null ? null : r.get(col);
+            if (v != null && u.contains("JSON_SERIALIZE(")) {
+                v = v.replace("{", "{\n  ").replace(",", ",\n  ").replace("}", "\n}");
+            }
+            return named(new String[] {"V"}, r == null ? new String[0][] : new String[][] {{v}});
+        }
+        if (u.startsWith("SELECT COUNT(*) FROM \"") && benchTable(u) != null && BENCH_TABLES.containsKey(benchTable(u))) {
+            List<Map<String, String>> hits = benchHits(sql, u);
+            return named(new String[] {"N"}, new String[][] {{String.valueOf(hits.size())}});
+        }
+        if (u.contains("ROWIDTOCHAR(T.ROWID) AS RID__")) {
+            List<Map<String, String>> hits = benchHits(sql, u);
+            if (hits == null) {
+                return null;
+            }
+            List<Object> b = currentBinds;
+            int max = b.size() >= 1 ? ((Number) b.get(b.size() - 1)).intValue() : 100;
+            int offset = b.size() >= 2 ? ((Number) b.get(b.size() - 2)).intValue() : 0;
+            String list = sql.substring("SELECT ".length(), sql.indexOf("\n  FROM"));
+            String[] items = list.split(", ");
+            String[] names = new String[items.length];
+            for (int i = 0; i < items.length; i++) {
+                String it = items[i].trim();
+                names[i] = it.startsWith("ROWIDTOCHAR") ? "RID__" : it.contains(" AS ") ? it.substring(it.indexOf(" AS ") + 4).replace("\"", "")
+                        : it.replace("t.", "").replace("\"", "");
+            }
+            List<String[]> rows = new ArrayList<String[]>();
+            for (int r = offset; r < Math.min(hits.size(), offset + max); r++) {
+                Map<String, String> h = hits.get(r);
+                String[] v = new String[items.length];
+                for (int i = 0; i < items.length; i++) {
+                    String it = items[i].trim();
+                    if (it.startsWith("SCORE(") || it.startsWith("MATCH_SCORE(")) {
+                        v[i] = String.valueOf(Math.max(1, 100 - r * 7));
+                    } else if (it.startsWith("ROWIDTOCHAR")) {
+                        v[i] = rid(h);
+                    } else {
+                        v[i] = h.get(names[i]);
+                    }
+                }
+                rows.add(v);
+            }
+            return named(names, rows.toArray(new String[0][]));
+        }
+        return null;
+    }
+
+    /** Die autonomen Blöcke der Werkbank: COUNT_HITS, SNIPPET, MARKUP, TOKENS, BROWSE_WORDS, EXPLAIN. */
+    private CallableStatement benchCall(final String sql) {
+        final Map<Integer, Object> in = new java.util.TreeMap<Integer, Object>();
+        final Object[] out = new Object[1];
+        return proxy(CallableStatement.class, new InvocationHandler() {
+            @Override
+            public Object invoke(Object p, Method m, Object[] a) throws SQLException {
+                String n = m.getName();
+                if ((n.equals("setString") || n.equals("setInt")) && a.length == 2) {
+                    in.put((Integer) a[0], a[1]);
+                    return null;
+                }
+                if (n.equals("execute")) {
+                    synchronized (executed) {
+                        executed.add(sql + " -- " + in.values());
+                    }
+                    out[0] = benchResult(sql.toLowerCase(Locale.ROOT), in);
+                    return Boolean.FALSE;
+                }
+                if (n.equals("getClob")) {
+                    return clob(String.valueOf(out[0]));
+                }
+                if (n.equals("getLong")) {
+                    return Long.valueOf(((Number) out[0]).longValue());
+                }
+                return fallback(m);
+            }
+        });
+    }
+
+    private Object benchResult(String l, Map<Integer, Object> in) throws SQLException {
+        String rs = String.valueOf('\u001E');
+        if (l.contains("ctx_query.count_hits")) {
+            String q = String.valueOf(in.get(3));
+            if (q.trim().equalsIgnoreCase("alle")) {
+                return Long.valueOf(450);
+            }
+            List<Map<String, String>> rows = BENCH_TABLES.get("NETWORK_EDGES");
+            long c = 0;
+            for (Map<String, String> r : rows) {
+                c += benchMatch(r.get("STREET_NAME"), q) ? 1 : 0;
+            }
+            return Long.valueOf(c);
+        }
+        if (l.contains("ctx_doc.snippet")) {
+            String q = String.valueOf(in.get(3));
+            if (noMarks(q)) {
+                q = "";
+            }
+            StringBuilder sb = new StringBuilder();
+            for (String id : String.valueOf(in.get(1)).split(",")) {
+                Map<String, String> r = byRid(id);
+                String t = r == null ? "" : String.valueOf(r.get(textColumn(r.get("#TABLE"))));
+                sb.append("… ").append(mark(t, q, "«", "»")).append(" …").append(rs);
+            }
+            return sb.toString();
+        }
+        if (l.contains("ctx_doc.markup")) {
+            Map<String, String> r = byRid(String.valueOf(in.get(2)));
+            if (r != null && noMarks(String.valueOf(in.get(3)))) {
+                // wie Oracle Text: Pfad-Abfragen markieren nichts
+                return "Abschnitt " + r.get(r.containsKey("EDGE_ID") ? "EDGE_ID" : "ID") + ": " + r.get(textColumn(r.get("#TABLE")));
+            }
+            if (r == null) {
+                throw new SQLException("DRG-10001: Zeile nicht gefunden", "99999", 20000);
+            }
+            String t = r.get(textColumn(r.get("#TABLE")));
+            return "Abschnitt " + r.get(r.containsKey("EDGE_ID") ? "EDGE_ID" : "ID") + ": " + mark(t, String.valueOf(in.get(3)),
+                    "\u0001", "\u0002") + "\nZweite Zeile ohne Treffer.";
+        }
+        if (l.contains("ctx_doc.tokens")) {
+            Map<String, String> r = byRid(String.valueOf(in.get(2)));
+            StringBuilder sb = new StringBuilder();
+            if (r != null) {
+                String t = r.get(textColumn(r.get("#TABLE")));
+                Matcher m = Pattern.compile("[\\p{L}\\p{N}]+").matcher(t);
+                while (m.find()) {
+                    sb.append(m.group().toUpperCase(Locale.ROOT)).append('\t').append(m.start() + 1).append('\t')
+                            .append(m.end() - m.start()).append(rs);
+                }
+            }
+            return sb.toString();
+        }
+        if (l.contains("ctx_query.browse_words")) {
+            String w = String.valueOf(in.get(2)).toUpperCase(Locale.ROOT);
+            return "STRAND\t1" + rs + w + "\t3" + rs + "STRANDWEG\t1" + rs;
+        }
+        if (l.contains("ctx_query.explain")) {
+            String q = String.valueOf(in.get(2));
+            StringBuilder sb = new StringBuilder("1\t\tOR\t\t\t1\t" + rs);
+            int id = 2;
+            for (String w : benchWords(q)) {
+                if (w.matches("AND|OR|NOT|ACCUM")) {
+                    continue;
+                }
+                sb.append(id).append("\t1\tWORD\t\t").append(w).append('\t').append(id - 1).append("\t3").append(rs);
+                id++;
+            }
+            return sb.toString();
+        }
+        throw new SQLException("unbekannter Block", "99999", 20000);
+    }
+
+    /** Wie Oracle Text: Pfad-Abfragen (INPATH, HASPATH) markieren nichts. */
+    private static boolean noMarks(String q) {
+        return Pattern.compile("(?i)\\b(INPATH|HASPATH)\\s*\\(").matcher(q).find();
+    }
+
+    /** Markiert die Wörter der Abfrage im Text. */
+    private static String mark(String text, String query, String start, String end) {
+        StringBuilder sb = new StringBuilder();
+        Matcher m = Pattern.compile("[\\p{L}\\p{N}]+").matcher(text);
+        int last = 0;
+        while (m.find()) {
+            sb.append(text, last, m.start());
+            boolean hit = benchTerm(m.group(), query);
+            sb.append(hit ? start : "").append(m.group()).append(hit ? end : "");
+            last = m.end();
+        }
+        return sb.append(text.substring(last)).toString();
+    }
+
     /** Ein CLOB mit festem Text. */
     private static Clob clob(final String text) {
         return proxy(Clob.class, new InvocationHandler() {
@@ -967,6 +1464,10 @@ public final class FakeDb {
         }
         if (u.contains("FROM OBJEKTSPALTEN")) {
             return objectColumns();
+        }
+        ResultSet bench = benchAnswer(sql, u);
+        if (bench != null) {
+            return bench;
         }
         ResultSet raster = rasterDictionary(u);
         if (raster != null) {
@@ -1578,6 +2079,11 @@ public final class FakeDb {
     private CallableStatement call(final String sql) {
         if (sql.toLowerCase(Locale.ROOT).contains("ctx_report.") || sql.toLowerCase(Locale.ROOT).contains("ctx_thes.export_thesaurus")) {
             return textCall(sql);
+        }
+        String lower = sql.toLowerCase(Locale.ROOT);
+        if (lower.contains("ctx_query.count_hits") || lower.contains("ctx_doc.snippet") || lower.contains("ctx_doc.markup")
+                || lower.contains("ctx_doc.tokens") || lower.contains("ctx_query.browse_words") || lower.contains("ctx_query.explain")) {
+            return benchCall(sql);
         }
         if (sql.toUpperCase(Locale.ROOT).contains("SDO_GEOR.IMPORTFROM")) {
             return rasterCall(sql);

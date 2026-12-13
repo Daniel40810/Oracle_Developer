@@ -69,6 +69,9 @@ public final class ObjectView {
 
         /** Ein anderes Objekt öffnen, z. B. einen Index aus der Pille „Indizes“ einer Tabelle. */
         default void openObject(CatalogNode node) { }
+
+        /** Die Textsuche-Werkbank mit diesem Text-Index öffnen (Phase 22). */
+        default void openTextBench(String profileId, String owner, String index) { }
     }
 
     /** Lädt den Inhalt eines Abschnitts auf dem Ausführungs-Thread der Sitzung. */
@@ -171,6 +174,8 @@ public final class ObjectView {
                 .setToolTipText("Skript ins Worksheet: CTX_DDL.SYNC_INDEX, bei lokalen Indizes je Partition");
         overview.grid.addFooterButton("OPTIMIZE-Skript …", this::optimizeScript)
                 .setToolTipText("Skript ins Worksheet: CTX_DDL.OPTIMIZE_INDEX (FAST, dazu FULL und REBUILD als Kommentar)");
+        overview.grid.addFooterButton("In der Werkbank", this::openTextBench)
+                .setToolTipText("Öffnet die Textsuche-Werkbank mit diesem Index");
         add(new WordsSection("Wörter", info));
         WorkGridSection pending = new WorkGridSection("Wartend/Fehler", (con, w) -> TextData.pending(con, w, info));
         add(pending);
@@ -187,6 +192,13 @@ public final class ObjectView {
     /** Die vorab gelesenen Angaben zum Text-Index oder {@code null}. */
     public TextIndexInfo getTextInfo() {
         return textInfo;
+    }
+
+    /** Öffnet die Textsuche-Werkbank mit diesem Text-Index. */
+    public void openTextBench() {
+        if (textInfo != null) {
+            host.openTextBench(node.getProfileId(), textInfo.getOwner(), textInfo.getName());
+        }
     }
 
     /** SYNC-Skript für diesen Text-Index ins Worksheet. */

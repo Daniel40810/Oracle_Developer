@@ -44,6 +44,8 @@ import com.dan.oradev.meta.ObjectView;
 import com.dan.oradev.meta.ObjectViews;
 import com.dan.oradev.profile.SchemaProfileView;
 import com.dan.oradev.profile.SchemaProfiles;
+import com.dan.oradev.text.bench.TextBench;
+import com.dan.oradev.text.bench.TextBenches;
 import com.dan.oradev.grid.DataBars;
 import com.dan.oradev.grid.ResultGrid;
 import com.dan.oradev.gdal.GdalSetup;
@@ -161,6 +163,7 @@ public final class MainWindow implements ConnectionsView.Actions {
     private final WorksheetManager sheets;
     private final ObjectViews objects;
     private final SchemaProfiles schemaProfiles;
+    private final TextBenches textBenches;
     private final MapView mapView;
     private final MapLink mapLink;
     private final ChartView chartView;
@@ -456,6 +459,11 @@ public final class MainWindow implements ConnectionsView.Actions {
             public void openObject(CatalogNode node) {
                 objects.open(node);
             }
+
+            @Override
+            public void openTextBench(String profileId, String owner, String index) {
+                textBenches.open(profileId, owner, index);
+            }
         });
         SchemaProfileView.setPictureDefault(settings.getInt("schema.bild", 1) == 1);
         this.schemaProfiles = new SchemaProfiles(dock, manager, sheets::runner, new SchemaProfileView.Host() {
@@ -482,6 +490,35 @@ public final class MainWindow implements ConnectionsView.Actions {
             @Override
             public void gridOpened(ResultGrid grid) {
                 chartLink.attach(grid, () -> "Schema-Profil");
+                addPowerShellButton(grid);
+            }
+        });
+        this.textBenches = new TextBenches(dock, manager, sheets::runner, new TextBench.Host() {
+            @Override
+            public void status(String text) {
+                status.setMessage(text);
+            }
+
+            @Override
+            public void toWorksheet(String profileId, String title, String sql) {
+                Worksheet ws = sheets.newWorksheet(profileId);
+                ws.getEditor().insert(sql);
+                status.setMessage(title + ": Das SQL steht in " + ws.getName() + ". Es läuft erst, wenn du es ausführst.");
+            }
+
+            @Override
+            public String setting(String key, String def) {
+                return settings.get(key, def);
+            }
+
+            @Override
+            public void putSetting(String key, String value) {
+                settings.put(key, value);
+            }
+
+            @Override
+            public void gridOpened(ResultGrid grid) {
+                chartLink.attach(grid, () -> "Textsuche");
                 addPowerShellButton(grid);
             }
         });
@@ -659,6 +696,14 @@ public final class MainWindow implements ConnectionsView.Actions {
             String schema = s.getCurrentSchema().isEmpty() ? s.getProfile().getUser().toUpperCase() : s.getCurrentSchema();
             schemaProfiles.open(s.getProfile().getId(), schema);
         }).hilfe("Alle Tabellen des eigenen Schemas auf einen Blick: Zeilen, NULL-Anteile, Zustand der Statistik; im Baum auch für andere Schemata");
+        neu("view.textbench", "Ansicht", "Textsuche-Werkbank", "ctrl shift F", () -> {
+            OraSession s = manager.getActive();
+            if (s == null) {
+                hint("Nicht verbunden: Erst eine Verbindung öffnen");
+                return;
+            }
+            textBenches.open(s.getProfile().getId());
+        }).hilfe("Oracle-Text-Abfragen ausprobieren: Treffer mit Score, markierte Fundstellen, Erklärbaum, Vorschläge, Beispielkatalog");
         neu("view.map", "Ansicht", "Karte", "alt 5", () -> openView(VIEW_MAP));
         neu("theme.labor", "Ansicht/Thema", "Labor", null, () -> setTheme(Thema.LABOR))
                 .schalter(() -> Thema.aktuell() == Thema.LABOR);
@@ -1877,6 +1922,11 @@ public final class MainWindow implements ConnectionsView.Actions {
     }
 
     @Override
+    public void textBench(String profileId, String owner, String index) {
+        textBenches.open(profileId, owner, index);
+    }
+
+    @Override
     public void insertText(String text) {
         sheets.insertText(text);
     }
@@ -2005,6 +2055,7 @@ public final class MainWindow implements ConnectionsView.Actions {
     public SqlHistory getHistory() { return history; }
     public ObjectViews getObjects() { return objects; }
     public SchemaProfiles getSchemaProfiles() { return schemaProfiles; }
+    public TextBenches getTextBenches() { return textBenches; }
     public MapView getMapView() { return mapView; }
     public MapLink getMapLink() { return mapLink; }
     public ChartView getChartView() { return chartView; }
