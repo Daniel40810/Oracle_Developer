@@ -199,7 +199,7 @@ public final class SqlRunner {
                             callback.rows(rows);
                         }
                     });
-                } catch (SQLException | RuntimeException ex) {
+                } catch (SQLException | RuntimeException | LinkageError ex) {
                     final OraError err = OraError.of(ex);
                     edt(new Runnable() {
                         @Override
@@ -265,7 +265,7 @@ public final class SqlRunner {
                             callback.done(value);
                         }
                     });
-                } catch (Exception ex) {
+                } catch (Exception | LinkageError ex) {
                     if (changes) {
                         // was vor dem Fehler geschah, kann schon in der Transaktion stehen
                         openTransaction = true;
@@ -284,15 +284,34 @@ public final class SqlRunner {
         });
     }
 
+    /** Spaltenarten, die der Treiber als Objekt liefert: STRUCT, ARRAY, REF, XMLType (SQLXML, OPAQUE), sonstige. */
+    static boolean isObjectType(int type) {
+        return type == Types.STRUCT || type == Types.ARRAY || type == Types.REF || type == Types.SQLXML
+                || type == Types.OTHER || type == Types.JAVA_OBJECT || type == 2007;   // 2007: OPAQUE (XMLType)
+    }
+
+    /** Etikett eines Objektwerts, {@code null} für NULL; ohne die Klassen für XMLType nur das Etikett. */
+    private static String objectLabel(ResultSet rs, int col, String label) throws SQLException {
+        try {
+            return rs.getObject(col) == null ? null : label;
+        } catch (LinkageError ex) {
+            return label;
+        }
+    }
+
     private static List<String[]> readAll(Connection con, String sql, int maxRows) throws SQLException {
         List<String[]> out = new ArrayList<String[]>();
         try (Statement st = con.createStatement(); ResultSet rs = st.executeQuery(sql)) {
             ResultSetMetaData md = rs.getMetaData();
             int n = md.getColumnCount();
             boolean[] clob = new boolean[n];
+            String[] object = new String[n];
             for (int c = 0; c < n; c++) {
                 int t = md.getColumnType(c + 1);
                 clob[c] = t == Types.CLOB || t == Types.NCLOB;
+                if (isObjectType(t)) {
+                    object[c] = "[" + md.getColumnTypeName(c + 1) + "]";
+                }
             }
             while (rs.next() && out.size() < maxRows) {
                 String[] row = new String[n];
@@ -300,8 +319,16 @@ public final class SqlRunner {
                     if (clob[c]) {
                         Clob v = rs.getClob(c + 1);
                         row[c] = v == null ? null : v.getSubString(1, (int) Math.min(v.length(), 4000000L));
+                    } else if (object[c] != null) {
+                        // Objekte (SDO_GEOMETRY, XMLType …) nur als Etikett: getString verlangt beim Oracle-Treiber
+                        // sonst die Klasse oracle.xdb.XMLType, die das Programm nicht mitbringt
+                        row[c] = objectLabel(rs, c + 1, object[c]);
                     } else {
-                        row[c] = rs.getString(c + 1);
+                        try {
+                            row[c] = rs.getString(c + 1);
+                        } catch (LinkageError ex) {
+                            row[c] = "[" + md.getColumnTypeName(c + 1) + "]";
+                        }
                     }
                 }
                 out.add(row);
@@ -549,6 +576,7 @@ public final class SqlRunner {
             case Types.ARRAY:
             case Types.OTHER:
             case Types.SQLXML:
+            case 2007:   // OPAQUE (XMLType)
             case Types.REF:
             case -10:
             case Types.BLOB:
@@ -749,6 +777,10 @@ public final class SqlRunner {
             }
             for (SQLWarning w = warnings; w != null; w = w.getNextWarning()) {
                 say(l, RunListener.Tone.WARN, "Warnung: " + OraError.of(w).firstLine());
+            }
+            String hint = com.dan.oradev.text.TextHints.check(st.getText());
+            if (hint != null) {
+                say(l, RunListener.Tone.INFO, hint);
             }
             drainOutput(con, l);
             done(l, st, true, t0, rows);
@@ -1077,6 +1109,15 @@ public final class SqlRunner {
      * @param refs löst die Verweise von GeoRaster-Zellen auf, wenn der Treiber die Attribute nicht hergibt; {@code null}: ohne
      */
     static Cell readCell(ResultSet rs, int col, ResultCursor.Column meta, RasterRefs refs) throws SQLException {
+        try {
+            return readCellRaw(rs, col, meta, refs);
+        } catch (LinkageError ex) {
+            // z. B. XMLType ohne xdb.jar: Der Treiber lädt eine Klasse, die das Programm nicht mitbringt
+            return new Cell("[" + meta.getTypeName() + "]", Cell.Kind.OBJECT);
+        }
+    }
+
+    private static Cell readCellRaw(ResultSet rs, int col, ResultCursor.Column meta, RasterRefs refs) throws SQLException {
         switch (meta.getSqlType()) {
             case Types.NUMERIC:
             case Types.DECIMAL:
@@ -1135,6 +1176,7 @@ public final class SqlRunner {
             case Types.ARRAY:
             case Types.OTHER:
             case Types.SQLXML:
+            case 2007:   // OPAQUE (XMLType)
             case Types.REF:
             case -10: {  // REF CURSOR
                 Object v = rs.getObject(col);

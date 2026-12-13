@@ -138,6 +138,9 @@ public final class Catalog {
 
     /** Deutsche Bezeichnung einer Objektart für Titel und Hinweise. */
     public static String typeLabel(String type) {
+        if (com.dan.oradev.text.TextCatalog.isTextType(type)) {
+            return com.dan.oradev.text.TextCatalog.typeLabel(type);
+        }
         switch (type) {
             case "TABLE":
                 return "Tabelle";
@@ -168,6 +171,9 @@ public final class Catalog {
 
     /** Ein bis zwei Buchstaben für das Symbol im Baum. */
     public static String badge(String type) {
+        if (com.dan.oradev.text.TextCatalog.isTextType(type)) {
+            return com.dan.oradev.text.TextCatalog.badge(type);
+        }
         switch (type) {
             case "TABLE":
                 return "T";

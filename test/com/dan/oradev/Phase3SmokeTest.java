@@ -268,7 +268,9 @@ public final class Phase3SmokeTest {
 
     private static ConnectionsView.CatalogLoader loader(final SqlRunner[] runner, final List<String> asked) {
         return (profileId, sql, callback) -> {
-            asked.add(sql);
+            if (!sql.startsWith("SELECT 'CTX_INDEX' AS art")) {
+                asked.add(sql);   // die Frage nach Oracle Text (Phase 21) zählt hier nicht mit
+            }
             if (runner[0] == null) {
                 callback.failed("Nicht verbunden");
                 return;

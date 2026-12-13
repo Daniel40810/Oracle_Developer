@@ -56,6 +56,15 @@ public final class FakeDb {
     public boolean dba = true;
     /** Ob Oracle Spatial da ist: ohne es fehlen die Sichten {@code *_SDO_INDEX_INFO} (ORA-00942). */
     public boolean spatial = true;
+    /**
+     * Ob DEMO Objekte von Oracle Text hat (Phase 21): zwei Text-Indizes
+     * (EDGES_TEXT_IX auf NETWORK_EDGES, lokal partitioniert FUNK_IX auf
+     * FUNKSPRUCH mit Hilfstabellen DR$FUNK_IX#0001$X wie in 21c), zwei Präferenzen, eine Section Group, eine Stoppliste,
+     * ein Thesaurus. Ohne sie zählt die Abfrage nach Oracle Text nur Nullen.
+     */
+    public boolean text;
+    /** Ob die CTX-Sichten fehlen (ORA-00942); dann zählen nur die Text-Indizes aus ALL_INDEXES. */
+    public boolean textViewsMissing;
     /** Belegung von USERS in Prozent; ein Test lässt sie zwischen zwei Auffrischungen steigen. */
     public volatile String usersPercent = "81.3";
     /** Weitere Zeilen bei „Größte Objekte“: ein Index und die Indextabelle eines räumlichen Index. */
@@ -546,6 +555,289 @@ public final class FakeDb {
         return named(names, rows);
     }
 
+    // ------------------------------------------------------------------ Oracle Text (Phase 21)
+
+    /** Wörter von EDGES_TEXT_IX (Straßennamen) und FUNK_IX (Funksprüche) mit ihrer Dokumentzahl. */
+    private static final String[][] TEXT_WORDS_EDGES = {{"STRANDALLEE", "51"}, {"KURPROMENADE", "40"}, {"WOHLDSTRASSE", "35"},
+        {"BERGSTRASSE", "31"}, {"POSTSTRASSE", "30"}, {"AM", "25"}, {"KURPARK", "25"}, {"HAFENSTRASSE", "20"}, {"WIESENWEG", "20"}};
+    private static final String[][] TEXT_WORDS_FUNK = {{"SEENOT", "14"}, {"MAYDAY", "12"}, {"STURM", "9"}, {"SEESTRASSE", "3"}};
+
+    /** Die Abfragen des Werkzeugs zu Oracle Text; {@code null}, wenn die Abfrage keine ist. */
+    private ResultSet textAnswer(String u) throws SQLException {
+        boolean demo = text && u.contains("'DEMO'");
+        boolean edges = u.contains("EDGES_TEXT_IX");
+        boolean funk = u.contains("FUNK_IX");
+        if (u.startsWith("SELECT 'CTX_INDEX' AS ART")) {
+            boolean union = u.contains("UNION ALL");
+            if (union && textViewsMissing) {
+                throw new SQLException("ORA-00942: Tabelle oder View nicht vorhanden", "42000", 942);
+            }
+            String[][] rows = union
+                    ? new String[][] {{"CTX_INDEX", "2"}, {"CTX_PREFERENCE", "2"}, {"CTX_SECTION_GROUP", "1"}, {"CTX_STOPLIST", "1"},
+                        {"CTX_THESAURUS", "1"}, {"CTX_INDEX_SET", "0"}}
+                    : new String[][] {{"CTX_INDEX", "2"}};
+            if (!demo) {
+                for (String[] r : rows) {
+                    r[1] = "0";
+                }
+            }
+            return named(new String[] {"ART", "ANZAHL"}, rows);
+        }
+        String[] tree = {"NAME", "STATUS", "SPATIAL", "HINWEIS"};
+        if (u.startsWith("SELECT I.INDEX_NAME,") && u.contains("ITYP_OWNER = 'CTXSYS'")) {
+            return named(tree, demo ? new String[][] {{"EDGES_TEXT_IX", "VALID", "N", "CONTEXT · NETWORK_EDGES"},
+                {"FUNK_IX", "VALID", "N", "CONTEXT · FUNKSPRUCH · lokal"}} : new String[0][]);
+        }
+        boolean ownCtx = text && u.contains("FROM CTX_USER_");
+        boolean mine = ownCtx || demo;
+        if (u.startsWith("SELECT PRE_NAME, 'VALID'")) {
+            return named(tree, mine ? new String[][] {{"DEMO_LEXER", "VALID", "N", "LEXER · BASIC_LEXER"},
+                {"DEMO_WORTLISTE", "VALID", "N", "WORDLIST · BASIC_WORDLIST"}} : new String[0][]);
+        }
+        if (u.startsWith("SELECT SGP_NAME, 'VALID'")) {
+            return named(tree, mine ? new String[][] {{"DEMO_ABSCHNITTE", "VALID", "N", "BASIC_SECTION_GROUP"}} : new String[0][]);
+        }
+        if (u.startsWith("SELECT SPL_NAME, 'VALID'")) {
+            return named(tree, mine ? new String[][] {{"DEMO_STOPP", "VALID", "N", "BASIC_STOPLIST · 3 Wörter"}} : new String[0][]);
+        }
+        if (u.startsWith("SELECT THS_NAME, 'VALID'")) {
+            return named(tree, mine ? new String[][] {{"KUESTE", "VALID", "N", null}} : new String[0][]);
+        }
+        if (u.startsWith("SELECT IXS_NAME, 'VALID'")) {
+            return named(tree, new String[0][]);
+        }
+        if (u.startsWith("SELECT I.ITYP_OWNER, I.ITYP_NAME")) {
+            String[] cols = {"ITYP_OWNER", "ITYP_NAME", "PARTITIONED", "TABLE_OWNER", "TABLE_NAME", "SPALTEN"};
+            String[][] row = new String[0][];
+            if (text && u.contains("'EDGES_TEXT_IX'")) {
+                row = new String[][] {{"CTXSYS", "CONTEXT", "NO", "DEMO", "NETWORK_EDGES", "STREET_NAME"}};
+            } else if (text && u.contains("'FUNK_IX'")) {
+                row = new String[][] {{"CTXSYS", "CONTEXT", "YES", "DEMO", "FUNKSPRUCH", "TEXT"}};
+            } else if (u.contains("'SX_NETWORK_EDGES'")) {
+                row = new String[][] {{"MDSYS", "SPATIAL_INDEX_V2", "NO", "DEMO", "NETWORK_EDGES", "GEOMETRY"}};
+            } else if (u.contains("'PK_NETWORK_EDGES'")) {
+                row = new String[][] {{null, null, "NO", "DEMO", "NETWORK_EDGES", "EDGE_ID"}};
+            }
+            return named(cols, row);
+        }
+        if (u.startsWith("SELECT * FROM CTX_USER_INDEXES WHERE IDX_NAME")) {
+            String[] cols = {"IDX_ID", "IDX_NAME", "IDX_TABLE_OWNER", "IDX_TABLE", "IDX_TEXT_NAME", "IDX_DOCID_COUNT", "IDX_STATUS",
+                "IDX_TYPE", "IDX_SYNC_TYPE", "IDX_SYNC_INTERVAL"};
+            return named(cols, !text ? new String[0][] : funk
+                    ? new String[][] {{"1022", "FUNK_IX", "DEMO", "FUNKSPRUCH", "TEXT", "40", "INDEXED", "CONTEXT", "MANUAL", null}}
+                    : new String[][] {{"1021", "EDGES_TEXT_IX", "DEMO", "NETWORK_EDGES", "STREET_NAME", "252", "INDEXED", "CONTEXT",
+                        "ON COMMIT", null}});
+        }
+        if (u.startsWith("SELECT * FROM ALL_INDEXES WHERE OWNER")) {
+            String[] cols = {"OWNER", "INDEX_NAME", "INDEX_TYPE", "TABLE_OWNER", "TABLE_NAME", "ITYP_OWNER", "ITYP_NAME", "STATUS",
+                "DOMIDX_STATUS", "DOMIDX_OPSTATUS", "PARTITIONED"};
+            return named(cols, new String[][] {{"DEMO", funk ? "FUNK_IX" : "EDGES_TEXT_IX", "DOMAIN", "DEMO",
+                funk ? "FUNKSPRUCH" : "NETWORK_EDGES", "CTXSYS", "CONTEXT", "VALID", "VALID", "VALID", funk ? "YES" : "NO"}});
+        }
+        if (u.contains("FROM CTX_USER_INDEX_OBJECTS")) {
+            return named(new String[] {"IXO_CLASS", "IXO_OBJECT"}, new String[][] {{"DATASTORE", "DIRECT_DATASTORE"},
+                {"LEXER", "BASIC_LEXER"}, {"STOPLIST", "BASIC_STOPLIST"}, {"WORDLIST", "BASIC_WORDLIST"}});
+        }
+        if (u.contains("FROM CTX_USER_INDEX_VALUES")) {
+            return named(new String[] {"IXV_CLASS", "IXV_OBJECT", "IXV_ATTRIBUTE", "IXV_VALUE"}, new String[][] {
+                {"LEXER", "BASIC_LEXER", "COMPOSITE", "GERMAN"}, {"LEXER", "BASIC_LEXER", "MIXED_CASE", "NO"},
+                {"WORDLIST", "BASIC_WORDLIST", "STEMMER", "GERMAN"}});
+        }
+        if (u.startsWith("SELECT TABLE_NAME FROM ALL_TABLES WHERE OWNER") && u.contains("REGEXP_LIKE")) {
+            List<String[]> rows = new ArrayList<String[]>();
+            if (text && edges) {
+                for (String x : new String[] {"C", "I", "K", "N", "R", "U"}) {
+                    rows.add(new String[] {"DR$EDGES_TEXT_IX$" + x});
+                }
+            } else if (text && funk) {
+                for (String p : new String[] {"0001", "0002"}) {
+                    for (String x : new String[] {"C", "I", "K", "N", "R", "U"}) {
+                        rows.add(new String[] {"DR$FUNK_IX#" + p + "$" + x});   // Namen wie in 21c
+                    }
+                }
+            }
+            return named(new String[] {"TABLE_NAME"}, rows.toArray(new String[0][]));
+        }
+        if (u.startsWith("SELECT COLUMN_NAME FROM ALL_TAB_COLUMNS WHERE OWNER") && u.contains("TABLE_NAME = 'DR")) {
+            String[][] cols = u.contains("$I'") ? new String[][] {{"TOKEN_TEXT"}, {"TOKEN_TYPE"}, {"TOKEN_FIRST"}, {"TOKEN_LAST"},
+                {"TOKEN_COUNT"}, {"TOKEN_INFO"}} : new String[][] {{"DML_ID"}, {"DML_RID"}, {"DML_OP"}};
+            return named(new String[] {"COLUMN_NAME"}, cols);
+        }
+        if (u.contains("SUM(TOKEN_COUNT) AS \"DOKUMENTE\"")) {
+            Matcher like = Pattern.compile("TOKEN_TEXT LIKE '([^']*)%'").matcher(u);
+            String prefix = like.find() ? like.group(1).replace("\\", "") : "";
+            Matcher fetch = Pattern.compile("FETCH FIRST (\\d+) ROWS").matcher(u);
+            int max = fetch.find() ? Integer.parseInt(fetch.group(1)) : 1000;
+            List<String[]> rows = new ArrayList<String[]>();
+            for (String[] w : u.contains("FUNK_IX#") ? TEXT_WORDS_FUNK : TEXT_WORDS_EDGES) {
+                if (w[0].startsWith(prefix) && rows.size() < max) {
+                    rows.add(w.clone());
+                }
+            }
+            return named(new String[] {"Wort", "Dokumente"}, rows.toArray(new String[0][]));
+        }
+        if (u.contains("FROM CTX_USER_PENDING WHERE PND_INDEX_NAME")) {
+            return named(new String[] {"PARTITION", "ZEILE", "SEIT"}, text && funk ? new String[][] {
+                {"P2", "AAAR1FAAMAAAAJTAAA", "2026-12-13 10:00:00"}, {"P2", "AAAR1FAAMAAAAJTAAB", "2026-12-13 10:00:05"}}
+                : new String[0][]);
+        }
+        if (u.startsWith("SELECT COUNT(*) FROM \"DEMO\".\"DR")) {
+            return named(new String[] {"ANZAHL"}, new String[][] {{u.contains("DR$FUNK_IX#0002$C") ? "2" : "0"}});
+        }
+        if (u.contains("FROM CTX_USER_INDEX_ERRORS WHERE ERR_INDEX_NAME")) {
+            return named(new String[] {"ZEIT", "SCHLUESSEL", "TEXT"}, text && funk ? new String[][] {
+                {"2026-12-13 09:30:00", "AAAR1FAAMAAAAJTAAC", "DRG-11513: Dokument nicht lesbar"}} : new String[0][]);
+        }
+        if (u.startsWith("SELECT PARTITION_NAME FROM ALL_IND_PARTITIONS")) {
+            return named(new String[] {"PARTITION_NAME"}, text && funk ? new String[][] {{"P1"}, {"P2"}} : new String[0][]);
+        }
+        if (u.contains("FROM ALL_IND_PARTITIONS") && u.contains("AS \"PARTITION\"")) {
+            return named(new String[] {"Partition", "Position", "Status", "Domain-Status", "Parameter"}, text && funk
+                    ? new String[][] {{"P1", "1", "USABLE", "VALID", null}, {"P2", "2", "USABLE", "VALID", null}} : new String[0][]);
+        }
+        if (u.contains("FROM CTX_USER_PREFERENCE_VALUES") || u.contains("FROM CTX_PREFERENCE_VALUES")) {
+            String[][] rows = u.contains("'DEMO_LEXER'") ? new String[][] {{"COMPOSITE", "GERMAN"}, {"MIXED_CASE", "NO"}}
+                    : u.contains("'DEMO_WORTLISTE'") ? new String[][] {{"FUZZY_MATCH", "GERMAN"}, {"STEMMER", "GERMAN"}}
+                    : new String[0][];
+            return named(new String[] {"Attribut", "Wert"}, rows);
+        }
+        if (u.startsWith("SELECT PRE_CLASS, PRE_OBJECT FROM")) {
+            String[][] rows = u.contains("'DEMO_LEXER'") ? new String[][] {{"LEXER", "BASIC_LEXER"}}
+                    : u.contains("'DEMO_WORTLISTE'") ? new String[][] {{"WORDLIST", "BASIC_WORDLIST"}} : new String[0][];
+            return named(new String[] {"PRE_CLASS", "PRE_OBJECT"}, rows);
+        }
+        if (u.contains("FROM CTX_USER_SECTIONS") || u.contains("FROM CTX_SECTIONS")) {
+            return named(new String[] {"SEC_SECTION_GROUP", "SEC_TYPE", "SEC_ID", "SEC_NAME", "SEC_TAG", "SEC_VISIBLE"},
+                    new String[][] {{"DEMO_ABSCHNITTE", "FIELD", "16", "TITEL", "titel", "Y"},
+                        {"DEMO_ABSCHNITTE", "ZONE", "2", "ABSATZ", "absatz", "N"}});
+        }
+        if (u.contains("FROM CTX_USER_STOPWORDS") || u.contains("FROM CTX_STOPWORDS")) {
+            return named(new String[] {"SPW_STOPLIST", "SPW_TYPE", "SPW_WORD", "SPW_LANGUAGE"}, new String[][] {
+                {"DEMO_STOPP", "STOP_WORD", "der", null}, {"DEMO_STOPP", "STOP_WORD", "die", null},
+                {"DEMO_STOPP", "STOP_WORD", "und", null}});
+        }
+        if (u.contains("FROM CTX_USER_THES_PHRASES") || u.contains("FROM CTX_THES_PHRASES")) {
+            return named(new String[] {"THP_THESAURUS", "THP_PHRASE", "THP_QUALIFIER", "THP_SCOPE_NOTE"}, new String[][] {
+                {"KUESTE", "KUTTER", null, null}, {"KUESTE", "LEUCHTFEUER", null, null}, {"KUESTE", "LEUCHTTURM", null, null},
+                {"KUESTE", "SCHIFF", null, null}});
+        }
+        if (u.contains("FROM CTX_USER_INDEX_SET_INDEXES") || u.contains("FROM CTX_INDEX_SET_INDEXES")) {
+            return named(new String[] {"IXX_INDEX_SET_NAME", "IXX_COLLIST"}, new String[0][]);
+        }
+        return null;
+    }
+
+    /**
+     * Tabelle OBJEKTSPALTEN (Phase 21): ID, SDO_GEOMETRY und XMLType. Wie beim
+     * Oracle-Treiber ohne xdb.jar verlangt getString auf den Objektspalten und
+     * getObject auf XMLType die Klasse oracle.xdb.XMLType (NoClassDefFoundError).
+     */
+    private ResultSet objectColumns() {
+        final String[] names = {"ID", "GEOMETRIE", "INHALT"};
+        final int[] types = {Types.NUMERIC, Types.STRUCT, 2007};
+        final String[] typeNames = {"NUMBER", "MDSYS.SDO_GEOMETRY", "SYS.XMLTYPE"};
+        final int[] row = {-1};
+        return proxy(ResultSet.class, new InvocationHandler() {
+            @Override
+            public Object invoke(Object p, Method m, Object[] a) {
+                String n = m.getName();
+                if (n.equals("next")) {
+                    return Boolean.valueOf(++row[0] < 2);
+                }
+                if (n.equals("getMetaData")) {
+                    return meta(names, types, typeNames);
+                }
+                if (n.equals("wasNull")) {
+                    return Boolean.FALSE;
+                }
+                int col = a != null && a.length > 0 && a[0] instanceof Integer ? (Integer) a[0] : 0;
+                if (col == 1 && (n.equals("getString") || n.equals("getBigDecimal") || n.equals("getObject"))) {
+                    String v = String.valueOf(row[0] + 1);
+                    return n.equals("getBigDecimal") ? new BigDecimal(v) : v;
+                }
+                if (col == 2 && n.equals("getObject")) {
+                    return geometry(row[0] + 1, "");
+                }
+                if (col >= 2 && (n.equals("getString") || n.equals("getObject"))) {
+                    throw new NoClassDefFoundError("oracle/xdb/XMLType");
+                }
+                return fallback(m);
+            }
+        });
+    }
+
+    /** Ein CLOB mit festem Text. */
+    private static Clob clob(final String text) {
+        return proxy(Clob.class, new InvocationHandler() {
+            @Override
+            public Object invoke(Object p, Method m, Object[] a) {
+                if (m.getName().equals("length")) {
+                    return Long.valueOf(text.length());
+                }
+                if (m.getName().equals("getSubString")) {
+                    long from = (Long) a[0];
+                    int len = (Integer) a[1];
+                    return text.substring((int) from - 1, (int) Math.min(text.length(), from - 1 + len));
+                }
+                return fallback(m);
+            }
+        });
+    }
+
+    /**
+     * Berichte aus {@code CTX_REPORT} und der Export eines Thesaurus: Der
+     * Name kommt als Bindewert, das Ergebnis als CLOB.
+     */
+    private CallableStatement textCall(final String sql) {
+        final String[] arg = new String[1];
+        return proxy(CallableStatement.class, new InvocationHandler() {
+            @Override
+            public Object invoke(Object p, Method m, Object[] a) throws SQLException {
+                String n = m.getName();
+                if (n.equals("setString")) {
+                    arg[0] = (String) a[1];
+                    return null;
+                }
+                if (n.equals("execute")) {
+                    synchronized (executed) {
+                        executed.add(sql + " -- " + arg[0]);
+                    }
+                    if (!text) {
+                        throw new SQLException("DRG-10502: Index " + arg[0] + " existiert nicht", "99999", 20000);
+                    }
+                    return Boolean.FALSE;
+                }
+                if (n.equals("getClob")) {
+                    String l = sql.toLowerCase(Locale.ROOT);
+                    String name = arg[0] == null ? "" : arg[0];
+                    if (l.contains("export_thesaurus")) {
+                        return clob("LEUCHTTURM\n  SYN LEUCHTFEUER\nSCHIFF\n  NT KUTTER\n");
+                    }
+                    if (l.contains("describe_index")) {
+                        return clob("===========================================================================\n"
+                                + "                        INDEX DESCRIPTION\n"
+                                + "===========================================================================\n"
+                                + "index name:                    \"" + name.replace(".", "\".\"") + "\"\n"
+                                + "index type:                    context\n"
+                                + "lexer:                         BASIC_LEXER\n"
+                                + "   composite:                  GERMAN\n");
+                    }
+                    if (l.contains("index_size")) {
+                        return clob("TOTAL BLOCKS ALLOCATED:                                 64 (0.50 MB)\n");
+                    }
+                    if (l.contains("create_index_script")) {
+                        return clob("begin\n  ctx_ddl.create_preference('\"IX_LEX\"','BASIC_LEXER');\n"
+                                + "  ctx_ddl.set_attribute('\"IX_LEX\"','COMPOSITE','GERMAN');\nend;\n/\n\n"
+                                + "create index " + name + "\n  on DEMO.NETWORK_EDGES (STREET_NAME)\n"
+                                + "  indextype is ctxsys.context\n  parameters('\n    lexer \"IX_LEX\"\n  ')\n/\n");
+                    }
+                    return null;
+                }
+                return fallback(m);
+            }
+        });
+    }
+
     /** Antworten auf die Katalogabfragen des Werkzeugs; {@code null}, wenn die Abfrage keine ist. */
     /** Die Straßen von NETWORK_EDGES mit ihrer Zahl laut Statistik (250 Zeilen) und gezählt (252 Zeilen). */
     private static final String[][] PROFILE_STREETS = {
@@ -668,6 +960,13 @@ public final class FakeDb {
     private ResultSet dictionary(String sql, String u) throws SQLException {
         if (u.contains(") DIAGRAMM_Q")) {
             return chartAnswer(sql);
+        }
+        ResultSet textAnswer = textAnswer(u);
+        if (textAnswer != null) {
+            return textAnswer;
+        }
+        if (u.contains("FROM OBJEKTSPALTEN")) {
+            return objectColumns();
         }
         ResultSet raster = rasterDictionary(u);
         if (raster != null) {
@@ -824,9 +1123,14 @@ public final class FakeDb {
                     new String[][] {{"PK_NETWORK_EDGES", "Primärschlüssel", "EDGE_ID", null, "ENABLED", null}});
         }
         if (u.contains("ALL_INDEXES")) {
-            return named(new String[] {"Index", "Art", "Eindeutig", "Spalten", "Indextyp", "Status", "Domain-Status"},
-                    new String[][] {{"PK_NETWORK_EDGES", "NORMAL", "UNIQUE", "EDGE_ID", null, "VALID", null},
-                        {"SX_NETWORK_EDGES", "DOMAIN", "NONUNIQUE", "GEOMETRY", "MDSYS.SPATIAL_INDEX_V2", "VALID", "VALID"}});
+            String[] cols = {"Index", "Art", "Eindeutig", "Spalten", "Indextyp", "Status", "Domain-Status"};
+            String[][] rows = {{"PK_NETWORK_EDGES", "NORMAL", "UNIQUE", "EDGE_ID", null, "VALID", null},
+                {"SX_NETWORK_EDGES", "DOMAIN", "NONUNIQUE", "GEOMETRY", "MDSYS.SPATIAL_INDEX_V2", "VALID", "VALID"}};
+            if (text) {
+                rows = new String[][] {rows[0], {"EDGES_TEXT_IX", "DOMAIN", "NONUNIQUE", "STREET_NAME", "CTXSYS.CONTEXT", "VALID",
+                    "VALID"}, rows[1]};
+            }
+            return named(cols, rows);
         }
         if (u.contains("ALL_OBJECTS")) {
             if (u.contains("IN ('TABLE','VIEW')")) {
@@ -1272,6 +1576,9 @@ public final class FakeDb {
 
     /** DBMS_OUTPUT.ENABLE und GET_LINE. */
     private CallableStatement call(final String sql) {
+        if (sql.toLowerCase(Locale.ROOT).contains("ctx_report.") || sql.toLowerCase(Locale.ROOT).contains("ctx_thes.export_thesaurus")) {
+            return textCall(sql);
+        }
         if (sql.toUpperCase(Locale.ROOT).contains("SDO_GEOR.IMPORTFROM")) {
             return rasterCall(sql);
         }

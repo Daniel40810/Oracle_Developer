@@ -1,8 +1,11 @@
 package com.dan.oradev.meta;
 
+import com.dan.fbutton.FButton;
+import com.dan.fbutton.FButtonVariant;
 import com.dan.fscrollpane.FScrollPane;
 import com.dan.fstyle.FFontRole;
 import com.dan.fstyle.FTheme;
+import com.dan.ftextfield.FTextfield;
 import com.dan.oradev.app.OraLook;
 import com.dan.oradev.conn.OraSession;
 import com.dan.oradev.editor.SqlEditor;
@@ -14,10 +17,17 @@ import com.dan.oradev.sql.RunListener;
 import com.dan.oradev.sql.SqlRunner;
 import com.dan.oradev.sql.SqlScriptSplitter;
 import com.dan.oradev.sql.SqlStatement;
+import com.dan.oradev.text.TextCatalog;
+import com.dan.oradev.text.TextData;
+import com.dan.oradev.text.TextIndexInfo;
 
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -27,14 +37,20 @@ import javax.swing.DefaultListModel;
 import javax.swing.JComponent;
 import javax.swing.JList;
 import javax.swing.JPanel;
+import javax.swing.JTable;
 import javax.swing.ListSelectionModel;
+import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.event.ListSelectionEvent;
 import javax.swing.event.ListSelectionListener;
 
 /**
  * Ansicht eines Datenbankobjekts in der mittleren Zone. Tabellen und Views
  * zeigen Spalten, Daten, Constraints, Indizes und DDL; PL/SQL-Einheiten ihren
- * Quelltext mit Kompilieren und Fehlerliste; alles andere die DDL.
+ * Quelltext mit Kompilieren und Fehlerliste; Text-Indizes und die übrigen
+ * Objekte von Oracle Text ihre eigenen Abschnitte (Phase 21); alles andere die DDL.
  */
 public final class ObjectView {
 
@@ -47,6 +63,17 @@ public final class ObjectView {
 
         /** Die Ansicht wird geschlossen. */
         default void gridClosed(ResultGrid grid) { }
+
+        /** Ein Skript in ein neues Worksheet der Verbindung; ausgeführt wird es nicht. */
+        default void toWorksheet(String profileId, String title, String sql) { }
+
+        /** Ein anderes Objekt öffnen, z. B. einen Index aus der Pille „Indizes“ einer Tabelle. */
+        default void openObject(CatalogNode node) { }
+    }
+
+    /** Lädt den Inhalt eines Abschnitts auf dem Ausführungs-Thread der Sitzung. */
+    private interface Loader<T> {
+        T load(Connection con, SqlRunner.Watch watch) throws Exception;
     }
 
     private final CatalogNode node;
@@ -59,23 +86,53 @@ public final class ObjectView {
     private final JPanel component = new JPanel(new BorderLayout());
     private final List<Section> sections = new ArrayList<Section>();
     private final List<FTheme.ThemeListener> themeListeners = new ArrayList<FTheme.ThemeListener>();
+    private final TextIndexInfo textInfo;
 
     public ObjectView(CatalogNode node, OraSession session, SqlRunner runner, Host host) {
+        this(node, session, runner, host, null);
+    }
+
+    /**
+     * @param textInfo bei einem Text-Index seine Art und Lage (vorab gelesen), sonst {@code null}
+     */
+    public ObjectView(CatalogNode node, OraSession session, SqlRunner runner, Host host, TextIndexInfo textInfo) {
         this.node = node;
         this.session = session;
         this.runner = runner;
         this.host = host;
-        String owner = node.getOwner();
-        String name = node.getName();
+        this.textInfo = textInfo;
+        final String owner = node.getOwner();
+        final String name = node.getName();
         String type = node.getType();
+        final boolean own = owner.equalsIgnoreCase(session.getProfile().getUser());
 
-        if (Catalog.isRelation(type)) {
+        if (TextCatalog.INDEX.equals(type) && textInfo != null) {
+            addTextIndex(textInfo);
+        } else if (TextCatalog.PREFERENCE.equals(type)) {
+            add(new GridSection("Attribute", TextCatalog.preferenceValuesSql(owner, name, own)));
+            add(new WorkTextSection("Skript", (con, w) -> TextData.preferenceScript(con, w, owner, name, own),
+                    "Präferenz " + name, "Skript zum Neuanlegen, nur lesend"));
+        } else if (TextCatalog.SECTION_GROUP.equals(type)) {
+            add(new GridSection("Abschnitte", TextCatalog.sectionsSql(owner, name, own)));
+        } else if (TextCatalog.STOPLIST.equals(type)) {
+            add(new GridSection("Wörter", TextCatalog.stopwordsSql(owner, name, own)));
+        } else if (TextCatalog.THESAURUS.equals(type)) {
+            add(new WorkTextSection("Inhalt", (con, w) -> TextData.thesaurus(con, w, owner, name, own),
+                    "Thesaurus " + name, "CTX_THES.EXPORT_THESAURUS im Format von ctxload"));
+            add(new GridSection("Phrasen", TextCatalog.thesaurusPhrasesSql(owner, name, own)));
+        } else if (TextCatalog.INDEX_SET.equals(type)) {
+            add(new GridSection("Indizes", TextCatalog.indexSetIndexesSql(owner, name, own)));
+        } else if (TextCatalog.INDEX.equals(type)) {
+            add(new DdlSection("DDL", "INDEX"));
+        } else if (Catalog.isRelation(type)) {
             add(new GridSection("Spalten", Catalog.columnsSql(owner, name)));
             add(new GridSection("Daten", Catalog.dataSql(owner, name)));
             add(new ProfileSection("Profil", "VIEW".equals(type)));
             if (!"VIEW".equals(type)) {
                 add(new GridSection("Constraints", Catalog.constraintsSql(owner, name)));
-                add(new GridSection("Indizes", Catalog.indexesSql(owner, name)));
+                GridSection indexes = new GridSection("Indizes", Catalog.indexesSql(owner, name));
+                add(indexes);
+                openIndexOnDoubleClick(indexes.grid);
             }
             add(new DdlSection("DDL", type));
         } else if ("PACKAGE".equals(type) || "TYPE".equals(type)) {
@@ -102,6 +159,104 @@ public final class ObjectView {
         sections.add(s);
         pills.addPill(s.label);
         body.add(s.component(), s.label);
+    }
+
+    // ------------------------------------------------------------------ Oracle Text
+
+    /** Abschnitte eines Text-Index: Übersicht, Wörter, Wartend/Fehler, Partitionen, Bericht, Skript. */
+    private void addTextIndex(final TextIndexInfo info) {
+        WorkGridSection overview = new WorkGridSection("Übersicht", (con, w) -> TextData.overview(con, w, info));
+        add(overview);
+        overview.grid.addFooterButton("SYNC-Skript …", this::syncScript)
+                .setToolTipText("Skript ins Worksheet: CTX_DDL.SYNC_INDEX, bei lokalen Indizes je Partition");
+        overview.grid.addFooterButton("OPTIMIZE-Skript …", this::optimizeScript)
+                .setToolTipText("Skript ins Worksheet: CTX_DDL.OPTIMIZE_INDEX (FAST, dazu FULL und REBUILD als Kommentar)");
+        add(new WordsSection("Wörter", info));
+        WorkGridSection pending = new WorkGridSection("Wartend/Fehler", (con, w) -> TextData.pending(con, w, info));
+        add(pending);
+        pending.grid.addFooterButton("SYNC-Skript …", this::syncScript);
+        if (info.isPartitioned()) {
+            add(new GridSection("Partitionen", TextCatalog.partitionsSql(info.getOwner(), info.getName())));
+        }
+        add(new WorkTextSection("Bericht", (con, w) -> TextData.report(con, w, info), null,
+                "CTX_REPORT: Beschreibung und Größe, nur lesend"));
+        add(new WorkTextSection("Skript", (con, w) -> TextData.script(con, w, info), "Index " + info.qualified(),
+                "CTX_REPORT.CREATE_INDEX_SCRIPT: Präferenzen und CREATE INDEX zum Nachbauen"));
+    }
+
+    /** Die vorab gelesenen Angaben zum Text-Index oder {@code null}. */
+    public TextIndexInfo getTextInfo() {
+        return textInfo;
+    }
+
+    /** SYNC-Skript für diesen Text-Index ins Worksheet. */
+    public void syncScript() {
+        textScript(true);
+    }
+
+    /** OPTIMIZE-Skript für diesen Text-Index ins Worksheet. */
+    public void optimizeScript() {
+        textScript(false);
+    }
+
+    private void textScript(final boolean sync) {
+        final TextIndexInfo info = textInfo;
+        if (info == null) {
+            return;
+        }
+        final String title = (sync ? "SYNC " : "OPTIMIZE ") + info.qualified();
+        if (!info.isPartitioned()) {
+            host.toWorksheet(node.getProfileId(), title, sync ? TextCatalog.syncScript(info.getOwner(), info.getName(), null)
+                    : TextCatalog.optimizeScript(info.getOwner(), info.getName(), null));
+            return;
+        }
+        runner.work((con, w) -> TextData.partitions(con, w, info.getOwner(), info.getName()), false,
+                new SqlRunner.WorkCallback<List<String>>() {
+                    @Override
+                    public void done(List<String> parts) {
+                        host.toWorksheet(node.getProfileId(), title,
+                                sync ? TextCatalog.syncScript(info.getOwner(), info.getName(), parts)
+                                        : TextCatalog.optimizeScript(info.getOwner(), info.getName(), parts));
+                    }
+
+                    @Override
+                    public void failed(OraError error) {
+                        host.status(title + ": Partitionen nicht lesbar – " + error.firstLine());
+                    }
+                });
+    }
+
+    /** Doppelklick auf eine Zeile der Pille „Indizes“ öffnet den Index (Text-Indizes in ihrer eigenen Ansicht). */
+    private void openIndexOnDoubleClick(final ResultGrid grid) {
+        final JTable table = grid.getTable();
+        table.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() != 2 || !SwingUtilities.isLeftMouseButton(e)) {
+                    return;
+                }
+                int view = table.rowAtPoint(e.getPoint());
+                openIndexRow(grid, view < 0 ? -1 : table.convertRowIndexToModel(view));
+            }
+        });
+    }
+
+    /** Öffnet den Index in Zeile {@code row} der Pille „Indizes“ (auch für Tests). */
+    public boolean openIndexRow(ResultGrid grid, int row) {
+        ResultCursor c = grid.getResult();
+        if (c == null || row < 0 || row >= c.getRowCount()) {
+            return false;
+        }
+        int col = c.columnNamed("Index");
+        if (col < 0) {
+            return false;
+        }
+        String index = c.getRow(row)[col].getText();
+        if (index == null || index.isEmpty()) {
+            return false;
+        }
+        host.openObject(new CatalogNode(CatalogNode.Kind.OBJECT, node.getProfileId(), node.getOwner(), "INDEX", index));
+        return true;
     }
 
     private void show(int index) {
@@ -168,12 +323,41 @@ public final class ObjectView {
 
     /** Ergebnis des sichtbaren Abschnitts, wenn er ein Grid ist (für Tests). */
     public ResultCursor getCurrentResult() {
-        return current() instanceof GridSection ? ((GridSection) current()).grid.getResult() : null;
+        ResultGrid g = getCurrentGrid();
+        return g == null ? null : g.getResult();
     }
 
     /** Grid des sichtbaren Abschnitts, wenn er eines ist. */
     public ResultGrid getCurrentGrid() {
-        return current() instanceof GridSection ? ((GridSection) current()).grid : null;
+        if (current() instanceof GridSection) {
+            return ((GridSection) current()).grid;
+        }
+        return current() instanceof WorkGridSection ? ((WorkGridSection) current()).grid : null;
+    }
+
+    /** Ob der sichtbare Abschnitt noch lädt. */
+    public boolean isCurrentLoading() {
+        return "lädt …".equals(current().info);
+    }
+
+    /** Hinweis des sichtbaren Abschnitts (rechts in der Pillenleiste). */
+    public String getCurrentInfo() {
+        return current().info;
+    }
+
+    /** Ob der Hinweis des sichtbaren Abschnitts ein Fehler ist. */
+    public boolean isCurrentInfoError() {
+        return current().infoError;
+    }
+
+    /** Das Suchfeld der Pille „Wörter“ eines Text-Index oder {@code null}. */
+    public FTextfield getWordFilter() {
+        for (Section s : sections) {
+            if (s instanceof WordsSection) {
+                return ((WordsSection) s).filter;
+            }
+        }
+        return null;
     }
 
     /** Das Spaltenprofil, wenn die Ansicht eines hat (Tabellen und Views). */
@@ -191,6 +375,9 @@ public final class ObjectView {
         Section s = current();
         if (s instanceof SourceSection) {
             return ((SourceSection) s).editor;
+        }
+        if (s instanceof WorkTextSection) {
+            return ((WorkTextSection) s).editor;
         }
         return s instanceof DdlSection ? ((DdlSection) s).editor : null;
     }
@@ -224,6 +411,9 @@ public final class ObjectView {
             if (s instanceof GridSection) {
                 runner.closeCursor(s);
                 host.gridClosed(((GridSection) s).grid);
+            } else if (s instanceof WordsSection) {
+                ((WordsSection) s).timer.stop();
+                host.gridClosed(((WordsSection) s).grid);
             }
         }
     }
@@ -341,6 +531,171 @@ public final class ObjectView {
 
                 @Override
                 public void finished(int statements, int errors, long millis, boolean cancelled) { }
+            });
+        }
+    }
+
+    /** Abschnitt mit einem Grid, dessen Zeilen das Programm selbst liest (Oracle Text). */
+    private class WorkGridSection extends Section {
+        final ResultGrid grid = new ResultGrid();
+        private Loader<TextData.Table> loader;
+        private int generation;
+
+        WorkGridSection(String label, Loader<TextData.Table> loader) {
+            super(label);
+            this.loader = loader;
+            grid.setLoader(new ResultGrid.Loader() {
+                @Override
+                public void fetchMore(ResultCursor cursor) { }
+
+                @Override
+                public void fetchAll(ResultCursor cursor, Runnable done) {
+                    done.run();
+                }
+            });
+        }
+
+        void setLoader(Loader<TextData.Table> loader) {
+            this.loader = loader;
+        }
+
+        @Override
+        JComponent component() {
+            return grid;
+        }
+
+        @Override
+        void load() {
+            info(this, "lädt …", false);
+            final WorkGridSection self = this;
+            final int gen = ++generation;
+            runner.work(loader::load, false, new SqlRunner.WorkCallback<TextData.Table>() {
+                @Override
+                public void done(TextData.Table t) {
+                    if (gen != generation) {
+                        return;   // eine neuere Abfrage ist unterwegs
+                    }
+                    grid.showResult(t.cursor(self));
+                    info(self, t.getNote().isEmpty() ? node.getOwner() + "." + node.getName() : t.getNote(), t.isNoteError());
+                }
+
+                @Override
+                public void failed(OraError error) {
+                    if (gen == generation) {
+                        info(self, error.firstLine(), true);
+                    }
+                }
+            });
+        }
+    }
+
+    /** Die häufigsten Wörter eines Text-Index mit Suchfeld; Datenbalken zeigen die Dokumentzahl. */
+    private final class WordsSection extends WorkGridSection {
+        private static final int MAX = 500;
+        private final FTextfield filter = new FTextfield();
+        private final JPanel panel = new JPanel(new BorderLayout());
+        private final JPanel top = new JPanel(new BorderLayout());
+        private final Timer timer;
+
+        WordsSection(String label, final TextIndexInfo info) {
+            super(label, null);
+            setLoader((con, w) -> TextData.words(con, w, info, filter.getText(), MAX));
+            filter.setLabelText("Wörter, die so anfangen");
+            timer = new Timer(350, e -> load());
+            timer.setRepeats(false);
+            filter.getDocument().addDocumentListener(new DocumentListener() {
+                @Override
+                public void insertUpdate(DocumentEvent e) {
+                    timer.restart();
+                }
+
+                @Override
+                public void removeUpdate(DocumentEvent e) {
+                    timer.restart();
+                }
+
+                @Override
+                public void changedUpdate(DocumentEvent e) { }
+            });
+            top.setBorder(BorderFactory.createEmptyBorder(6, 10, 6, 12));
+            top.add(filter, BorderLayout.CENTER);
+            panel.add(top, BorderLayout.NORTH);
+            panel.add(grid, BorderLayout.CENTER);
+            styleTop();
+            FTheme.ThemeListener l = theme -> styleTop();
+            themeListeners.add(l);
+            FTheme.getInstance().addThemeListener(l);
+            host.gridOpened(grid, getLayerName());
+        }
+
+        private void styleTop() {
+            top.setBackground(OraLook.bg());
+            panel.setBackground(OraLook.bg());
+        }
+
+        @Override
+        JComponent component() {
+            return panel;
+        }
+    }
+
+    /** Abschnitt mit Text, den das Programm liest (Bericht, Skript, Thesaurus); auf Wunsch mit „Ins Worksheet“. */
+    private final class WorkTextSection extends Section {
+        private final SqlEditor editor = new SqlEditor();
+        private final Loader<String> loader;
+        private final String done;
+        private final JPanel panel = new JPanel(new BorderLayout());
+        private final JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+
+        /**
+         * @param worksheetTitle Titel für „Ins Worksheet“; {@code null}: kein Knopf
+         * @param doneInfo       Hinweis nach dem Laden
+         */
+        WorkTextSection(String label, Loader<String> loader, final String worksheetTitle, String doneInfo) {
+            super(label);
+            this.loader = loader;
+            this.done = doneInfo;
+            editor.setEditable(false);
+            panel.add(editor, BorderLayout.CENTER);
+            if (worksheetTitle != null) {
+                FButton to = new FButton("Ins Worksheet");
+                to.setVariant(FButtonVariant.GHOST);
+                to.setToolTipText("Legt den Text in ein neues Worksheet dieser Verbindung; ausgeführt wird nichts");
+                to.addActionListener(e -> host.toWorksheet(node.getProfileId(), worksheetTitle, editor.getText()));
+                bar.add(to);
+                panel.add(bar, BorderLayout.SOUTH);
+            }
+            styleBar();
+            FTheme.ThemeListener l = theme -> styleBar();
+            themeListeners.add(l);
+            FTheme.getInstance().addThemeListener(l);
+        }
+
+        private void styleBar() {
+            bar.setBackground(OraLook.surface());
+        }
+
+        @Override
+        JComponent component() {
+            return panel;
+        }
+
+        @Override
+        void load() {
+            info(this, "lädt …", false);
+            final WorkTextSection self = this;
+            runner.work(loader::load, false, new SqlRunner.WorkCallback<String>() {
+                @Override
+                public void done(String text) {
+                    editor.setText(text == null ? "" : text);
+                    info(self, done, false);
+                }
+
+                @Override
+                public void failed(OraError error) {
+                    editor.setText("");
+                    info(self, error.firstLine(), true);
+                }
             });
         }
     }

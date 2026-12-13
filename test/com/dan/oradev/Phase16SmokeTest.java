@@ -685,6 +685,9 @@ public final class Phase16SmokeTest {
             check("Tabelle hat „Profil“ hinter „Daten“, ein Package keins", ov[0].getPills().getLabel(2).equals("Profil")
                     && ov[0].getProfileView() != null && ov[1].getProfileView() == null);
         });
+        // erst die Abschnitte abwarten, die beim Öffnen laden (Spalten, Quelltext); sonst zählt ein später Start mit
+        waitFor(() -> rig.db.executed.toString().contains("all_source") && rig.db.executed.toString().contains("all_tab_columns c"),
+                4000);
         final int before = rig.db.executed.size();
         check("Das Profil liest erst, wenn man es wählt", waitFor(() -> rig.db.executed.size() == before, 500)
                 && !rig.db.executed.toString().contains("all_tab_histograms"));

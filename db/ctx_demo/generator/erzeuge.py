@@ -265,8 +265,8 @@ ex(1, "Grundlage", "Directory für die Dateien", None,
    "SELECT directory_name, directory_path FROM all_directories WHERE directory_name = 'CTX_DEMO_DATEIEN'", (1, 1),
    "Zeigt auf C:\\OracleDaten\\CTX_DEMO; lesbar für DIRECTORY_DATASTORE und BFILENAME.")
 ex(1, "Grundlage", "Version von Oracle Text", None,
-   "SELECT * FROM ctxsys.ctx_version", (1, 1),
-   "Version des Data Dictionary und des Codes von Oracle Text.", pflicht="N")
+   "SELECT banner FROM all_registry_banners WHERE banner LIKE 'Oracle Text%'", (1, 1),
+   "Banner der Komponente; CTXSYS.CTX_VERSION ist für CTX_DEMO nicht lesbar.", pflicht="N")
 
 # ---- Modul 2: Präferenzen
 ex(2, "Präferenzen", "Eigene Präferenzen", None,
@@ -276,7 +276,7 @@ ex(2, "Präferenzen", "Attribute des deutschen Lexers", None,
    "SELECT prv_attribute, prv_value FROM ctx_user_preference_values WHERE prv_preference = 'CD_LEXER_DE'", (4, 6),
    "COMPOSITE und ALTERNATE_SPELLING GERMAN, dazu MIXED_CASE, BASE_LETTER und INDEX_THEMES.")
 ex(2, "Präferenzen", "Unterlexer des Mehrsprachen-Lexers", None,
-   "SELECT * FROM ctx_user_sub_lexers WHERE slx_lexer = 'CD_LEXER_MULTI'", (3, 3),
+   "SELECT * FROM ctx_user_sub_lexers", (3, 3),
    "default und german → CD_LEXER_DE, english → CD_LEXER_EN.", pflicht="N")
 ex(2, "Präferenzen", "Stopplisten", None,
    "SELECT spl_name, spl_count, spl_type FROM ctx_user_stoplists", (2, 2),
@@ -452,12 +452,13 @@ ex(6, "Abfragen", "AND", "ORT_TEXT_IX", ort("Leuchtturm AND Insel"),
 ex(6, "Abfragen", "OR", "ORT_TEXT_IX", ort("Hallig OR Warft"), T("Hallig") | T("Warft"), "Eines der Wörter.")
 ex(6, "Abfragen", "NOT", "ORT_TEXT_IX", ort("Leuchtturm NOT Ostsee"),
    T("Leuchtturm", ["leucht", "turm"]) - T("Ostsee", ["ost", "see"]), "Ohne das zweite Wort.")
-ex(6, "Abfragen", "MINUS", "ORT_TEXT_IX", ort("Hafen MINUS Fähre"), T("Hafen"),
-   "Alle mit Hafen; wer auch Fähre enthält, rutscht im Score nach unten.")
+ex(6, "Abfragen", "MINUS", "ORT_TEXT_IX", ort("Hafen MINUS Fähre"),
+   R(T("Hafen").lo - T("Fähre").hi, T("Hafen").hi),
+   "Alle mit Hafen; der Score von Fähre wird abgezogen. Fällt er auf 0, fällt der Treffer weg (hier 7 statt 8).")
 ex(6, "Abfragen", "ACCUM", "ORT_TEXT_IX", ort("Möwe ACCUM Seehund"),
    T("Möwe") | T("Seehund", ["see", "hund"]), "Wie OR, aber wer beide hat, bekommt mehr Punkte.")
-ex(6, "Abfragen", "Bindestrich ohne Klammern", "ORT_TEXT_IX", ort("Nord-Ostsee-Kanal"), T("Nord"),
-   "Achtung: - ist der MINUS-Operator, gesucht wird nur Nord.")
+ex(6, "Abfragen", "Bindestrich ohne Klammern", "ORT_TEXT_IX", ort("Nord-Ostsee-Kanal"), (0, 0),
+   "Achtung: - ist der MINUS-Operator: Nord minus Ostsee minus Kanal. Jeder Treffer verliert seinen Score – es bleibt nichts.")
 ex(6, "Abfragen", "Bindestrich in Klammern", "ORT_TEXT_IX", ort("{Nord-Ostsee-Kanal}"),
    O.phrase("Nord Ostsee Kanal"), "{…} maskiert die Operatoren: Phrase Nord Ostsee Kanal.")
 ex(6, "Abfragen", "Phrase", "ORT_TEXT_IX", ort("Deutschen Bucht"), O.phrase("Deutschen Bucht"),
@@ -481,7 +482,8 @@ ex(6, "Abfragen", "Umschrift ae = ä", "ORT_TEXT_IX", ort("Kaelte"), T("Kaelte")
    "Findet Kälte und Kaelte (ALTERNATE_SPELLING GERMAN).")
 ex(6, "Abfragen", "Umschrift ss = ß", "ORT_TEXT_IX", ort("Straße"), T("Straße"), "Findet Straße und Strasse.")
 ex(6, "Abfragen", "Wortteil", "ORT_TEXT_IX", ort("Wärter"), T("Wärter"),
-   "Findet Leuchtturmwärter und Wärterhäuser über die Zerlegung (COMPOSITE GERMAN).")
+   "In 21c kein Treffer: Die Abfrage nach dem bloßen Wortteil findet Leuchtturmwärter nicht, "
+   "obwohl die Policy das Wort zerlegt (Beispiel 12).")
 ex(6, "Abfragen", "Gewichtung", "ORT_TEXT_IX", ort("Sturmflut*3 ACCUM Deich"),
    T("Sturmflut", ["sturm", "flut"]) | T("Deich"), "Sturmflut zählt dreifach.")
 ex(6, "Abfragen", "Schwelle", "ORT_TEXT_IX", ort("Sturmflut > 20"),
@@ -600,8 +602,9 @@ ex(9, "Pflege", "Partitionen des lokalen Index", "FUNKSPRUCH_IX",
    "SELECT partition_name, status, domidx_opstatus FROM user_ind_partitions WHERE index_name = 'FUNKSPRUCH_IX'",
    (4, 4), "Eine Index-Partition je Tabellenpartition.")
 ex(9, "Pflege", "Job für SYNC EVERY", "SAGE_IX",
-   "SELECT job_name, repeat_interval, enabled FROM user_scheduler_jobs WHERE job_name LIKE 'DR$%'", (1, None),
-   "SAGE_IX synchronisiert sich alle 5 Minuten über einen Scheduler-Job.", pflicht="N")
+   "SELECT idx_name, idx_sync_type, idx_sync_interval, idx_sync_jobname FROM ctx_user_indexes "
+   "WHERE idx_name = 'SAGE_IX' AND idx_sync_jobname IS NOT NULL", (1, 1),
+   "Der Job für SYNC EVERY gehört seit 21c CTXSYS; USER_SCHEDULER_JOBS zeigt ihn nicht, CTX_USER_INDEXES nennt ihn.")
 
 # ---- Modul 10: Text + Raum
 HUSUM = (9.05, 54.48)
@@ -646,6 +649,24 @@ ex(10, "Text + Raum", "Score und Entfernung", "ORT_TEXT_IX",
    "SELECT id, name, SCORE(1) punkte, ROUND(SDO_GEOM.SDO_DISTANCE(geometrie, %s, 0.05, 'unit=KM')) km, geometrie "
    "FROM ort WHERE CONTAINS(beschreibung, 'Hallig OR Warft', 1) > 0 ORDER BY SCORE(1) DESC" % punkt(HUSUM),
    T("Hallig") | T("Warft"), "Grundlage für die Score-Farbe auf der Karte (Phase 23).")
+
+
+# ============================================================================ Festziehen
+# Gefundene Zahlen aus dem ersten Prüflauf werden zum erwarteten Wert. Ausnahmen:
+# Zustand (wartende Zeilen, Nachzügler) und Beispiele, deren Abfrage danach geändert wurde.
+from gemessen import GEMESSEN
+
+ZUSTAND = {104, 105}
+GEAENDERT = {4, 7, 109}
+ABWEICHUNG = []
+for b in BEISPIELE:
+    n = GEMESSEN.get(b["nr"])
+    if n is None or b["nr"] in ZUSTAND or b["nr"] in GEAENDERT:
+        continue
+    if not (n >= b["lo"] and (b["hi"] is None or n <= b["hi"])):
+        ABWEICHUNG.append((b["nr"], b["titel"], b["lo"], b["hi"], n))
+    b["lo_rechnung"], b["hi_rechnung"] = b["lo"], b["hi"]
+    b["lo"] = b["hi"] = n
 
 
 # ============================================================================ SQL schreiben
@@ -935,8 +956,9 @@ def sql_35():
 
 def sql_50():
     s = [KOPF.format(titel="Beispielkatalog CTX_BEISPIEL und gespeicherte Abfrage", als="CTX_DEMO (nach 45_dienste)")]
-    s.append("-- erwartet_min/erwartet_max: Bereich der Trefferzahl. NULL bei max = nach oben offen.\n"
-             "-- Der Generator rechnet den Bereich aus den Daten: min = ganze Wörter, max = auch Wortteile.\n"
+    s.append("-- erwartet_min/erwartet_max: Trefferzahl. Festgezogen auf Daniels ersten Prüflauf (13.12.2026);\n"
+             "-- offen geblieben sind nur zustandsabhängige Beispiele (wartende Zeilen, Nachzügler).\n"
+             "-- NULL bei max = nach oben offen.\n"
              "-- pflicht = 'N': hängt von der Installation ab (z. B. Wissensbasis); Fehler zählen nicht.\n\n")
     s.append("PROMPT 50 Beispiele: gespeicherte Abfrage SQE_STURM\n\n")
     s.append("BEGIN\n  ctx_query.remove_sqe('SQE_STURM');\nEXCEPTION\n  WHEN OTHERS THEN NULL;\nEND;\n/\n\n")
@@ -962,6 +984,7 @@ if __name__ == "__main__":
     schreibe("35_thesaurus.sql", sql_35())
     schreibe("50_beispiele.sql", sql_50())
     print("Beispiele:", len(BEISPIELE))
+    print("Gemessen außerhalb der Rechnung:", ABWEICHUNG or "keine")
     for b in BEISPIELE:
         print("%3d %2d %-28s %-48s %s..%s %s" % (b["nr"], b["modul"], b["index"] or "", b["titel"][:48],
                                                  b["lo"], b["hi"], b["pflicht"]))

@@ -144,7 +144,7 @@ public final class SnippetSmokeTest {
         check("SQL nach Gruppen wie im SQL Developer: " + sql, sql.keySet().equals(new java.util.LinkedHashSet<String>(Arrays.asList(
                 "Abfragen", "Daten ändern", "Tabellen und Objekte", "PL/SQL", "Zeichenfunktionen", "Zahlenfunktionen",
                 "Datum und Zeit", "Umwandlung und NULL", "Aggregat und Analyse", "Pseudospalten und Hinweise", "Spatial",
-                "Dictionary"))) && sql.get("Abfragen") >= 14 && sql.get("PL/SQL") >= 18 && sql.get("Tabellen und Objekte") >= 18);
+                "Oracle Text", "Dictionary"))) && sql.get("Abfragen") >= 14 && sql.get("PL/SQL") >= 18 && sql.get("Tabellen und Objekte") >= 18);
         check("PowerShell nach Gruppen: " + ps, ps.keySet().equals(new java.util.LinkedHashSet<String>(Arrays.asList(
                 "Sprache", "Daten und Text", "Datenbank", "Oracle am Rechner", "Dateien und System"))) && ps.get("Sprache") >= 20);
         check("Jeder Name kommt je Sprache nur einmal vor; Klammern und Hochkommas gehen auf" + unbalanced, unique && balanced);
@@ -244,7 +244,7 @@ public final class SnippetSmokeTest {
             check("Die Gruppenauswahl: alle, dann SQL und PowerShell mit ihren Gruppen (" + groups.size() + " Einträge)",
                     groups.get(0).equals(SnippetView.ALL) && groups.get(1).equals("SQL – alle") && groups.get(2).equals("SQL – Abfragen")
                     && groups.contains("SQL – PL/SQL") && groups.contains("PowerShell – alle") && groups.contains("PowerShell – Sprache")
-                    && !groups.contains(Snippet.OWN) && groups.size() == 1 + 1 + 12 + 1 + 5);
+                    && !groups.contains(Snippet.OWN) && groups.size() == 1 + 1 + 13 + 1 + 5);
             int total = v.getShownCount();
             v.setGroup("SQL – Zeichenfunktionen");
             boolean only = v.getShownCount() >= 12 && v.getShownCount() < total;

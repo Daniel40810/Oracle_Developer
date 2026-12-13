@@ -8,7 +8,7 @@ import java.util.List;
  * und, nach dem Vorbild des SQL Developer, Funktionen, Formate und Hinweise
  * nach Gruppen. Anweisungen sind ganze Zeilen; Funktionen und Formate sind
  * Ausdrücke für mitten in der Zeile. Platzhalter stehen klein geschrieben
- * (tabelle, spalte, bedingung).
+ * (tabelle, spalte, bedingung; bei Oracle Text textspalte und text_index).
  */
 final class SqlSnippets {
 
@@ -23,6 +23,7 @@ final class SqlSnippets {
     static final String ANALYTIC = "Aggregat und Analyse";
     static final String PSEUDO = "Pseudospalten und Hinweise";
     static final String SPATIAL = "Spatial";
+    static final String TEXT = "Oracle Text";
     static final String DICT = "Dictionary";
 
     private SqlSnippets() { }
@@ -570,6 +571,186 @@ final class SqlSnippets {
         st(SPATIAL, "Spatial-Index", "Nach dem Eintragen der Metadaten",
             "CREATE INDEX tabelle_geometrie_sx ON tabelle (geometrie)",
             "    INDEXTYPE IS MDSYS.SPATIAL_INDEX_V2;");
+
+        // ------------------------------------------------------------ Oracle Text
+        st(TEXT, "Volltextsuche mit SCORE", "Treffer nach Relevanz; braucht einen CONTEXT- oder SEARCH-Index",
+            "SELECT SCORE(1) AS punkte, t.*",
+            "  FROM tabelle t",
+            " WHERE CONTAINS(t.textspalte, 'Leuchtturm', 1) > 0",
+            " ORDER BY punkte DESC;");
+        ex(TEXT, "CONTAINS-Bedingung", "Wort im Text; die 1 verbindet die Bedingung mit SCORE(1)",
+            "CONTAINS(t.textspalte, 'Leuchtturm', 1) > 0");
+        ex(TEXT, "SCORE", "Relevanz 0 bis 100 zur CONTAINS-Bedingung mit derselben Nummer", "SCORE(1)");
+        ex(TEXT, "Und, oder, ohne", "AND (&), OR (|), NOT (~); Klammern wie gewohnt",
+            "CONTAINS(t.textspalte, 'Leuchtturm AND (Sturm OR Nebel) NOT Ebbe', 1) > 0");
+        ex(TEXT, "Wort mit Bindestrich", "In geschweiften Klammern; ohne sie ist „-“ der MINUS-Operator",
+            "CONTAINS(t.textspalte, '{Nord-Ostsee-Kanal}', 1) > 0");
+        ex(TEXT, "Phrase", "Mehrere Wörter ohne Operator: genau so hintereinander",
+            "CONTAINS(t.textspalte, 'rotes Feuer', 1) > 0");
+        ex(TEXT, "Nähe (NEAR)", "Höchstens 6 Wörter auseinander; TRUE verlangt die Reihenfolge",
+            "CONTAINS(t.textspalte, 'NEAR((Deich, Sturmflut), 6, FALSE)', 1) > 0");
+        ex(TEXT, "Wortanfang (%)", "% für beliebig viele Zeichen, _ für genau eines",
+            "CONTAINS(t.textspalte, 'Leucht%', 1) > 0");
+        ex(TEXT, "Ähnlich geschrieben (FUZZY)", "Findet auch Tippfehler; Ähnlichkeit ab 60, höchstens 100 Wörter",
+            "CONTAINS(t.textspalte, 'FUZZY(Leuchturm, 60, 100, WEIGHT)', 1) > 0");
+        ex(TEXT, "Wortstamm ($)", "Alle Formen: fahren, fährt, fuhr; braucht einen STEMMER in der Wortliste",
+            "CONTAINS(t.textspalte, '$fahren', 1) > 0");
+        ex(TEXT, "Gleich klingend (!)", "Soundex: Meier, Mayer, Maier",
+            "CONTAINS(t.textspalte, '!Meier', 1) > 0");
+        ex(TEXT, "Nur in einem Abschnitt (WITHIN)", "Braucht eine Section Group am Index",
+            "CONTAINS(t.textspalte, 'Leuchtturm WITHIN abschnitt', 1) > 0");
+        ex(TEXT, "Gewichten und sammeln", "*2 verdoppelt das Gewicht; ACCUM gibt mehr Punkte, je mehr Wörter vorkommen",
+            "CONTAINS(t.textspalte, 'Leuchtturm*2 ACCUM Sturm', 1) > 0");
+        ex(TEXT, "Synonyme (SYN)", "Aus einem Thesaurus; ebenso BT (Oberbegriff), NT (Unterbegriff), RT (verwandt)",
+            "CONTAINS(t.textspalte, 'SYN(Leuchtturm, thesaurus)', 1) > 0");
+        ex(TEXT, "Gespeicherte Abfrage (SQE)", "Abfrage, die mit CTX_QUERY.STORE_SQE abgelegt wurde",
+            "CONTAINS(t.textspalte, 'SQE(abfrage_name)', 1) > 0");
+        st(TEXT, "Schrittweise lockern", "Erst genau, dann Wortanfang, dann ähnlich geschrieben; die ersten Stufen zählen am meisten",
+            "SELECT SCORE(1) AS punkte, t.*",
+            "  FROM tabelle t",
+            " WHERE CONTAINS(t.textspalte,",
+            "           '<query><textquery grammar=\"CONTEXT\"><progression>'",
+            "        || '<seq>Leuchtturm</seq><seq>Leuchtturm%</seq><seq>?Leuchtturm</seq>'",
+            "        || '</progression></textquery><score datatype=\"INTEGER\"/></query>', 1) > 0",
+            " ORDER BY punkte DESC;");
+        st(TEXT, "Katalogsuche (CATSEARCH)", "Für CTXCAT-Indizes; Bedingungen nur auf Spalten des Index-Sets, auch order by",
+            "SELECT t.*",
+            "  FROM tabelle t",
+            " WHERE CATSEARCH(t.textspalte, 'Sturm', 'kategorie = ''Elbe''') > 0;");
+        st(TEXT, "Regeln anwenden (MATCHES)", "CTXRULE: welche gespeicherten Regeln zu einem Text passen",
+            "SELECT r.*",
+            "  FROM regeltabelle r",
+            " WHERE MATCHES(r.regelspalte, 'Nordwest 8 bis 9, Sturm, Böen 10.') > 0;");
+        st(TEXT, "JSON durchsuchen (JSON_TEXTCONTAINS)", "Volltext unter einem JSON-Pfad; braucht einen SEARCH INDEX … FOR JSON",
+            "SELECT t.*",
+            "  FROM tabelle t",
+            " WHERE JSON_TEXTCONTAINS(t.jsonspalte, '$.feld', 'Husum');");
+        st(TEXT, "Ausschnitte mit Treffern (CTX_DOC.SNIPPET)", "Für jeden Treffer eine Zeile mit « » um die Fundstellen",
+            "BEGIN",
+            "    CTX_DOC.SET_KEY_TYPE('ROWID');",
+            "    FOR r IN (SELECT ROWID AS rid FROM tabelle WHERE CONTAINS(textspalte, 'Sturmflut') > 0) LOOP",
+            "        DBMS_OUTPUT.PUT_LINE(CTX_DOC.SNIPPET(index_name => 'text_index', textkey => ROWIDTOCHAR(r.rid),",
+            "                             text_query => 'Sturmflut', starttag => '«', endtag => '»'));",
+            "    END LOOP;",
+            "END;",
+            "/");
+        st(TEXT, "Ganzer Text mit Markierung (CTX_DOC.MARKUP)", "Ein Dokument mit « » um jede Fundstelle",
+            "DECLARE",
+            "    v_rid  ROWID;",
+            "    v_text CLOB;",
+            "BEGIN",
+            "    SELECT ROWID INTO v_rid FROM tabelle WHERE id = 1;",
+            "    CTX_DOC.SET_KEY_TYPE('ROWID');",
+            "    CTX_DOC.MARKUP(index_name => 'text_index', textkey => ROWIDTOCHAR(v_rid), text_query => 'Sturmflut',",
+            "                   restab => v_text, plaintext => TRUE, starttag => '«', endtag => '»');",
+            "    DBMS_OUTPUT.PUT_LINE(DBMS_LOB.SUBSTR(v_text, 4000, 1));",
+            "END;",
+            "/");
+        st(TEXT, "Treffer zählen (COUNT_HITS)", "Anzahl, ohne die Tabelle zu lesen",
+            "BEGIN",
+            "    DBMS_OUTPUT.PUT_LINE('Treffer: ' || CTX_QUERY.COUNT_HITS('text_index', 'Sturmflut', exact => TRUE));",
+            "END;",
+            "/");
+        st(TEXT, "Abfrage ablegen (STORE_SQE)", "Unter einem Namen speichern; in CONTAINS dann SQE(abfrage_name)",
+            "BEGIN",
+            "    CTX_QUERY.STORE_SQE('abfrage_name', 'Sturm OR Orkan OR Sturmflut');",
+            "END;",
+            "/");
+        st(TEXT, "Text-Index anlegen (CONTEXT)", "Mit eigenem Lexer und eigener Wortliste, aktuell gehalten beim Commit",
+            "CREATE INDEX text_index ON tabelle (textspalte)",
+            "    INDEXTYPE IS CTXSYS.CONTEXT",
+            "    PARAMETERS ('LEXER deutsch_lexer WORDLIST deutsch_wortliste SYNC (ON COMMIT)');");
+        st(TEXT, "Suchindex anlegen (SEARCH INDEX)", "Die kurze Form seit 21c; hält sich beim Commit aktuell",
+            "CREATE SEARCH INDEX text_index ON tabelle (textspalte);");
+        st(TEXT, "JSON-Suchindex", "Für JSON_TEXTCONTAINS und schnelle JSON-Abfragen",
+            "CREATE SEARCH INDEX json_index ON tabelle (jsonspalte) FOR JSON;");
+        st(TEXT, "Katalog-Index (CTXCAT)", "Index-Set für die Bedingungen von CATSEARCH, dann der Index",
+            "BEGIN",
+            "    CTX_DDL.CREATE_INDEX_SET('tabelle_iset');",
+            "    CTX_DDL.ADD_INDEX('tabelle_iset', 'kategorie');",
+            "    CTX_DDL.ADD_INDEX('tabelle_iset', 'kategorie, datum');",
+            "END;",
+            "/",
+            "",
+            "CREATE INDEX tabelle_cat ON tabelle (textspalte)",
+            "    INDEXTYPE IS CTXSYS.CTXCAT",
+            "    PARAMETERS ('INDEX SET tabelle_iset');");
+        st(TEXT, "Regel-Index (CTXRULE)", "Für MATCHES: jede Zeile ist eine Abfrage",
+            "CREATE INDEX regel_index ON regeltabelle (regelspalte)",
+            "    INDEXTYPE IS CTXSYS.CTXRULE;");
+        st(TEXT, "Deutscher Lexer", "Zerlegt Zusammensetzungen, ae/oe/ue/ss wie ä/ö/ü/ß, Groß und klein gleich",
+            "BEGIN",
+            "    CTX_DDL.CREATE_PREFERENCE('deutsch_lexer', 'BASIC_LEXER');",
+            "    CTX_DDL.SET_ATTRIBUTE('deutsch_lexer', 'COMPOSITE', 'GERMAN');",
+            "    CTX_DDL.SET_ATTRIBUTE('deutsch_lexer', 'ALTERNATE_SPELLING', 'GERMAN');",
+            "    CTX_DDL.SET_ATTRIBUTE('deutsch_lexer', 'MIXED_CASE', 'NO');",
+            "END;",
+            "/");
+        st(TEXT, "Deutsche Wortliste", "Wortstamm und FUZZY auf Deutsch, Wortanfänge vorab im Index",
+            "BEGIN",
+            "    CTX_DDL.CREATE_PREFERENCE('deutsch_wortliste', 'BASIC_WORDLIST');",
+            "    CTX_DDL.SET_ATTRIBUTE('deutsch_wortliste', 'STEMMER', 'GERMAN');",
+            "    CTX_DDL.SET_ATTRIBUTE('deutsch_wortliste', 'FUZZY_MATCH', 'GERMAN');",
+            "    CTX_DDL.SET_ATTRIBUTE('deutsch_wortliste', 'PREFIX_INDEX', 'TRUE');",
+            "END;",
+            "/");
+        st(TEXT, "Stoppliste", "Wörter, die nicht in den Index kommen",
+            "BEGIN",
+            "    CTX_DDL.CREATE_STOPLIST('meine_stoppliste', 'BASIC_STOPLIST');",
+            "    CTX_DDL.ADD_STOPWORD('meine_stoppliste', 'und');",
+            "    CTX_DDL.ADD_STOPWORD('meine_stoppliste', 'der');",
+            "END;",
+            "/");
+        st(TEXT, "Abschnitte (Section Group)", "Feld- und Zonenabschnitte für WITHIN",
+            "BEGIN",
+            "    CTX_DDL.CREATE_SECTION_GROUP('meine_abschnitte', 'BASIC_SECTION_GROUP');",
+            "    CTX_DDL.ADD_FIELD_SECTION('meine_abschnitte', 'titel', 'titel', TRUE);",
+            "    CTX_DDL.ADD_ZONE_SECTION('meine_abschnitte', 'absatz', 'absatz');",
+            "END;",
+            "/");
+        st(TEXT, "Thesaurus", "Synonym und Oberbegriff für SYN, BT, NT",
+            "BEGIN",
+            "    CTX_THES.CREATE_THESAURUS('mein_thesaurus');",
+            "    CTX_THES.CREATE_RELATION('mein_thesaurus', 'Leuchtturm', 'SYN', 'Leuchtfeuer');",
+            "    CTX_THES.CREATE_RELATION('mein_thesaurus', 'Kutter', 'BT', 'Schiff');",
+            "END;",
+            "/");
+        st(TEXT, "Index synchronisieren (SYNC)", "Wartende Zeilen in den Index übernehmen",
+            "BEGIN",
+            "    CTX_DDL.SYNC_INDEX('text_index');",
+            "END;",
+            "/");
+        st(TEXT, "Index optimieren (OPTIMIZE)", "Zerstückelte Einträge zusammenfassen; FULL höchstens 10 Minuten",
+            "BEGIN",
+            "    CTX_DDL.OPTIMIZE_INDEX('text_index', 'FULL', maxtime => 10);",
+            "END;",
+            "/");
+        st(TEXT, "Text-Indizes des Schemas", "Art, Tabelle, Spalte, Zustand und wie sie aktuell gehalten werden",
+            "SELECT idx_name, idx_type, idx_table, idx_text_name, idx_status, idx_sync_type, idx_sync_interval",
+            "  FROM ctx_user_indexes",
+            " ORDER BY idx_name;");
+        st(TEXT, "Wartende Zeilen", "Geänderte Zeilen, die noch nicht im Index sind",
+            "SELECT pnd_index_name, pnd_partition_name, COUNT(*) AS anzahl",
+            "  FROM ctx_user_pending",
+            " GROUP BY pnd_index_name, pnd_partition_name",
+            " ORDER BY pnd_index_name;");
+        st(TEXT, "Fehler beim Indizieren", "Dokumente, die der Index nicht lesen konnte",
+            "SELECT err_index_name, err_timestamp, err_textkey, err_text",
+            "  FROM ctx_user_index_errors",
+            " ORDER BY err_timestamp DESC;");
+        st(TEXT, "Häufigste Wörter im Index", "Aus der Hilfstabelle DR$…$I, mit Zahl der Dokumente",
+            "SELECT token_text, SUM(token_count) AS dokumente",
+            "  FROM dr$text_index$i",
+            " WHERE token_type = 0",
+            " GROUP BY token_text",
+            " ORDER BY dokumente DESC",
+            " FETCH FIRST 50 ROWS ONLY;");
+        st(TEXT, "Beschreibung eines Index (CTX_REPORT)", "Präferenzen, Abschnitte, Stoppwörter als Text",
+            "SELECT CTX_REPORT.DESCRIBE_INDEX('text_index') AS bericht",
+            "  FROM dual;");
+        st(TEXT, "Größe eines Index (CTX_REPORT)", "Platz der Hilfstabellen und ihrer Indizes",
+            "SELECT CTX_REPORT.INDEX_SIZE('text_index') AS bericht",
+            "  FROM dual;");
 
         // ------------------------------------------------------------ Dictionary
         st(DICT, "Tabellen des Schemas", "Mit Zeilenzahl aus der letzten Statistik",

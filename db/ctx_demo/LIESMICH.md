@@ -42,12 +42,23 @@ Die letzte Zeile fasst zusammen: bestanden, fehlgeschlagen, übersprungen.
 - **Indizes und Objekte:** Status der 14 Text-Indizes, Fehlerliste, Präferenzen, Section Groups,
   Stopplisten, Thesaurus, Index-Set, Dienste-Paket, geladene Dateien.
 - **Hinweise:** wartende Zeilen, Nachzügler, ob ABOUT-Abfragen möglich sind (Wissensbasis).
-- **Beispiele:** Jede Abfrage aus `CTX_BEISPIEL` läuft; die Zahl der Zeilen muss im Bereich
-  `erwartet_min` … `erwartet_max` liegen. Der Bereich ist aus den Daten gerechnet: unten die
-  sicheren Treffer (ganze Wörter), oben auch Treffer über Wortteile zusammengesetzter Wörter.
-  Nach dem ersten Lauf lassen sich die Bereiche auf die echten Zahlen festziehen.
+- **Beispiele:** Jede Abfrage aus `CTX_BEISPIEL` läuft; die Zahl der Zeilen muss zu `erwartet_min` …
+  `erwartet_max` passen. Die Werte stammen aus dem ersten Prüflauf (13.12.2026, `generator/gemessen.py`);
+  nur die zustandsabhängigen Beispiele (wartende Zeilen, Nachzügler) haben einen Bereich. Der Generator
+  prüft, dass jede gemessene Zahl in den aus den Daten gerechneten Bereich passt (unten ganze Wörter,
+  oben auch Wortteile).
 - **pflicht = 'N':** hängt von der Installation ab (z. B. Wissensbasis für ABOUT, Namen
   einzelner CTX-Sichten). Ein Fehler dort zählt als übersprungen.
+
+## Erkenntnisse aus dem ersten Lauf (13.12.2026)
+
+- `MINUS` zieht den Score ab; fällt er auf 0, verschwindet der Treffer (`Hafen MINUS Fähre`: 7 statt 8).
+- Ein Bindestrich in der Abfrage ist `MINUS`: `Nord-Ostsee-Kanal` liefert 0 Treffer, `{Nord-Ostsee-Kanal}` die 3 richtigen.
+- Die Abfrage nach einem bloßen Wortteil (`Wärter`) findet `Leuchtturmwärter` nicht, obwohl `POLICY_TOKENS` zerlegt.
+- `NEAR` ist großzügiger als die strenge Lesart der Spanne (4 statt mindestens 2).
+- Der Job für `SYNC EVERY` gehört `CTXSYS`; `USER_SCHEDULER_JOBS` zeigt ihn nicht, `CTX_USER_INDEXES.IDX_SYNC_JOBNAME` nennt ihn.
+- `CTXSYS.CTX_VERSION` ist für CTX_DEMO nicht lesbar; die Version steht in `ALL_REGISTRY_BANNERS`.
+- Die Wissensbasis ist installiert: `ABOUT(storm)` findet 2 englische Sagen.
 
 ## Synchronisierung in 21c
 

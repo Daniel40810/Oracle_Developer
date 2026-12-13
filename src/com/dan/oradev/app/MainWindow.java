@@ -444,6 +444,18 @@ public final class MainWindow implements ConnectionsView.Actions {
                 mapLink.detach(grid);
                 chartLink.detach(grid);
             }
+
+            @Override
+            public void toWorksheet(String profileId, String title, String sql) {
+                Worksheet ws = sheets.newWorksheet(profileId);
+                ws.getEditor().insert(sql);
+                status.setMessage(title + ": Das Skript steht in " + ws.getName() + ". Es läuft erst, wenn du es ausführst.");
+            }
+
+            @Override
+            public void openObject(CatalogNode node) {
+                objects.open(node);
+            }
         });
         SchemaProfileView.setPictureDefault(settings.getInt("schema.bild", 1) == 1);
         this.schemaProfiles = new SchemaProfiles(dock, manager, sheets::runner, new SchemaProfileView.Host() {

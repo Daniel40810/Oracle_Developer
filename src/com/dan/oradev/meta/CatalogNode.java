@@ -14,7 +14,9 @@ public final class CatalogNode {
         /** Ein anderes Schema. */
         SCHEMA,
         /** Hinweiszeile („lädt …", Fehlermeldung, „keine Einträge"). */
-        INFO
+        INFO,
+        /** Sammelknoten „Oracle Text" mit den Arten der Text-Objekte darunter. */
+        TEXT
     }
 
     private final Kind kind;
@@ -27,6 +29,7 @@ public final class CatalogNode {
     private boolean spatial;
     private boolean maintained;
     private int count = -1;
+    private String note;
 
     public CatalogNode(Kind kind, String profileId, String owner, String type, String name) {
         this.kind = kind;
@@ -58,6 +61,10 @@ public final class CatalogNode {
     public void setMaintained(boolean maintained) { this.maintained = maintained; }
 
     public void setCount(int count) { this.count = count; }
+
+    /** Kurzer Zusatz hinter dem Namen im Baum, z. B. die Art einer Präferenz; {@code null} für keinen. */
+    public String getNote() { return note; }
+    public void setNote(String note) { this.note = note == null || note.trim().isEmpty() ? null : note.trim(); }
 
     /** Text der Zeile im Baum. */
     public String label() {

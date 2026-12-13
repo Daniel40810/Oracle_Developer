@@ -7,6 +7,7 @@ import com.dan.fstyle.FTheme;
 import com.dan.ftree.FTree;
 import com.dan.oradev.meta.Catalog;
 import com.dan.oradev.meta.CatalogNode;
+import com.dan.oradev.text.TextCatalog;
 
 import java.awt.BasicStroke;
 import java.awt.BorderLayout;
@@ -339,6 +340,7 @@ public class ConnectionsView extends JPanel {
         pn.add(placeholder(new DefaultMutableTreeNode(users), id));
         model.nodeStructureChanged(pn);
         tree.expandPath(new TreePath(pn.getPath()));
+        probeText(pn, id, schema);
     }
 
     private void detach(String profileId) {
@@ -371,6 +373,11 @@ public class ConnectionsView extends JPanel {
             node.removeAllChildren();
             addCategories(node, id, cn.getName());
             model.nodeStructureChanged(node);
+            probeText(node, id, cn.getName());
+            return;
+        }
+        if (cn.getKind() == CatalogNode.Kind.TEXT) {
+            probeText((DefaultMutableTreeNode) node.getParent(), id, cn.getOwner());
             return;
         }
         if (loader == null) {
@@ -378,7 +385,10 @@ public class ConnectionsView extends JPanel {
             return;
         }
         final boolean users = cn.getKind() == CatalogNode.Kind.USERS;
-        String sql = users ? Catalog.usersSql() : Catalog.objectsSql(cn.getOwner(), cn.getType());
+        final boolean text = !users && TextCatalog.isTextType(cn.getType());
+        String sql = users ? Catalog.usersSql()
+                : text ? TextCatalog.objectsSql(cn.getOwner(), cn.getType(), isOwn(id, cn.getOwner()))
+                : Catalog.objectsSql(cn.getOwner(), cn.getType());
         loader.query(id, sql, new Rows() {
             @Override
             public void rows(List<String[]> rows) {
@@ -396,6 +406,9 @@ public class ConnectionsView extends JPanel {
                         CatalogNode o = new CatalogNode(CatalogNode.Kind.OBJECT, id, cn.getOwner(), cn.getType(), r[0]);
                         o.setInvalid(r[1] != null && !"VALID".equals(r[1]));
                         o.setSpatial("J".equals(r[2]));
+                        if (text && r.length > 3) {
+                            o.setNote(r[3]);
+                        }
                         o.setLoaded(true);
                         node.add(new DefaultMutableTreeNode(o));
                     }
@@ -416,6 +429,102 @@ public class ConnectionsView extends JPanel {
                 setInfo(node, message);
             }
         });
+    }
+
+    // ------------------------------------------------------------------ Oracle Text
+
+    /** Ob das Schema dem angemeldeten Benutzer gehört: Dann gelten die Sichten {@code CTX_USER_…}. */
+    private boolean isOwn(String profileId, String owner) {
+        OraSession s = manager.getSession(profileId);
+        return s != null && owner != null && owner.equalsIgnoreCase(s.getProfile().getUser());
+    }
+
+    /**
+     * Fragt, ob ein Schema Objekte von Oracle Text hat, und hängt dann den
+     * Knoten „Oracle Text" mit den vorhandenen Arten hinter die Objektarten.
+     * Sind die CTX-Sichten nicht lesbar, zählen nur die Text-Indizes.
+     */
+    private void probeText(final DefaultMutableTreeNode parent, final String profileId, final String owner) {
+        if (loader == null || parent == null) {
+            return;
+        }
+        loader.query(profileId, TextCatalog.countsSql(owner, isOwn(profileId, owner)), new Rows() {
+            @Override
+            public void rows(List<String[]> rows) {
+                showText(parent, profileId, owner, rows);
+            }
+
+            @Override
+            public void failed(String message) {
+                loader.query(profileId, TextCatalog.indexCountSql(owner), new Rows() {
+                    @Override
+                    public void rows(List<String[]> rows) {
+                        showText(parent, profileId, owner, rows);
+                    }
+
+                    @Override
+                    public void failed(String message2) {
+                        showText(parent, profileId, owner, java.util.Collections.<String[]>emptyList());
+                    }
+                });
+            }
+        });
+    }
+
+    private void showText(DefaultMutableTreeNode parent, String profileId, String owner, List<String[]> rows) {
+        if (parent.getRoot() != root) {
+            return;   // inzwischen getrennt oder neu aufgebaut
+        }
+        Map<String, Integer> counts = new HashMap<String, Integer>();
+        int total = 0;
+        for (String[] r : rows) {
+            int n = 0;
+            try {
+                n = r[1] == null ? 0 : Integer.parseInt(r[1].trim());
+            } catch (NumberFormatException ex) {
+                n = 0;
+            }
+            if (r[0] != null && TextCatalog.isTextType(r[0]) && n > 0) {
+                counts.put(r[0], n);
+                total += n;
+            }
+        }
+        DefaultMutableTreeNode existing = null;
+        int lastCategory = -1;
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            CatalogNode c = catalogOf(parent.getChildAt(i));
+            if (c != null && c.getKind() == CatalogNode.Kind.TEXT) {
+                existing = (DefaultMutableTreeNode) parent.getChildAt(i);
+            } else if (c != null && c.getKind() == CatalogNode.Kind.CATEGORY) {
+                lastCategory = i;
+            }
+        }
+        if (total == 0) {
+            if (existing != null) {
+                model.removeNodeFromParent(existing);
+            }
+            return;
+        }
+        DefaultMutableTreeNode tn = existing;
+        if (tn == null) {
+            CatalogNode t = new CatalogNode(CatalogNode.Kind.TEXT, profileId, owner, null, TextCatalog.NODE_LABEL);
+            tn = new DefaultMutableTreeNode(t);
+        }
+        ((CatalogNode) tn.getUserObject()).setLoaded(true);
+        tn.removeAllChildren();
+        for (String[] c : TextCatalog.CATEGORIES) {
+            Integer n = counts.get(c[0]);
+            if (n != null) {
+                CatalogNode cn = new CatalogNode(CatalogNode.Kind.CATEGORY, profileId, owner, c[0], c[1]);
+                cn.setCount(n);
+                tn.add(placeholder(new DefaultMutableTreeNode(cn), profileId));
+            }
+        }
+        if (existing == null) {
+            model.insertNodeInto(tn, parent, lastCategory + 1);
+        } else {
+            model.nodeStructureChanged(tn);
+        }
     }
 
     private void setInfo(DefaultMutableTreeNode node, String text) {
@@ -655,8 +764,10 @@ public class ConnectionsView extends JPanel {
             }
             if (cat != null) {
                 FontMetrics fm = getFontMetrics(t.getFont(FFontRole.BODY));
+                FontMetrics cf = getFontMetrics(t.getFont(FFontRole.CAPTION));
                 return new Dimension(40 + fm.stringWidth(cat.label() + (cat.isInvalid() ? " (ungültig)" : "")
-                        + (cat.isSpatial() ? "  Geo" : "")), 24);
+                        + (cat.isSpatial() ? "  Geo" : ""))
+                        + (cat.getNote() == null ? 0 : 10 + cf.stringWidth(cat.getNote())), 24);
             }
             return new Dimension(80, 24);
         }
@@ -752,6 +863,11 @@ public class ConnectionsView extends JPanel {
                 g2.setFont(t.getFont(FFontRole.CAPTION));
                 g2.setColor(FColors.blend(t.getAccent(), t.getText(), 0.45f));
                 g2.drawString("Geo", x + fm.stringWidth(label) + 8, base);
+            } else if (cat.getNote() != null) {
+                // Oracle Text: Art der Präferenz, Indextyp und Tabelle …
+                g2.setFont(t.getFont(FFontRole.CAPTION));
+                g2.setColor(selected ? FColors.withAlpha(t.getText(), 190) : t.getTextMuted());
+                g2.drawString(cat.getNote(), x + fm.stringWidth(label) + 10, base);
             }
         }
     }
