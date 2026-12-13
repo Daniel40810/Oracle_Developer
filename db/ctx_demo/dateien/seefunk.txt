@@ -1,0 +1,5 @@
+Seefunk: wichtige Rufe (Testdaten)
+Mayday – Notruf bei unmittelbarer Gefahr für Schiff oder Menschen.
+Pan-Pan – Dringlichkeitsmeldung.
+Sécurité – Sicherheitsmeldung, zum Beispiel eine Sturmwarnung oder eine treibende Tonne.
+Buchstabieralphabet: Alfa, Bravo, Charlie, Delta, Echo, Foxtrot.

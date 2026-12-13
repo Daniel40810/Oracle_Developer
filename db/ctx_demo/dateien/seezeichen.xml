@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<seezeichen>
+  <zeichen art="tonne"><name>Grüne Tonne</name><bedeutung>Steuerbordseite des Fahrwassers</bedeutung></zeichen>
+  <zeichen art="tonne"><name>Rote Tonne</name><bedeutung>Backbordseite des Fahrwassers</bedeutung></zeichen>
+  <zeichen art="tonne"><name>Gelbe Tonne</name><bedeutung>Sperrgebiet oder Sonderzeichen</bedeutung></zeichen>
+  <zeichen art="bake"><name>Bake</name><bedeutung>Festes Seezeichen an Land oder im Watt</bedeutung></zeichen>
+  <zeichen art="leuchtfeuer"><name>Leuchtfeuer</name><bedeutung>Lichtsignal mit eigener Kennung</bedeutung></zeichen>
+</seezeichen>

@@ -1,0 +1,20 @@
+{
+  "titel": "Schiffsliste Möwenort",
+  "schiffe": [
+    {
+      "name": "Seeschwalbe",
+      "typ": "Kutter",
+      "laenge_m": 17
+    },
+    {
+      "name": "Austernfischer",
+      "typ": "Ausflugsschiff",
+      "laenge_m": 24
+    },
+    {
+      "name": "Strandläufer",
+      "typ": "Segelschiff",
+      "laenge_m": 12
+    }
+  ]
+}
