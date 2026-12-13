@@ -850,7 +850,7 @@ public final class ChartView extends JPanel {
             return;
         }
         String name = (sourceName.isEmpty() ? "diagramm" : sourceName).replaceAll("[^\\p{L}\\p{N}_-]+", "_");
-        java.io.File f = com.dan.ffilechooser.FFileChooser.showSaveDialog(javax.swing.SwingUtilities.getWindowAncestor(this),
+        java.io.File f = com.dan.oradev.app.FileChoice.save(this, com.dan.oradev.app.FileChoice.CHART,
                 "Diagramm als Bild speichern", name + ".png");
         if (f == null) {
             return;

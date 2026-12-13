@@ -70,7 +70,9 @@ Datei. Die Ausgabe zeigt Rückmeldungen, `DBMS_OUTPUT` und Fehler mit Fundstelle
   Kopfzeile beim Drucken auf jeder Seite. Ein Blatt fasst bis 1 048 575 Zeilen, PDF und HTML nehmen 10 000.
 - Verbindungen lassen sich aus einer `tnsnames.ora` übernehmen. Passwörter stehen nie in den Profilen
   ([Wo was liegt](#wo-was-liegt)).
-- Offene Worksheets und Skripte sind beim nächsten Start wieder da.
+- Offene Worksheets und Skripte sind beim nächsten Start wieder da. Öffnest du eine Datei, die schon in einem
+  Worksheet offen ist und sich seitdem auf der Platte geändert hat, lädt das Worksheet sie neu; hast du dort selbst
+  etwas geändert, fragt es vorher. Die Dateiauswahl beginnt im zuletzt benutzten Ordner ihres Zwecks.
 - Hinter den Zahlen jedes Grids liegt ein **Datenbalken**. Sein Maßstab kommt aus den geladenen Zeilen und wächst
   mit „Alle laden"; die Null steht da, wo sie hingehört, negative Werte reichen rot nach links. Spalten mit
   „PROZENT", „ANTEIL" oder `_PCT` im Namen reichen bis 100. Schlüssel (`ID`, `…_ID`, `JAHR` …) bleiben ohne Balken.
@@ -637,7 +639,7 @@ Alles liegt lokal unter `%APPDATA%\OracleDeveloper`, damit das Programm auch ohn
 |---|---|
 | `connections.properties` | Verbindungsprofile, ohne Passwörter |
 | `vault.properties` | Passwörter, nur bei „Passwort merken", verschlüsselt über Windows DPAPI für den angemeldeten Benutzer |
-| `settings.properties` | Fenster, Zonen, Thema, offene Ansichten, Datenbalken an oder aus, Bild im Schema-Profil an oder aus, von Hand genannte GDAL-Ordner (`gdal.dirs`) |
+| `settings.properties` | Fenster, Zonen, Thema, offene Ansichten, Datenbalken an oder aus, Bild im Schema-Profil an oder aus, von Hand genannte GDAL-Ordner (`gdal.dirs`), zuletzt benutzte Ordner der Dateiauswahl je Zweck (`dateiwahl.sql`, `dateiwahl.csv` …, `dateiwahl.letzte`) und des Berichts-Exports (`export.ordner`) |
 | `history.log` | Historie der Anweisungen |
 | `sheets`, `scripts` | ungespeicherte Worksheets und Skripte der letzten Sitzung |
 | `snippets` | eigene Schnipsel |
@@ -676,6 +678,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase24SmokeTest` | Bericht: Schriftbreiten und WinAnsi, PDF-Schreiber (Querverweise, Lesezeichen, Verweise), Umbruch, Spaltengruppen, Hoch- und Querformat, SQL-Färbung, Bericht aus dem Protokoll, PDF und HTML lesen; Protokoll im Worksheet-Lauf, Export-Dialog, Knöpfe in Ausgabe und Grid (Auswahl, alle Zeilen), Obergrenze des Protokolls, Namen ganz und gleichmäßige Spaltengruppen, Hauptfenster | 79 |
 | `Phase25SmokeTest` | Excel-Mappe: Spaltenbuchstaben, Blattnamen (verbotene Zeichen, eindeutig, 31 Zeichen), Datum als Excel-Zahl, Zahlen bis 15 Stellen, XML-Maskierung; Schreiber (fixierter Kopf, Autofilter, Druck, Verweise, 200 000 Zeilen aus der Quelle); Mappe der Ausgabe und aus dem Grid zurückgelesen; Zeilengrenze je Format (1,1 Mio. Zeilen füllen ein Blatt); Export-Dialog mit „Excel“, nicht schreibbare Datei; Hauptfenster; Programmende bei blockiertem EDT | 46 |
 | `Phase26SmokeTest` | Cockpit über die DBA-Sichten: Skripte in `db/oradev_mon` (genau sechs Rechte, nichts Schreibendes), Abfragen mit BESITZER, DBA-Weg und Ersatz, zweiter Leseschritt je Besitzer (gleichnamige Indizes in zwei Schemata), Profil des Besitzers, Skripte für fremde Indizes mit und ohne Profil, Bild mit Besitzer; DBA-Sichten mit und ohne CTXSYS-Recht, ohne DBA-Sichten; „Auto“ merkt sich den Weg, „Aktualisieren“ fragt neu | 44 |
+| `Phase27SmokeTest` | Nachtrag in `db/ctx_demo` (05, 80–85, 89): Blöcke vollständig, CTX_CLS und CTX_ENTITY mit Position, Clustering mit Dezimalpunkt, Regeln in Umschrift und Umschrift vor EXTRACT, 38 Beispiele (mit zwei Grenzen), Bereiche wiederholbar angepasst; Dateiauswahl mit Gedächtnis: Ordner je Zweck, letzte Wahl als Rückfall, Ordner der Datei geht vor, gelöschte Ordner übergangen, nach dem Neustart aus den Einstellungen, Abbrechen merkt nichts; keine direkten Aufrufe des Dialogs mehr; Wörter eines SVM-Regel-Index (FEATURE_*); offene Datei neu laden: unverändert bleibt, auf der Platte geändert lädt neu, eigene Änderungen nur nach Rückfrage, Speichern setzt den Stand | 53 |
 | `SnippetSmokeTest` | Schnipsel und Programmsymbol | 36 |
 
 **Gegen die echte Umgebung** – das Passwort wird abgefragt, Profile mit SYSDBA-Rolle werden abgelehnt:

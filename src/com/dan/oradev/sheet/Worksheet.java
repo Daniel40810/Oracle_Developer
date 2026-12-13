@@ -45,6 +45,9 @@ public final class Worksheet {
     private Charset charset = StandardCharsets.UTF_8;
     private String profileId;
     private String savedText = "";
+    /** Zeitstempel und Größe der Datei beim Öffnen oder Speichern; -1: unbekannt. */
+    private long diskModified = -1;
+    private long diskLength = -1;
     private ResultCursor result;
     private boolean running;
     private String connectionLabel = "";
@@ -107,6 +110,22 @@ public final class Worksheet {
     public void load(String text) {
         editor.setText(text);
         savedText = editor.getText();
+    }
+
+    /** Merkt Zeitstempel und Größe der Datei, wie sie jetzt auf der Platte liegt (nach Öffnen oder Speichern). */
+    public void rememberDisk() {
+        if (file != null && file.isFile()) {
+            diskModified = file.lastModified();
+            diskLength = file.length();
+        } else {
+            diskModified = -1;
+            diskLength = -1;
+        }
+    }
+
+    /** Wurde die Datei seit dem Öffnen oder Speichern auf der Platte geändert (anderer Zeitstempel oder Größe)? */
+    public boolean isChangedOnDisk() {
+        return file != null && file.isFile() && (file.lastModified() != diskModified || file.length() != diskLength);
     }
 
     void setHeaderHandler(HeaderHandler handler) {

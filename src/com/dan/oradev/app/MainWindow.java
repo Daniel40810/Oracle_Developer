@@ -20,7 +20,6 @@ import com.dan.ficons.custom.FIconCustomSheet;
 import com.dan.ficons.custom.FIconCustomStop;
 import com.dan.ficons.custom.FIconCustomUndo;
 import com.dan.ficons.custom.FIconCustomUnplug;
-import com.dan.ffilechooser.FFileChooser;
 import com.dan.foptionpane.FOptionPane;
 import com.dan.fscrollpane.FScrollPane;
 import com.dan.ftoast.FToast;
@@ -198,6 +197,7 @@ public final class MainWindow implements ConnectionsView.Actions {
                       PsSession psSession) {
         this.psSession = psSession;
         this.settings = settings;
+        FileChoice.setSettings(settings);
         this.store = store;
         this.vault = vault;
         this.manager = manager;
@@ -884,7 +884,7 @@ public final class MainWindow implements ConnectionsView.Actions {
     }
 
     private void openAny() {
-        File f = FFileChooser.showOpenDialog(frame, "Datei öffnen");
+        File f = FileChoice.open(frame, FileChoice.SQL, "Datei öffnen");
         if (f == null) {
             return;
         }
@@ -2011,7 +2011,7 @@ public final class MainWindow implements ConnectionsView.Actions {
         List<File> candidates = TnsNamesParser.locateCandidates();
         File file = candidates.size() == 1
                 ? candidates.get(0)
-                : FFileChooser.showOpenDialog(frame, "tnsnames.ora auswählen");
+                : FileChoice.open(frame, FileChoice.TNS, "tnsnames.ora auswählen");
         if (file == null) {
             return;
         }

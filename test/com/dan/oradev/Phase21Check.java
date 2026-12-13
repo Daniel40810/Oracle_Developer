@@ -286,7 +286,9 @@ public final class Phase21Check {
         final String id = session.getProfile().getId();
         final Map<String, Integer> exp = expected(runner, OWNER, true);
         note("Unabhängig gezählt: " + exp);
-        check("Phase 20 hat 14 Text-Indizes angelegt", exp.get("Text-Indizes") == 14);
+        // 14 aus Phase 20; mit dem Nachtrag aus Phase 27 (MELDUNG_IX, KLASSE_REGEL_IX, KLASSE_SVM_IX) 17
+        check("Phase 20 hat 14 Text-Indizes angelegt (mit dem Nachtrag 17): " + exp.get("Text-Indizes"),
+                exp.get("Text-Indizes") == 14 || exp.get("Text-Indizes") == 17);
         final ConnectionsView[] view = {tree};
         boolean shown = waitFor(() -> view[0].childLabels(id).contains("Oracle Text"), 8000);
         if (!shown) {

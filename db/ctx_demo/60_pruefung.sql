@@ -139,7 +139,9 @@ CREATE OR REPLACE PACKAGE BODY ctx_demo_pruefung AS
     PIPE ROW (objekt(l_nr, 'Fehler beim Indizieren (CTX_USER_INDEX_ERRORS)',
                      'SELECT COUNT(*) FROM ctx_user_index_errors', 0));
     l_nr := l_nr + 1;
-    PIPE ROW (objekt(l_nr, 'Präferenzen', 'SELECT COUNT(*) FROM ctx_user_preferences', 11));
+    -- ohne die Präferenzen des Nachtrags (Phase 27: Klassifikation und Clustering)
+    PIPE ROW (objekt(l_nr, 'Präferenzen', 'SELECT COUNT(*) FROM ctx_user_preferences WHERE pre_name NOT IN '
+                     || '(''CD_KLASSE_REGEL'', ''CD_KLASSE_SVM'', ''CD_KLASSE_FILTER'', ''CD_CLUSTER'')', 11));
     l_nr := l_nr + 1;
     PIPE ROW (objekt(l_nr, 'Section Groups', 'SELECT COUNT(*) FROM ctx_user_section_groups', 4));
     l_nr := l_nr + 1;

@@ -4,11 +4,11 @@ import com.dan.fbutton.FButton;
 import com.dan.fbutton.FButtonVariant;
 import com.dan.fcheckbox.FCheckBox;
 import com.dan.fcombobox.FComboBox;
-import com.dan.ffilechooser.FFileChooser;
 import com.dan.fprogressbar.FProgressBar;
 import com.dan.fscrollpane.FScrollPane;
 import com.dan.fstyle.FTheme;
 import com.dan.ftextfield.FTextfield;
+import com.dan.oradev.app.FileChoice;
 import com.dan.oradev.app.OraLook;
 import com.dan.oradev.editor.SqlEditor;
 import com.dan.oradev.gdal.GdalSetup;
@@ -201,8 +201,10 @@ public final class ExportPanel extends JPanel {
         browse.setVariant(FButtonVariant.GHOST);
         browse.setToolTipText("Zieldatei wählen; die Endung richtet sich nach dem Format");
         browse.addActionListener(e -> {
-            String suggestion = fileField.getText().trim().isEmpty() ? suggestName() : new File(fileField.getText().trim()).getName();
-            File f = FFileChooser.showSaveDialog(host.window(), "Exportieren nach", suggestion);
+            String current = fileField.getText().trim();
+            String suggestion = current.isEmpty() ? suggestName() : new File(current).getName();
+            File f = FileChoice.save(host.window(), FileChoice.VECTOR_EXPORT, "Exportieren nach", suggestion,
+                    current.isEmpty() ? null : new File(current));
             if (f != null) {
                 setFile(f);
             }

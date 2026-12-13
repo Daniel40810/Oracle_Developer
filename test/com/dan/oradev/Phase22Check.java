@@ -401,9 +401,15 @@ public final class Phase22Check {
         check("Die Werkbank kennt alle Text-Indizes von " + OWNER + " (" + names.size() + "; ALL_INDEXES: " + ixs.column(0).size() + ")",
                 ixs.error == null && sorted.equals(ixs.column(0)));
         note("Arten: " + kinds);
-        check("Arten wie in 40_indizes: 11 CONTAINS (davon NOTIZ_IX als SEARCH), je 1 CATSEARCH, MATCHES, JSON",
-                Integer.valueOf(11).equals(kinds.get(BenchIndex.Kind.TEXT)) && Integer.valueOf(1).equals(kinds.get(BenchIndex.Kind.CATALOG))
-                && Integer.valueOf(1).equals(kinds.get(BenchIndex.Kind.RULE)) && Integer.valueOf(1).equals(kinds.get(BenchIndex.Kind.JSON)));
+        // Phase 20 (40_indizes): 11 CONTAINS, je 1 CATSEARCH, MATCHES, JSON. Der Nachtrag aus Phase 27 bringt
+        // MELDUNG_IX (CONTAINS) und KLASSE_REGEL_IX, KLASSE_SVM_IX (MATCHES): 12 CONTAINS, 3 MATCHES.
+        boolean nachtrag = names.contains("MELDUNG_IX");
+        int text = nachtrag ? 12 : 11;
+        int rule = nachtrag ? 3 : 1;
+        check("Arten wie in 40_indizes" + (nachtrag ? " und im Nachtrag (80, 81)" : "") + ": " + text
+                + " CONTAINS (davon NOTIZ_IX als SEARCH), " + rule + " MATCHES, je 1 CATSEARCH, JSON",
+                Integer.valueOf(text).equals(kinds.get(BenchIndex.Kind.TEXT)) && Integer.valueOf(1).equals(kinds.get(BenchIndex.Kind.CATALOG))
+                && Integer.valueOf(rule).equals(kinds.get(BenchIndex.Kind.RULE)) && Integer.valueOf(1).equals(kinds.get(BenchIndex.Kind.JSON)));
         final String[] kindOf = new String[3];
         ui(() -> {
             for (BenchIndex ix : b.getIndexes()) {
@@ -484,7 +490,8 @@ public final class Phase22Check {
         int pure = 0;
         Map<BenchIndex.Kind, Integer> kinds = new LinkedHashMap<BenchIndex.Kind, Integer>();
         for (BenchExample e : list) {
-            if (e.getParsed() != null) {
+            // gezählt nur der Katalog aus Phase 20 (1–114); der Nachtrag aus Phase 27 beginnt bei 115
+            if (e.getParsed() != null && e.getNr() <= 114) {
                 pure++;
                 kinds.merge(e.getParsed().getKind(), 1, Integer::sum);
             }

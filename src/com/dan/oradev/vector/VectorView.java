@@ -4,11 +4,11 @@ import com.dan.fbutton.FButton;
 import com.dan.fbutton.FButtonVariant;
 import com.dan.fcheckbox.FCheckBox;
 import com.dan.fcombobox.FComboBox;
-import com.dan.ffilechooser.FFileChooser;
 import com.dan.fprogressbar.FProgressBar;
 import com.dan.fscrollpane.FScrollPane;
 import com.dan.fstyle.FTheme;
 import com.dan.ftextfield.FTextfield;
+import com.dan.oradev.app.FileChoice;
 import com.dan.oradev.app.OraLook;
 import com.dan.oradev.editor.SqlEditor;
 import com.dan.oradev.gdal.GdalCommand;
@@ -263,7 +263,7 @@ public final class VectorView extends JPanel {
         browse.setVariant(FButtonVariant.GHOST);
         browse.setToolTipText("Vektordatei wählen: GeoPackage, Shapefile, GeoJSON, KML, GPX und was GDAL sonst liest");
         browse.addActionListener(e -> {
-            File f = FFileChooser.showOpenDialog(host.window(), "Vektordatei wählen");
+            File f = FileChoice.open(host.window(), FileChoice.VECTOR, "Vektordatei wählen");
             if (f != null) {
                 setFile(f);
             }

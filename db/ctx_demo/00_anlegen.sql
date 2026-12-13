@@ -26,13 +26,16 @@ PROMPT 00 Anlegen: Rolle CTXAPP und direkte Rechte auf die CTX-Pakete
 GRANT ctxapp TO ctx_demo;
 
 -- Direkt, weil Rollen in gespeichertem PL/SQL (Definer Rights) nicht wirken:
--- die Pakete CTX_DEMO_DIENSTE und CTX_DEMO_PRUEFUNG rufen diese Pakete auf.
+-- die Pakete CTX_DEMO_DIENSTE, CTX_DEMO_PRUEFUNG und CTX_DEMO_LERNEN rufen diese Pakete auf.
 GRANT EXECUTE ON ctxsys.ctx_ddl    TO ctx_demo;
 GRANT EXECUTE ON ctxsys.ctx_doc    TO ctx_demo;
 GRANT EXECUTE ON ctxsys.ctx_query  TO ctx_demo;
 GRANT EXECUTE ON ctxsys.ctx_report TO ctx_demo;
 GRANT EXECUTE ON ctxsys.ctx_thes   TO ctx_demo;
 GRANT EXECUTE ON ctxsys.ctx_output TO ctx_demo;
+-- seit Phase 27 (Nachtrag: Klassifikation, Clustering, Entitäten), siehe 05_rechte_nachtrag.sql
+GRANT EXECUTE ON ctxsys.ctx_cls    TO ctx_demo;
+GRANT EXECUTE ON ctxsys.ctx_entity TO ctx_demo;
 
 PROMPT 00 Anlegen: Directory für DIRECTORY_DATASTORE und BFILENAME
 

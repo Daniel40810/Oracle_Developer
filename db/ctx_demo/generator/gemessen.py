@@ -117,3 +117,12 @@ GEMESSEN = {
     113: 2,  # bestanden
     114: 5,  # bestanden
 }
+
+# Nachtrag (Phase 27): gefundene Zeilen je Beispiel aus Daniels drittem Prüflauf
+# (13.12.2026 18:47, CTX_DEMO, nach Umschrift und 168 Meldungen).
+GEMESSEN_NACHTRAG = {
+    115: 2, 116: 6, 117: 6, 118: 24, 119: 5, 120: 56, 121: 6, 122: 1, 123: 7, 124: 6,
+    125: 7, 126: 9, 127: 24, 128: 24, 129: 15, 130: 8, 131: 168, 132: 36, 133: 81, 134: 0,
+    135: 2, 136: 6, 137: 2, 138: 38, 139: 16, 140: 1, 141: 2, 142: 2, 143: 0, 144: 19,
+    145: 4, 146: 16, 147: 8, 148: 3, 149: 1, 150: 1,
+}

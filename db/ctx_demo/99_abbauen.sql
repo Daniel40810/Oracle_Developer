@@ -3,7 +3,9 @@
 -- Oracle_Developer, Phase 20 (Oracle Text)
 --
 -- Teil A als CTX_DEMO: Tabellen (mit allen Text-Indizes), Präferenzen, Section Groups,
---                      Stopplisten, Index-Set, Policies, Thesaurus und SQE entfernen.
+--                      Stopplisten, Index-Set, Policies, Thesaurus und SQE entfernen;
+--                      dazu der Nachtrag (Phase 27): CTX_DEMO_LERNEN, Extraktions-Policies,
+--                      Meldungen, Ergebnisse von Klassifikation und Clustering.
 -- Teil B als DBA:      Benutzer und Directory löschen.
 -- Die Dateien in C:\OracleDaten\CTX_DEMO bleiben liegen.
 -- ============================================================================
@@ -21,6 +23,16 @@ DECLARE
       DBMS_OUTPUT.PUT_LINE('offen ' || p_sql || ' – ' || SQLERRM);
   END;
 BEGIN
+  -- Nachtrag (Phase 27): Paket, Policies, Ergebnis- und Datentabellen
+  weg('DROP PACKAGE ctx_demo_lernen');
+  FOR p IN (SELECT epl_name FROM ctx_user_extract_policies) LOOP
+    weg('BEGIN ctx_entity.drop_extract_policy(''' || p.epl_name || '''); END;');
+  END LOOP;
+  FOR t IN (SELECT table_name FROM user_tables
+             WHERE table_name IN ('KLASSE_REGEL', 'KLASSE_SVM', 'CLUSTER_DOK', 'CLUSTER_GRUPPE',
+                                  'MELDUNG_KATEGORIE', 'MELDUNG', 'MELDUNG_EN', 'KATEGORIE')) LOOP
+    weg('DROP TABLE "' || t.table_name || '" CASCADE CONSTRAINTS PURGE');
+  END LOOP;
   FOR t IN (SELECT table_name FROM user_tables
              WHERE table_name IN ('CTX_BEISPIEL', 'CTX_ERKLAERUNG', 'FUNKSPRUCH', 'NOTIZ', 'SCHIFF', 'WARNREGEL',
                                   'SEEWETTER', 'DATEI', 'DOKUMENT', 'HANDBUCH', 'SAGE', 'LOGBUCH_EINTRAG',

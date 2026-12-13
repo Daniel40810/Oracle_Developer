@@ -274,6 +274,32 @@ public final class TextCatalog {
                 + " FETCH FIRST " + max + " ROWS ONLY";
     }
 
+    /**
+     * Merkmale eines CTXRULE-Index mit Klassifikator (SVM): Seine {@code $I}-Tabelle hat statt
+     * {@code TOKEN_*} die Spalten {@code FEATURE_TEXT}, {@code FEATURE_TYPE}, {@code FEATURE_ID},
+     * {@code FEATURE_SCORE}, {@code FEATURE_FIRST}, {@code FEATURE_LAST}, {@code FEATURE_COUNT},
+     * {@code FEATURE_INFO} (gemessen 13.12.2026, Oracle 21c). Wort und Zahl wie bei {@link #wordsSql}.
+     */
+    public static String featureWordsSql(String owner, List<String> tables, String filter, int max) {
+        StringBuilder u = new StringBuilder();
+        for (String t : tables) {
+            if (u.length() > 0) {
+                u.append("\n        UNION ALL\n");
+            }
+            u.append("        SELECT feature_text, feature_count FROM ").append(Sql.ident(owner, t));
+            if (filter != null && !filter.trim().isEmpty()) {
+                u.append(" WHERE feature_text LIKE ")
+                        .append(Sql.lit(likeEscaped(filter.trim().toUpperCase(java.util.Locale.ROOT)) + "%"))
+                        .append(" ESCAPE '\\'");
+            }
+        }
+        return "SELECT feature_text AS \"Wort\", SUM(feature_count) AS \"Dokumente\"\n"
+                + "  FROM (\n" + u + "\n       )\n"
+                + " GROUP BY feature_text\n"
+                + " ORDER BY 2 DESC, 1\n"
+                + " FETCH FIRST " + max + " ROWS ONLY";
+    }
+
     /** Wartende Zeilen laut {@code CTX_USER_PENDING}; nur im eigenen Schema. */
     public static String pendingSql(String name) {
         return "SELECT pnd_partition_name, ROWIDTOCHAR(pnd_rowid), TO_CHAR(pnd_timestamp, 'YYYY-MM-DD HH24:MI:SS')"

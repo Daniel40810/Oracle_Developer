@@ -1,9 +1,9 @@
 package com.dan.oradev.ps;
 
-import com.dan.ffilechooser.FFileChooser;
 import com.dan.ficons.custom.FIconCustomPrompt;
 import com.dan.foptionpane.FOptionPane;
 import com.dan.oradev.app.AppLog;
+import com.dan.oradev.app.FileChoice;
 import com.dan.oradev.dock.DockListener;
 import com.dan.oradev.dock.DockPane;
 import com.dan.oradev.dock.DockView;
@@ -185,8 +185,8 @@ public final class PsManager {
             host.hint("Kein PowerShell-Skript vorn");
             return false;
         }
-        File f = FFileChooser.showSaveDialog(host.window(), "Skript speichern",
-                s.getFile() != null ? s.getFile().getName() : "skript" + s.getNumber() + ".ps1");
+        File f = FileChoice.save(host.window(), FileChoice.PS, "Skript speichern",
+                s.getFile() != null ? s.getFile().getName() : "skript" + s.getNumber() + ".ps1", s.getFile());
         if (f == null) {
             return false;
         }

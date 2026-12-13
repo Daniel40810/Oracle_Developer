@@ -1,11 +1,11 @@
 package com.dan.oradev.sheet;
 
-import com.dan.ffilechooser.FFileChooser;
 import com.dan.ficons.FIconType;
 import com.dan.foptionpane.FOptionPane;
 import com.dan.fstyle.FColors;
 import com.dan.fstyle.FFontRole;
 import com.dan.oradev.app.AppLog;
+import com.dan.oradev.app.FileChoice;
 import com.dan.oradev.app.OraLook;
 import com.dan.oradev.conn.ConnectionListener;
 import com.dan.oradev.conn.ConnectionManager;
@@ -46,6 +46,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 import javax.swing.BorderFactory;
 import javax.swing.JComponent;
@@ -772,7 +773,7 @@ public final class WorksheetManager {
 
     /** Öffnet eine SQL-Datei in einem neuen Worksheet (Strg+O). */
     public void openFile() {
-        File f = FFileChooser.showOpenDialog(host.window(), "SQL-Datei öffnen");
+        File f = FileChoice.open(host.window(), FileChoice.SQL, "SQL-Datei öffnen");
         if (f != null) {
             openFile(f);
         }
@@ -782,28 +783,19 @@ public final class WorksheetManager {
         for (Worksheet ws : sheets.values()) {
             if (f.equals(ws.getFile())) {
                 dock.showView(ws.getId());
+                if (ws.isChangedOnDisk()) {
+                    reloadChanged(ws);
+                }
                 return ws;
             }
         }
         try {
-            byte[] bytes = Files.readAllBytes(f.toPath());
-            Charset cs = StandardCharsets.UTF_8;
-            String text;
-            try {
-                text = cs.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
-                        .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();
-            } catch (CharacterCodingException ex) {
-                // Kein gültiges UTF-8: ältere SQL-Dateien unter Windows sind meist Windows-1252.
-                cs = Charset.forName("windows-1252");
-                text = new String(bytes, cs);
-            }
-            if (text.startsWith("﻿")) {
-                text = text.substring(1);
-            }
+            Loaded l = read(f);
             Worksheet ws = newWorksheet(null);
             ws.setFile(f);
-            ws.setCharset(cs);
-            ws.load(text);
+            ws.setCharset(l.charset);
+            ws.load(l.text);
+            ws.rememberDisk();
             dock.setViewTitle(ws.getId(), ws.getTitle());
             host.status(f.getName() + " geöffnet");
             return ws;
@@ -811,6 +803,71 @@ public final class WorksheetManager {
             host.hint("Datei nicht lesbar: " + ex.getMessage());
             return null;
         }
+    }
+
+    /** Text und Zeichensatz einer gelesenen Datei. */
+    private static final class Loaded {
+        final String text;
+        final Charset charset;
+
+        Loaded(String text, Charset charset) {
+            this.text = text;
+            this.charset = charset;
+        }
+    }
+
+    private static Loaded read(File f) throws IOException {
+        byte[] bytes = Files.readAllBytes(f.toPath());
+        Charset cs = StandardCharsets.UTF_8;
+        String text;
+        try {
+            text = cs.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();
+        } catch (CharacterCodingException ex) {
+            // Kein gültiges UTF-8: ältere SQL-Dateien unter Windows sind meist Windows-1252.
+            cs = Charset.forName("windows-1252");
+            text = new String(bytes, cs);
+        }
+        if (text.startsWith("\ufeff")) {
+            text = text.substring(1);
+        }
+        return new Loaded(text, cs);
+    }
+
+    /**
+     * Die Datei ist schon offen und wurde seitdem auf der Platte geändert: ohne eigene Änderungen im
+     * Worksheet neu laden, mit eigenen Änderungen erst fragen.
+     */
+    private void reloadChanged(Worksheet ws) {
+        String name = ws.getName();
+        if (ws.isDirty() && !reloadAsker.test(ws)) {
+            host.status(name + ": auf der Platte geändert – Worksheet behalten");
+            return;
+        }
+        try {
+            Loaded l = read(ws.getFile());
+            ws.setCharset(l.charset);
+            ws.load(l.text);
+            ws.rememberDisk();
+            dock.setViewTitle(ws.getId(), ws.getTitle());
+            host.status(name + " neu geladen (auf der Platte geändert)");
+        } catch (IOException ex) {
+            host.hint("Datei nicht lesbar: " + ex.getMessage());
+        }
+    }
+
+    /** Fragt, ob eine außerhalb geänderte Datei die ungespeicherten Änderungen ersetzen darf. */
+    private Predicate<Worksheet> reloadAsker = defaultReloadAsker();
+
+    private Predicate<Worksheet> defaultReloadAsker() {
+        return ws -> FOptionPane.showConfirmDialog(host.window(),
+                "„" + ws.getName() + "“ wurde außerhalb geändert.\nNeu laden und die Änderungen im Worksheet verwerfen?",
+                "Datei geändert", FOptionPane.YES_NO_OPTION) == FOptionPane.YES_OPTION;
+    }
+
+    /** Ersetzt die Rückfrage beim Neuladen (Tests); {@code null} stellt den Dialog wieder her. */
+    public void setReloadAsker(Predicate<Worksheet> asker) {
+        reloadAsker = asker == null ? defaultReloadAsker() : asker;
     }
 
     /** Speichert das aktive Worksheet (Strg+S); ohne Datei fragt es nach dem Namen. */
@@ -830,8 +887,8 @@ public final class WorksheetManager {
         if (ws == null) {
             return;
         }
-        File f = FFileChooser.showSaveDialog(host.window(), "Worksheet speichern",
-                ws.getFile() != null ? ws.getFile().getName() : "worksheet" + ws.getNumber() + ".sql");
+        File f = FileChoice.save(host.window(), FileChoice.SQL, "Worksheet speichern",
+                ws.getFile() != null ? ws.getFile().getName() : "worksheet" + ws.getNumber() + ".sql", ws.getFile());
         if (f != null) {
             if (f.getName().indexOf('.') < 0) {
                 f = new File(f.getParentFile(), f.getName() + ".sql");
@@ -847,6 +904,7 @@ public final class WorksheetManager {
             Files.write(f.toPath(), text.getBytes(ws.getCharset()));
             ws.setFile(f);
             ws.markSaved();
+            ws.rememberDisk();
             dock.setViewTitle(ws.getId(), ws.getTitle());
             host.status(f.getName() + " gespeichert");
             return true;
@@ -862,7 +920,7 @@ public final class WorksheetManager {
             host.hint("Kein Ergebnis zum Exportieren");
             return;
         }
-        final File f = FFileChooser.showSaveDialog(host.window(), "Ergebnis als CSV speichern", "ergebnis.csv");
+        final File f = FileChoice.save(host.window(), FileChoice.CSV, "Ergebnis als CSV speichern", "ergebnis.csv");
         if (f == null) {
             return;
         }

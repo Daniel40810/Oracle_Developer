@@ -303,6 +303,7 @@ public final class TextData {
             return t;
         }
         List<String> standard = new ArrayList<String>();
+        List<String> features = new ArrayList<String>();
         String catalog = null;
         String catalogType = null;
         for (String table : tables) {
@@ -312,6 +313,8 @@ public final class TextData {
             }
             if (cols.contains("TOKEN_TEXT") && cols.contains("TOKEN_COUNT") && cols.contains("TOKEN_TYPE")) {
                 standard.add(table);
+            } else if (cols.contains("FEATURE_TEXT") && cols.contains("FEATURE_COUNT")) {
+                features.add(table);
             } else if (cols.contains("DR$TOKEN") && catalog == null) {
                 catalog = table;
                 catalogType = cols.contains("DR$TOKEN_TYPE") ? "DR$TOKEN_TYPE" : null;
@@ -322,6 +325,9 @@ public final class TextData {
         if (!standard.isEmpty()) {
             sql = TextCatalog.wordsSql(info.getOwner(), standard, filter, max);
             note = "Wörter mit der Zahl ihrer Dokumente" + (standard.size() > 1 ? " aus " + standard.size() + " Partitionen" : "");
+        } else if (!features.isEmpty()) {
+            sql = TextCatalog.featureWordsSql(info.getOwner(), features, filter, max);
+            note = "Regel-Index mit Klassifikator (SVM): Merkmale des gelernten Modells mit FEATURE_COUNT";
         } else if (catalog != null) {
             sql = catalogWordsSql(info.getOwner(), catalog, catalogType, filter, max);
             note = "Katalog-Index: Einträge je Wort";

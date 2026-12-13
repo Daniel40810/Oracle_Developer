@@ -4,11 +4,11 @@ import com.dan.fbutton.FButton;
 import com.dan.fbutton.FButtonVariant;
 import com.dan.fcheckbox.FCheckBox;
 import com.dan.fcombobox.FComboBox;
-import com.dan.ffilechooser.FFileChooser;
 import com.dan.fprogressbar.FProgressBar;
 import com.dan.fscrollpane.FScrollPane;
 import com.dan.fstyle.FTheme;
 import com.dan.ftextfield.FTextfield;
+import com.dan.oradev.app.FileChoice;
 import com.dan.oradev.app.OraLook;
 import com.dan.oradev.editor.SqlEditor;
 import com.dan.oradev.gdal.GdalInstall;
@@ -587,7 +587,7 @@ public final class RasterView extends JPanel {
     // ------------------------------------------------------------------ Datei
 
     private void chooseFile() {
-        File f = FFileChooser.showOpenDialog(host.window(), "Rasterdatei wählen");
+        File f = FileChoice.open(host.window(), FileChoice.RASTER, "Rasterdatei wählen");
         if (f != null) {
             setFile(f);
         }
@@ -865,7 +865,7 @@ public final class RasterView extends JPanel {
     }
 
     private void addGdalDir() {
-        File dir = FFileChooser.showDirectoryDialog(host.window(), "Ordner mit GDAL wählen");
+        File dir = FileChoice.directory(host.window(), FileChoice.GDAL, "Ordner mit GDAL wählen");
         if (dir == null || setup == null) {
             return;
         }
