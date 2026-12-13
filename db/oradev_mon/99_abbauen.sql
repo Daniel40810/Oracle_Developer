@@ -1,0 +1,11 @@
+-- ============================================================================
+-- ORADEV_MON – wieder entfernen
+-- Oracle_Developer, Phase 26
+-- Ausführen als: DBA in der PDB hinter DB02 (z. B. SYSTEM)
+--
+-- ORADEV_MON besitzt keine Objekte; DROP USER nimmt die Rechte mit.
+-- Zum Ausführen die Kommentarzeichen entfernen. Danach das Profil „ORADEV_MON“ in
+-- Oracle_Developer löschen.
+-- ============================================================================
+
+-- DROP USER oradev_mon;

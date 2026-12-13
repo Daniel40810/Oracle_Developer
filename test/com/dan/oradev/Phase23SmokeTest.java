@@ -149,10 +149,11 @@ public final class Phase23SmokeTest {
     private static void testPure() {
         System.out.println("Cockpit-SQL und Eingrenzungen");
         CockpitSection s = CockpitSection.of(CockpitSection.Kind.TEXT);
-        check("Abschnitt „Oracle Text“: zehn Spalten, nur eigene Sichten, kein DBA-Weg",
-                s.getColumns().length == 10 && s.getDbaSql().contains("ctx_user_indexes") && s.getDbaSql().contains("ctx_user_pending")
-                && s.getDbaSql().contains("ctx_user_index_errors") && !s.getDbaSql().toLowerCase().contains("dba_")
-                && !s.getDbaSql().toLowerCase().contains("ctxsys.") && s.getOwnSql() == null);
+        // seit Phase 26 mit BESITZER vorn und dem DBA-Weg; der Weg über die eigenen Sichten ist der Ersatz
+        check("Abschnitt „Oracle Text“: eigene Sichten als Ersatz (seit Phase 26 mit BESITZER, DBA-Weg davor)",
+                s.getColumns().length == 11 && s.getOwnSql().contains("ctx_user_indexes") && s.getOwnSql().contains("ctx_user_pending")
+                && s.getOwnSql().contains("ctx_user_index_errors") && !s.getOwnSql().toLowerCase().contains("dba_")
+                && !s.getOwnSql().toLowerCase().contains("ctxsys."));
         List<String> ix = Arrays.asList("FUNK_IX", "EDGES_TEXT_IX", "A_IX", "A_IX2");
         check("Hilfstabelle → Index: DR$NAME$X, DR$NAME#0001$X, DR#NAME0001$X, der längste Name gewinnt",
                 "EDGES_TEXT_IX".equals(CockpitText.owningIndex("DR$EDGES_TEXT_IX$C", ix))
@@ -414,8 +415,9 @@ public final class Phase23SmokeTest {
         check("Alle sieben Abschnitte gelesen", waitFor(() -> !v[0].isLoading(), 8000));
         ui(() -> {
             List<String[]> rows = v[0].getRows(CockpitSection.Kind.TEXT);
-            check("Fünf eigene Text-Indizes, nicht als eigene Sicht markiert (" + rows.size() + ")", rows.size() == 5
-                    && !v[0].isOwnView(CockpitSection.Kind.TEXT) && v[0].getProblem(CockpitSection.Kind.TEXT) == null);
+            check("Fünf eigene Text-Indizes über die eigenen Sichten (seit Phase 26 als Ersatz markiert) (" + rows.size() + ")",
+                    rows.size() == 5 && v[0].isOwnView(CockpitSection.Kind.TEXT) && !v[0].isHidden(CockpitSection.Kind.TEXT)
+                    && v[0].getProblem(CockpitSection.Kind.TEXT) == null);
             check("Wartend = CTX_USER_PENDING + Zeilen der $C-Tabellen (EDGES 1+2, FUNK 0+3+0): "
                     + cell(rows, "EDGES_TEXT_IX", "WARTEND") + ", " + cell(rows, "FUNK_IX", "WARTEND"),
                     "3".equals(cell(rows, "EDGES_TEXT_IX", "WARTEND")) && "3".equals(cell(rows, "FUNK_IX", "WARTEND"))
@@ -474,7 +476,7 @@ public final class Phase23SmokeTest {
         db.textViewsMissing = true;
         ui(() -> v[0].refresh());
         check("CTX_USER_INDEXES nicht zu sehen (ORA-00942): kein Fehler, sondern Hinweis", waitFor(() -> !v[0].isLoading(), 8000)
-                && v[0].getRows(CockpitSection.Kind.TEXT).isEmpty() && v[0].isOwnView(CockpitSection.Kind.TEXT)
+                && v[0].getRows(CockpitSection.Kind.TEXT).isEmpty() && v[0].isHidden(CockpitSection.Kind.TEXT)
                 && v[0].getProblem(CockpitSection.Kind.TEXT) == null
                 && v[0].getPills().getInfo().startsWith("Oracle Text ist für diesen Benutzer nicht zu sehen"));
         ui(() -> {

@@ -81,6 +81,17 @@ public final class CockpitView extends JPanel {
 
         /** Öffnet einen Text-Index in der Textsuche-Werkbank. */
         default void openTextBench(String owner, String name) { }
+
+        /**
+         * Ein Verbindungsprofil mit dem Benutzer {@code owner} – bevorzugt mit demselben Ziel wie die aktive
+         * Verbindung – als {Id, Name}, oder {@code null}, wenn es keins gibt.
+         */
+        default String[] profileFor(String owner) { return null; }
+
+        /** Legt ein Skript in ein Worksheet des Profils; ohne Profil wie {@link #toWorksheet(String, String)}. */
+        default void toWorksheet(String profileId, String title, String sql) {
+            toWorksheet(title, sql);
+        }
     }
 
     /** Stand eines Abschnitts. */
@@ -88,6 +99,8 @@ public final class CockpitView extends JPanel {
         List<String[]> rows = new ArrayList<String[]>();
         ResultCursor cursor;
         boolean own;
+        /** Nicht zu sehen: Rechte fehlen, und auch der Ersatz geht nicht oder fehlt. */
+        boolean hidden;
         String problem;
         boolean loaded;
         /** Die Auffrischung, aus der die Zeilen stammen (-1: noch keine). */
@@ -144,6 +157,14 @@ public final class CockpitView extends JPanel {
     private String stamp = "";
     /** Was der zweite Leseschritt des Abschnitts „Oracle Text“ nicht lesen konnte, oder {@code null}. */
     private String textNote;
+    /** Warum „Oracle Text“ nicht über die DBA-Sichten kam, obwohl sie lesbar sind, oder {@code null}. */
+    private String textHint;
+    /**
+     * Die Verbindung, für die feststeht, dass „Oracle Text“ nicht über die DBA-Sichten geht: Bei ihr liest jede
+     * automatische Auffrischung gleich die eigenen Sichten (eine Abfrage statt drei). „Aktualisieren“ und eine
+     * andere Verbindung fragen neu.
+     */
+    private SqlRunner textOwnOnly;
     private final transient FTheme.ThemeListener themeListener = theme -> applyTheme();
 
     public CockpitView(Host host) {
@@ -269,6 +290,9 @@ public final class CockpitView extends JPanel {
     /** Ob ein Abschnitt aus der eigenen Sicht stammt, weil die Rechte für die DBA-Sicht fehlen. */
     public boolean isOwnView(CockpitSection.Kind kind) { return data.get(kind).own; }
 
+    /** Ob ein Abschnitt nicht zu sehen ist: Rechte fehlen, und auch der Ersatz geht nicht oder fehlt. */
+    public boolean isHidden(CockpitSection.Kind kind) { return data.get(kind).hidden; }
+
     /** Fehlertext eines Abschnitts oder {@code null}. */
     public String getProblem(CockpitSection.Kind kind) { return data.get(kind).problem; }
 
@@ -293,6 +317,12 @@ public final class CockpitView extends JPanel {
         }
         final int gen = ++generation;
         lastRefreshAuto = autoTriggered;
+        textNote = null;
+        if (textOwnOnly != r || !autoTriggered) {
+            // „Aktualisieren“ fragt neu (vielleicht sind die Rechte inzwischen da), „Auto“ nicht
+            textOwnOnly = null;
+            textHint = null;
+        }
         pending = CockpitSection.all().size();
         pills.setInfo("liest …", false);
         for (CockpitSection s : CockpitSection.all()) {
@@ -301,6 +331,10 @@ public final class CockpitView extends JPanel {
     }
 
     private void load(final CockpitSection s, final SqlRunner r, final boolean own, final int gen) {
+        if (!own && s.getKind() == CockpitSection.Kind.TEXT && textOwnOnly == r) {
+            load(s, r, true, gen);
+            return;
+        }
         r.query(own ? s.getOwnSql() : s.getDbaSql(), 5000, new SqlRunner.RowsCallback() {
             @Override
             public void rows(List<String[]> rows) {
@@ -308,7 +342,7 @@ public final class CockpitView extends JPanel {
                     return;
                 }
                 if (s.getKind() == CockpitSection.Kind.TEXT && !rows.isEmpty()) {
-                    textExtra(s, rows, r, gen);
+                    textExtra(s, rows, r, gen, own);
                 } else {
                     finish(s, rows, own, null);
                 }
@@ -320,10 +354,12 @@ public final class CockpitView extends JPanel {
                     return;
                 }
                 boolean rights = error.getCode() == 942 || error.getCode() == 1031;
-                if (!own && rights && s.getOwnSql() != null) {
+                if (!own && rights && s.getOwnSql() != null && s.getKind() == CockpitSection.Kind.TEXT) {
+                    textFallback(s, r, gen);
+                } else if (!own && rights && s.getOwnSql() != null) {
                     load(s, r, true, gen);
                 } else if (rights) {
-                    finish(s, new ArrayList<String[]>(), true, null);
+                    finish(s, new ArrayList<String[]>(), true, null, true);
                 } else {
                     finish(s, new ArrayList<String[]>(), own, error.firstLine());
                 }
@@ -332,22 +368,59 @@ public final class CockpitView extends JPanel {
     }
 
     /**
-     * Zweiter Leseschritt des Abschnitts „Oracle Text“: Zeilen der
-     * {@code $C}-Tabellen und Platz der {@code DR$}-Tabellen je Index. Gelingt
-     * er nicht, bleiben die Zahlen der Sicht stehen.
+     * „Oracle Text“ ist über die DBA-Sichten nicht zu lesen: Sind die
+     * DBA-Sichten selbst lesbar, fehlt nur das Leserecht auf die drei
+     * CTXSYS-Sichten – das sagt der Hinweis. Dann die eigenen Indizes.
      */
-    private void textExtra(final CockpitSection s, final List<String[]> rows, SqlRunner r, final int gen) {
-        final List<String> names = new ArrayList<String>();
-        int c = s.column("INDEX");
+    private void textFallback(final CockpitSection s, final SqlRunner r, final int gen) {
+        r.query(CockpitText.probeSql(), 1, new SqlRunner.RowsCallback() {
+            @Override
+            public void rows(List<String[]> rows) {
+                if (gen == generation) {
+                    textHint = CockpitText.CTXSYS_MISSING;
+                    textOwnOnly = r;
+                    load(s, r, true, gen);
+                }
+            }
+
+            @Override
+            public void failed(OraError error) {
+                if (gen == generation) {
+                    textHint = null;
+                    textOwnOnly = r;
+                    load(s, r, true, gen);
+                }
+            }
+        });
+    }
+
+    /**
+     * Zweiter Leseschritt des Abschnitts „Oracle Text“: Zeilen der
+     * {@code $C}-Tabellen und Platz der {@code DR$}-Tabellen je Index – über
+     * die eigenen Sichten oder, für alle Besitzer, über die DBA-Sichten.
+     * Gelingt er nicht, bleiben die Zahlen der Sicht stehen.
+     */
+    private void textExtra(final CockpitSection s, final List<String[]> rows, SqlRunner r, final int gen, final boolean own) {
+        final int oc = s.column("BESITZER");
+        final int c = s.column("INDEX");
+        final Map<String, List<String>> byOwner = new LinkedHashMap<String, List<String>>();
         for (String[] row : rows) {
-            names.add(row[c]);
+            byOwner.computeIfAbsent(row[oc] == null ? "" : row[oc], k -> new ArrayList<String>()).add(row[c]);
         }
-        r.work((con, w) -> CockpitText.extra(con, w, names), false, new SqlRunner.WorkCallback<CockpitText.Extra>() {
+        SqlRunner.Work<CockpitText.Extra> work;
+        if (own) {
+            final String owner = byOwner.keySet().iterator().next();
+            final List<String> names = byOwner.get(owner);
+            work = (con, w) -> CockpitText.extra(con, w, owner, names);
+        } else {
+            work = (con, w) -> CockpitText.extraDba(con, w, byOwner);
+        }
+        r.work(work, false, new SqlRunner.WorkCallback<CockpitText.Extra>() {
             @Override
             public void done(CockpitText.Extra x) {
                 if (gen == generation) {
                     textNote = x.problem;
-                    finish(s, CockpitText.merge(rows, x), false, null);
+                    finish(s, CockpitText.merge(rows, x), own, null);
                 }
             }
 
@@ -355,19 +428,27 @@ public final class CockpitView extends JPanel {
             public void failed(OraError error) {
                 if (gen == generation) {
                     textNote = "ohne $C-Tabellen und Größe: " + error.firstLine();
-                    finish(s, rows, false, null);
+                    finish(s, rows, own, null);
                 }
             }
         });
     }
 
+    /** Hinweis, warum „Oracle Text“ nicht über die DBA-Sichten kam, obwohl sie lesbar sind, oder {@code null}. */
+    public String getTextHint() { return textHint; }
+
     /** Was der zweite Leseschritt nicht lesen konnte, oder {@code null}. */
     public String getTextNote() { return textNote; }
 
     private void finish(CockpitSection s, List<String[]> rows, boolean own, String problem) {
+        finish(s, rows, own, problem, false);
+    }
+
+    private void finish(CockpitSection s, List<String[]> rows, boolean own, String problem, boolean hidden) {
         Data d = data.get(s.getKind());
         d.rows = rows;
         d.own = own;
+        d.hidden = hidden;
         d.problem = problem;
         d.loaded = true;
         d.gen = generation;
@@ -467,12 +548,14 @@ public final class CockpitView extends JPanel {
 
     /** Die Zeile unter den Pillen für „Oracle Text“. */
     private String textInfo(Data d) {
-        if (d.own) {
-            // ORA-00942/01031: CTX_USER_INDEXES ist nicht zu sehen
+        if (d.hidden) {
+            // ORA-00942/01031 auch bei CTX_USER_INDEXES
             return "Oracle Text ist für diesen Benutzer nicht zu sehen (CTX_USER_INDEXES) · Stand " + stamp;
         }
+        String tail = (textNote == null ? "" : " · " + textNote) + (textHint == null ? "" : " · " + textHint);
         if (d.rows.isEmpty()) {
-            return "keine eigenen Text-Indizes – der Abschnitt zeigt nur die des angemeldeten Schemas · Stand " + stamp;
+            return (d.own ? "keine eigenen Text-Indizes – der Abschnitt zeigt nur die des angemeldeten Schemas"
+                    : "keine Text-Indizes in den Schemata der Datenbank · über die DBA-Sichten") + " · Stand " + stamp + tail;
         }
         int withErrors = 0;
         int ec = CockpitSection.of(CockpitSection.Kind.TEXT).column("FEHLER");
@@ -480,8 +563,16 @@ public final class CockpitView extends JPanel {
             withErrors += num(r[ec]) > 0 ? 1 : 0;
         }
         long waiting = CockpitText.sum(d.rows, "WARTEND");
-        return d.rows.size() + (d.rows.size() == 1 ? " eigener Text-Index" : " eigene Text-Indizes") + " · " + waiting
-                + " wartend · " + withErrors + " mit Fehlern · Stand " + stamp + (textNote == null ? "" : " · " + textNote);
+        int n = d.rows.size();
+        String what;
+        if (d.own) {
+            what = n + (n == 1 ? " eigener Text-Index" : " eigene Text-Indizes");
+        } else {
+            int owners = CockpitText.owners(d.rows);
+            what = n + (n == 1 ? " Text-Index" : " Text-Indizes") + " in " + owners + (owners == 1 ? " Schema" : " Schemata");
+        }
+        return what + " · " + waiting + " wartend · " + withErrors + " mit Fehlern"
+                + (d.own ? "" : " · über die DBA-Sichten") + " · Stand " + stamp + tail;
     }
 
     // ------------------------------------------------------------------ Verlauf
@@ -518,7 +609,7 @@ public final class CockpitView extends JPanel {
             }
         }
         Data text = data.get(CockpitSection.Kind.TEXT);
-        long waiting = text.loaded && !text.own && text.problem == null ? CockpitText.sum(text.rows, "WARTEND") : -1;
+        long waiting = text.loaded && !text.hidden && text.problem == null ? CockpitText.sum(text.rows, "WARTEND") : -1;
         history.record(System.currentTimeMillis(), ses.rows.size(), active, blocked, percent, storage, waiting);
     }
 
@@ -823,33 +914,70 @@ public final class CockpitView extends JPanel {
     /** Knopf „Fehler ansehen“: die Abfrage auf die Fehler des gewählten Text-Index ins Worksheet. */
     public void runErrors() {
         CockpitSection s = CockpitSection.of(CockpitSection.Kind.TEXT);
-        String ix = cellAt(s, grid.getSelectedRow(), "INDEX");
+        int row = grid.getSelectedRow();
+        String ix = cellAt(s, row, "INDEX");
         if (ix == null) {
             host.status("Erst einen Text-Index im Cockpit wählen.");
             return;
         }
-        host.toWorksheet("Fehler von " + ix, CockpitText.errorsScript(ix));
+        String user = host.schema();
+        String owner = ownerAt(row);
+        if (!foreign(owner, user)) {
+            host.toWorksheet("Fehler von " + ix, CockpitText.errorsScript(ix));
+            return;
+        }
+        String[] p = host.profileFor(owner);
+        if (p != null) {
+            // mit dem Profil des Besitzers: seine eigene Sicht
+            host.toWorksheet(p[0], "Fehler von " + owner + "." + ix, CockpitText.ownerHeader(owner, user, p[1])
+                    + CockpitText.errorsScript(ix));
+        } else {
+            // lesen darf auch der Lese-Benutzer: über CTXSYS.CTX_INDEX_ERRORS
+            host.toWorksheet("Fehler von " + owner + "." + ix, CockpitText.errorsScript(owner, ix));
+        }
+    }
+
+    /** Besitzer des Text-Index in der Zeile; ohne Angabe der angemeldete Benutzer. */
+    private String ownerAt(int row) {
+        String o = cellAt(CockpitSection.of(CockpitSection.Kind.TEXT), row, "BESITZER");
+        return o != null ? o : host.schema();
+    }
+
+    /** {@code true}, wenn der Index einem anderen Benutzer gehört als dem angemeldeten. */
+    private static boolean foreign(String owner, String user) {
+        return owner != null && user != null && !owner.equalsIgnoreCase(user);
     }
 
     /** SYNC- oder OPTIMIZE-Skript für die Zeile; bei lokalen Indizes je Partition. */
     private void textScript(int row, final boolean sync) {
         CockpitSection s = CockpitSection.of(CockpitSection.Kind.TEXT);
         final String ix = cellAt(s, row, "INDEX");
-        final String owner = host.schema();
+        final String user = host.schema();
+        final String owner = ownerAt(row);
         SqlRunner r = host.runner();
         if (ix == null || owner == null || r == null) {
             host.status("Nicht verbunden.");
             return;
         }
-        r.query(CockpitText.partitionsSql(ix), 100000, new SqlRunner.RowsCallback() {
+        final boolean foreign = foreign(owner, user);
+        r.query(foreign ? CockpitText.partitionsSql(owner, ix) : CockpitText.partitionsSql(ix), 100000,
+                new SqlRunner.RowsCallback() {
             @Override
             public void rows(List<String[]> rows) {
                 List<String> parts = new ArrayList<String>();
                 for (String[] p : rows) {
                     parts.add(p[0]);
                 }
-                host.toWorksheet((sync ? "SYNC " : "OPTIMIZE ") + ix, sync ? TextCatalog.syncScript(owner, ix, parts)
-                        : TextCatalog.optimizeScript(owner, ix, parts));
+                String script = sync ? TextCatalog.syncScript(owner, ix, parts) : TextCatalog.optimizeScript(owner, ix, parts);
+                String title = (sync ? "SYNC " : "OPTIMIZE ") + (foreign ? owner + "." : "") + ix;
+                if (!foreign) {
+                    host.toWorksheet(title, script);
+                    return;
+                }
+                // pflegen darf nur der Besitzer: ins Worksheet seines Profils, sonst mit Hinweis
+                String[] p = host.profileFor(owner);
+                host.toWorksheet(p == null ? null : p[0], title,
+                        CockpitText.ownerHeader(owner, user, p == null ? null : p[1]) + script);
             }
 
             @Override
@@ -883,7 +1011,7 @@ public final class CockpitView extends JPanel {
     /** Öffnet den Text-Index der Zeile in der Objektansicht oder der Werkbank. */
     public void openText(int row, boolean bench) {
         String ix = cellAt(CockpitSection.of(CockpitSection.Kind.TEXT), row, "INDEX");
-        String owner = host.schema();
+        String owner = ownerAt(row);
         if (ix == null || owner == null) {
             return;
         }

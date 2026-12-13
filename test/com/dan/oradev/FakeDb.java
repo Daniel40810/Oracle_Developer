@@ -1062,21 +1062,96 @@ public final class FakeDb {
         cRows.put("DR$EDGES_TEXT_IX$C", 2);
         cRows.put("DR$FUNK_IX#0001$C", 3);
         cRows.put("DR$FUNK_IX#0002$C", 0);
+        cRows.put("CTX_DEMO.DR$FUNK_IX$C", 4);
+        cRows.put("CTX_DEMO.DR$LEUCHTTURM_IX$C", 1);
+    }
+
+    /**
+     * Cockpit „Oracle Text“ über die DBA-Sichten (Phase 26): {@code true} = der Benutzer liest
+     * CTXSYS.CTX_INDEXES & Co. (wie ORADEV_MON); dann kommen zu den Indizes von DEMO zwei von CTX_DEMO.
+     * Ohne: ORA-00942, und das Cockpit nimmt die eigenen Sichten.
+     */
+    public boolean textDba;
+    /** Name des angemeldeten Benutzers in der eigenen Abfrage (USER). */
+    public String textUser = "DEMO";
+
+    private static final String[][] OWN_TEXT = {
+        {"EDGES_TEXT_IX", "CONTEXT", "NETWORK_EDGES", "STREET_NAME", "INDEXED", "ON COMMIT", "8", "1", "0", null},
+        {"FUNK_IX", "CONTEXT · lokal", "FUNKSPRUCH", "TEXT", "INDEXED", "von Hand", "3", "0", "1", null},
+        {"REGEL_IX", "CTXRULE", "WARNREGEL", "REGEL", "INDEXED", "von Hand", "2", "0", "0", null},
+        {"SCHIFF_JSON_IX", "SEARCH FOR JSON", "SCHIFF", "DATEN", "INDEXED", "ON COMMIT", "3", "0", "0", null},
+        {"WETTER_CAT_IX", "CTXCAT", "SEEWETTER", "TEXT", "VALID", "transaktional", null, "0", "0", null}};
+    /** Die beiden Indizes von CTX_DEMO über die DBA-Sichten; FUNK_IX heißt dort wie in DEMO. */
+    private static final String[][] CTX_DEMO_TEXT = {
+        {"FUNK_IX", "CONTEXT", "FUNKSPRUCH", "TEXT", "INDEXED", "EVERY FREQ=MINUTELY", "40", "0", "0", null},
+        {"LEUCHTTURM_IX", "CONTEXT", "LEUCHTTURM", "BESCHREIBUNG", "INDEXED", "von Hand", "20", "2", "0", null}};
+
+    private static String[][] withOwner(String owner, String[][] rows) {
+        String[][] out = new String[rows.length][];
+        for (int i = 0; i < rows.length; i++) {
+            out[i] = new String[rows[i].length + 1];
+            out[i][0] = owner;
+            System.arraycopy(rows[i], 0, out[i], 1, rows[i].length);
+        }
+        return out;
     }
 
     /** Der Cockpit-Abschnitt „Oracle Text“: Abfrage, Segmente der DR$-Tabellen, Zählung der $C-Tabellen. */
     private ResultSet cockpitTextAnswer(String u) throws SQLException {
+        String[] cols = {"O", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J"};
+        if (u.contains("FROM DBA_INDEXES I") && u.contains("CTXSYS.CTX_INDEXES C")) {
+            if (!textDba || !dba) {
+                throw new SQLException("ORA-00942: Tabelle oder View nicht vorhanden", "42000", 942);
+            }
+            List<String[]> rows = new ArrayList<String[]>(Arrays.asList(withOwner("CTX_DEMO", CTX_DEMO_TEXT)));
+            if (text) {
+                rows.addAll(Arrays.asList(withOwner(textUser, OWN_TEXT)));
+            }
+            return named(cols, rows.toArray(new String[0][]));
+        }
+        if (u.equals("SELECT COUNT(*) FROM DBA_INDEXES WHERE ROWNUM = 1")) {
+            if (!dba) {
+                throw new SQLException("ORA-00942: Tabelle oder View nicht vorhanden", "42000", 942);
+            }
+            return named(new String[] {"N"}, new String[][] {{"1"}});
+        }
         if (u.contains("FROM USER_INDEXES I") && u.contains("CTX_USER_INDEXES C")) {
             if (textViewsMissing) {
                 throw new SQLException("ORA-00942: Tabelle oder View nicht vorhanden", "42000", 942);
             }
-            String[] cols = {"A", "B", "C", "D", "E", "F", "G", "H", "I", "J"};
-            return named(cols, !text ? new String[0][] : new String[][] {
-                {"EDGES_TEXT_IX", "CONTEXT", "NETWORK_EDGES", "STREET_NAME", "INDEXED", "ON COMMIT", "8", "1", "0", null},
-                {"FUNK_IX", "CONTEXT · lokal", "FUNKSPRUCH", "TEXT", "INDEXED", "von Hand", "3", "0", "1", null},
-                {"REGEL_IX", "CTXRULE", "WARNREGEL", "REGEL", "INDEXED", "von Hand", "2", "0", "0", null},
-                {"SCHIFF_JSON_IX", "SEARCH FOR JSON", "SCHIFF", "DATEN", "INDEXED", "ON COMMIT", "3", "0", "0", null},
-                {"WETTER_CAT_IX", "CTXCAT", "SEEWETTER", "TEXT", "VALID", "transaktional", null, "0", "0", null}});
+            return named(cols, !text ? new String[0][] : withOwner(textUser, OWN_TEXT));
+        }
+        if (u.contains("GROUP BY OWNER, NAME") && u.contains("FROM DBA_LOBS L")) {
+            List<String[]> rows = new ArrayList<String[]>();
+            if (u.contains("'CTX_DEMO'")) {
+                rows.addAll(Arrays.asList(new String[][] {
+                    {"CTX_DEMO", "DR$FUNK_IX$I", "2097152"}, {"CTX_DEMO", "DR$FUNK_IX$C", "65536"},
+                    {"CTX_DEMO", "DR$LEUCHTTURM_IX$I", "1048576"}, {"CTX_DEMO", "DR$LEUCHTTURM_IX$C", "65536"}}));
+            }
+            if (text && u.contains("'" + textUser + "'")) {
+                rows.addAll(Arrays.asList(new String[][] {
+                    {textUser, "DR$EDGES_TEXT_IX$I", "1048576"}, {textUser, "DR$EDGES_TEXT_IX$K", "65536"},
+                    {textUser, "DR$EDGES_TEXT_IX$C", "65536"}, {textUser, "DR$FUNK_IX#0001$I", "524288"},
+                    {textUser, "DR$FUNK_IX#0001$C", "65536"}, {textUser, "DR$FUNK_IX#0002$C", "65536"},
+                    {textUser, "DR$WETTER_CAT_IX$I", "131072"}, {textUser, "DR$ANDERER_IX$I", "999999"}}));
+            }
+            return named(new String[] {"OWNER", "NAME", "BYTES"}, rows.toArray(new String[0][]));
+        }
+        if (u.startsWith("SELECT '") && u.contains("', COUNT(*) FROM \"") && u.contains("\".\"DR")) {
+            List<String[]> out = new ArrayList<String[]>();
+            Matcher m = Pattern.compile("SELECT '([^']+)', '([^']+)', COUNT\\(\\*\\)").matcher(u);
+            while (m.find()) {
+                Integer n = cRows.get(m.group(1) + "." + m.group(2));
+                if (n == null && m.group(1).equals(textUser)) {
+                    n = cRows.get(m.group(2));
+                }
+                out.add(new String[] {m.group(1), m.group(2), String.valueOf(n == null ? 0 : n)});
+            }
+            return named(new String[] {"BESITZER", "TABELLE", "ZEILEN"}, out.toArray(new String[0][]));
+        }
+        if (u.startsWith("SELECT PARTITION_NAME FROM DBA_IND_PARTITIONS")) {
+            return named(new String[] {"PARTITION_NAME"}, text && u.contains("INDEX_OWNER = '" + textUser + "'")
+                    && u.contains("'FUNK_IX'") ? new String[][] {{"P1"}, {"P2"}} : new String[0][]);
         }
         if (u.contains("GROUP BY NAME") && u.contains("FROM USER_LOBS L")) {
             return named(new String[] {"NAME", "BYTES"}, !text ? new String[0][] : new String[][] {

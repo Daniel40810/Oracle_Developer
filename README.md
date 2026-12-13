@@ -522,9 +522,18 @@ Plan als Graph: Schritte eingerückt wie im Text-Plan, die Dicke der Verbindunge
 farbige Rand nach Anteil an den Kosten. Große Tabellendurchläufe, kartesische Produkte und Schritte mit Platzbedarf
 im TEMP tragen ein Warnzeichen; ein Klick zeigt Bedingungen und Hinweis.
 
-Das **Cockpit** (Alt+9) liest Sitzungen, Sperren, Speicher, größte Objekte, ungültige Objekte und teure Anweisungen.
-Fehlen dem Benutzer die Rechte auf die DBA-Sichten, zeigt es die eigene Sicht statt eines Fehlers. Es führt nichts
-Veränderndes aus: „Sitzung beenden" und „neu übersetzen" legen ein Skript ins Worksheet.
+Das **Cockpit** (Alt+9) liest Sitzungen, Sperren, Speicher, größte Objekte, ungültige Objekte, teure Anweisungen und
+die Text-Indizes von Oracle Text. Fehlen dem Benutzer die Rechte auf die DBA-Sichten, zeigt es die eigene Sicht statt
+eines Fehlers. Es führt nichts Veränderndes aus: „Sitzung beenden", „neu übersetzen", SYNC und OPTIMIZE legen ein
+Skript ins Worksheet.
+
+Für den vollen Blick gibt es den **Lese-Benutzer `ORADEV_MON`** (`db/oradev_mon`, als DBA einmal anlegen, dann ein
+Profil „ORADEV_MON“): Er sieht die DBA- und V$-Sichten, darf alle Tabellen lesen, aber keine Zeilen sperren
+(`READ ANY TABLE`), und liest die drei Sichten von Oracle Text, die sonst nur CTXSYS sieht. Mit ihm zeigt „Oracle
+Text“ die Indizes aller Schemata außer Oracles eigenen, mit Besitzer, Wartend aus `CTX_PENDING` und den
+`$C`-Tabellen, Fehlern aus `CTX_INDEX_ERRORS` und der Größe aus `DBA_SEGMENTS`. Pflegen darf einen Text-Index nur sein
+Besitzer: Das SYNC- oder OPTIMIZE-Skript für einen fremden Index öffnet darum in einem Worksheet mit dem Profil des
+Besitzers, wenn es eins gibt, sonst mit dem Hinweis, als wer es auszuführen ist.
 
 Über dem Grid steht zu jedem Abschnitt ein **Bild**. Die Trennlinie lässt sich ziehen, der Knopf „Bild" klappt es
 ein; Höhe und Zustand merkt sich das Programm.
@@ -666,6 +675,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase18SmokeTest` | Zeitstufen: Speicher gegen die Formatmasken für 80 Zeitpunkte (KW 53, KW 1 im Dezember, Schalttag, jede Stunde), Beschriftungen, Reihenfolge, Vorschlag je Zahl der Reihen und Bilder; kleine Bilder im Speicher (Ordnung, „Übrige", Mittelwert, Rest der Kategorien und Reihen, Zeilen, „Nur die Auswahl"), aus der Datenbank mit zwei Abfragen gegen den Speicher, Bereich in FBarChart und FCurveLineChart, Bezug in Blasen und Eisberg, gemeinsamer Maßstab der Darstellungen, Raster, Hauptfenster | 73 |
 | `Phase24SmokeTest` | Bericht: Schriftbreiten und WinAnsi, PDF-Schreiber (Querverweise, Lesezeichen, Verweise), Umbruch, Spaltengruppen, Hoch- und Querformat, SQL-Färbung, Bericht aus dem Protokoll, PDF und HTML lesen; Protokoll im Worksheet-Lauf, Export-Dialog, Knöpfe in Ausgabe und Grid (Auswahl, alle Zeilen), Obergrenze des Protokolls, Namen ganz und gleichmäßige Spaltengruppen, Hauptfenster | 79 |
 | `Phase25SmokeTest` | Excel-Mappe: Spaltenbuchstaben, Blattnamen (verbotene Zeichen, eindeutig, 31 Zeichen), Datum als Excel-Zahl, Zahlen bis 15 Stellen, XML-Maskierung; Schreiber (fixierter Kopf, Autofilter, Druck, Verweise, 200 000 Zeilen aus der Quelle); Mappe der Ausgabe und aus dem Grid zurückgelesen; Zeilengrenze je Format (1,1 Mio. Zeilen füllen ein Blatt); Export-Dialog mit „Excel“, nicht schreibbare Datei; Hauptfenster; Programmende bei blockiertem EDT | 46 |
+| `Phase26SmokeTest` | Cockpit über die DBA-Sichten: Skripte in `db/oradev_mon` (genau sechs Rechte, nichts Schreibendes), Abfragen mit BESITZER, DBA-Weg und Ersatz, zweiter Leseschritt je Besitzer (gleichnamige Indizes in zwei Schemata), Profil des Besitzers, Skripte für fremde Indizes mit und ohne Profil, Bild mit Besitzer; DBA-Sichten mit und ohne CTXSYS-Recht, ohne DBA-Sichten; „Auto“ merkt sich den Weg, „Aktualisieren“ fragt neu | 44 |
 | `SnippetSmokeTest` | Schnipsel und Programmsymbol | 36 |
 
 **Gegen die echte Umgebung** – das Passwort wird abgefragt, Profile mit SYSDBA-Rolle werden abgelehnt:
@@ -692,6 +702,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase18Check` | Zeitstufen: Die Datenbank verdichtet alle neun Stufen für DATE mit und ohne Uhrzeit und TIMESTAMP über 1500 erzeugte Zeilen (Jahreswechsel mit KW 53 und KW 1), das Programm rechnet sie ganz geladen nach; sechs Kreuztabellen nach Quartal, Wochentag, Monat im Jahr, Woche, Tag und Stunde; sechs Diagramme mit kleinen Bildern (NULL, „Übrige", Mittelwert, mit Aufteilen) gegen den Speicher; Woche und Wochentag unter dem NLS-Gebiet AMERICA | nichts; stellt nur das NLS-Gebiet der eigenen Sitzung kurz um und zurück; ohne Angabe nimmt der Lauf das Profil `DB02` |
 | `Phase24Check` | Bericht: ein Skript mit Umlauten, NULL, Datum, 250 Zeilen, einer breiten Abfrage, einem Fehler, `DBMS_OUTPUT`, einem absichtlichen PL/SQL-Fehler, Geometrie und CLOB; das Protokoll gegen das Skript, PDF (automatisch und hoch) und HTML geschrieben und gelesen; aus dem Grid die Auswahl und alle 450 Zeilen | nichts; am Ende ein ROLLBACK ohne Änderung; die Berichte bleiben in `build/phase24`; ohne Angabe nimmt der Lauf das Profil `DB02` |
 | `Phase25Check` | Excel: ein Skript mit Ganzzahl, Dezimalzahl, 20 Stellen, 1,5E10, sehr kleiner Zahl, BINARY_DOUBLE unendlich und NaN, DATE mit und ohne Uhrzeit, TIMESTAMP mit Millisekunden, einem Datum von 1362, Umlauten und NULL, dazu 250 Zeilen, `USER_OBJECTS`, ein Fehler, `DBMS_OUTPUT`, Geometrie und CLOB; die Ausgabe als Mappe geschrieben und Zelle für Zelle gelesen; aus dem Grid alle 12 000 Zeilen (mehr als ein PDF fasst) | nichts; am Ende ein ROLLBACK ohne Änderung; die Mappen bleiben in `build/phase25` zum Öffnen in Excel; ohne Angabe nimmt der Lauf das Profil `DB02` |
+| `Phase26Check` | Cockpit mit dem Lese-Benutzer `ORADEV_MON`: genau drei Systemrechte, CTXSYS-Sichten lesbar, Sperren unmöglich (ORA-01031); alle sieben Abschnitte über die DBA-Sichten; „Oracle Text“ je Index gegen `CTX_PENDING` + `$C`, `CTX_INDEX_ERRORS`, `CTX_INDEXES`, `DBA_SEGMENTS`; SYNC/OPTIMIZE/Fehler für CTX_DEMO mit dem Profil des Besitzers; dieselben Zahlen wie das Cockpit von CTX_DEMO selbst; DB02 ohne Hinweis | nichts; braucht `db/oradev_mon/00_anlegen.sql` und das Profil „ORADEV_MON“; ohne Angabe nimmt der Lauf ORADEV_MON, CTX_DEMO und DB02; legt `docs/bilder/cockpit_oracle_text.png` ab |
 
 ---
 
@@ -791,7 +802,9 @@ und Schnipsel, die etwas ändern, erzeugen Text; PowerShell-Rezepte dieser Art t
   Abbruch; `$null |` davor hilft. Windows PowerShell 5.1 ist vorgesehen, aber nicht geprüft.
 - **Plan:** Für Abfragen auf Dictionary-Sichten verlangt Oracle Rechte auf die Tabellen dahinter (ORA-01039);
   ein Hinweis in der Ausgabe erklärt es.
-- **Cockpit:** nur lesend; ohne DBA-Rechte bleiben Sperren und teure Anweisungen leer.
+- **Cockpit:** nur lesend; ohne DBA-Rechte bleiben Sperren und teure Anweisungen leer, und „Oracle Text“ zeigt nur
+  die eigenen Text-Indizes. Fehlt `ORADEV_MON` nur das Leserecht auf die CTXSYS-Sichten, sagt das die Zeile unter den
+  Pillen.
 - **Datenbalken:** Der Maßstab gilt für die geladenen Zeilen; nach „Alle laden" kann sich die Länge eines Balkens
   ändern. Ob eine Spalte ein Schlüssel ist, schließt das Programm aus ihrem Namen.
 - **Spaltenprofil:** Die Statistik ist so alt wie ihr letzter Lauf; Oracle hält bei Text nur den Anfang des

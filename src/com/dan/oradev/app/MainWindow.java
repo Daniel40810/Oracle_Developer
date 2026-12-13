@@ -64,6 +64,7 @@ import com.dan.oradev.sql.ResultCursor;
 import com.dan.oradev.sql.RunListener;
 import com.dan.oradev.sql.Sql;
 import com.dan.oradev.editor.SqlEditor;
+import com.dan.oradev.dba.CockpitText;
 import com.dan.oradev.dba.CockpitView;
 import com.dan.oradev.plan.PlanView;
 import com.dan.oradev.ps.PsBridge;
@@ -401,6 +402,20 @@ public final class MainWindow implements ConnectionsView.Actions {
                 if (s != null) {
                     textBenches.open(s.getProfile().getId(), owner, name);
                 }
+            }
+
+            @Override
+            public String[] profileFor(String owner) {
+                OraSession s = manager.getActive();
+                ConnectionProfile p = CockpitText.profileFor(store.list(), s == null ? null : s.getProfile(), owner);
+                return p == null ? null : new String[] {p.getId(), p.getName()};
+            }
+
+            @Override
+            public void toWorksheet(String profileId, String title, String sql) {
+                Worksheet ws = sheets.newWorksheet(profileId);
+                ws.getEditor().insert(sql);
+                status.setMessage(title + ": Das Skript steht in " + ws.getName() + ". Es läuft erst, wenn du es ausführst.");
             }
         });
         cockpitView.restoreState(settings);

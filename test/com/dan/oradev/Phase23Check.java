@@ -322,7 +322,7 @@ public final class Phase23Check {
         long expected = count(runner, "SELECT COUNT(*) FROM user_indexes WHERE ityp_owner = 'CTXSYS' AND index_type = 'DOMAIN'");
         check("Abschnitt gelesen ohne Fehler: " + rows.size() + " Text-Indizes, USER_INDEXES zählt " + expected
                 + (v.getTextNote() == null ? "" : " · Hinweis: " + v.getTextNote()),
-                v.getProblem(CockpitSection.Kind.TEXT) == null && !v.isOwnView(CockpitSection.Kind.TEXT) && rows.size() == expected
+                v.getProblem(CockpitSection.Kind.TEXT) == null && !v.isHidden(CockpitSection.Kind.TEXT) && rows.size() == expected
                 && expected > 0 && v.getTextNote() == null);
         Answer tables = query(runner, "SELECT table_name FROM user_tables WHERE table_name LIKE 'DR$%' OR table_name LIKE 'DR#%'", 100000);
         List<String> all = new ArrayList<String>();

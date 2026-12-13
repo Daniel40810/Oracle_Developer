@@ -1601,13 +1601,16 @@ public final class CockpitPictures {
      * immer einen Rest Flüssigkeit), gelb bei wartenden Zeilen, rot bei
      * Fehlern; daneben der Verlauf der wartenden Zeilen seit dem Öffnen. Mehr
      * als {@link #MAX_TUBES} Indizes: die mit Fehlern und den meisten
-     * wartenden Zeilen zuerst.
+     * wartenden Zeilen zuerst. Stammen die Indizes aus mehreren Schemata
+     * (über die DBA-Sichten), tragen die Gläser „BESITZER.INDEX“.
      */
     public static final class Text extends Base {
         private final FTubeRack tubes = new FTubeRack();
         private final FCurveLineChart curve = new FCurveLineChart();
         private final Legend legend = new Legend();
         private final List<String> tubeNames = new ArrayList<String>();
+        /** Die Zeile im Grid zu jedem Glas. */
+        private final List<Integer> tubeRows = new ArrayList<Integer>();
         private long waiting;
         private int withErrors;
         private int points;
@@ -1662,7 +1665,15 @@ public final class CockpitPictures {
         public List<String> getTubeNames() { return Collections.unmodifiableList(tubeNames); }
 
         private void pickIndex(String name) {
-            picked(rowsWhere("INDEX", name), "Text-Index " + name);
+            int k = tubeNames.indexOf(name);
+            picked(k < 0 ? new int[0] : new int[] {tubeRows.get(k)}, "Text-Index " + name);
+        }
+
+        /** Beschriftung eines Glases: mit Besitzer, wenn die Zeilen aus mehreren Schemata kommen. */
+        private String label(int row, boolean withOwner) {
+            String ix = cell(row, "INDEX");
+            String owner = cell(row, "BESITZER");
+            return withOwner && owner != null ? owner + "." + ix : ix;
         }
 
         @Override
@@ -1686,8 +1697,9 @@ public final class CockpitPictures {
             points = history == null ? 0 : history.size();
             if (rows.isEmpty()) {
                 tubeNames.clear();
-                showNote("Keine eigenen Text-Indizes – der Abschnitt zeigt die Text-Indizes des angemeldeten Schemas.",
-                        OraLook.muted());
+                tubeRows.clear();
+                showNote(own ? "Keine eigenen Text-Indizes – der Abschnitt zeigt die Text-Indizes des angemeldeten Schemas."
+                        : "Keine Text-Indizes in den Schemata der Datenbank (über die DBA-Sichten).", OraLook.muted());
                 return;
             }
             showBody();
@@ -1724,9 +1736,10 @@ public final class CockpitPictures {
                 return w != 0 ? w : Integer.compare(a, b);
             });
             int n = Math.min(MAX_TUBES, order.size());
+            boolean withOwner = CockpitText.owners(rows) > 1;
             List<String> names = new ArrayList<String>();
             for (int k = 0; k < n; k++) {
-                names.add(cell(order.get(k), "INDEX"));
+                names.add(label(order.get(k), withOwner));
             }
             boolean same = names.equals(tubeNames) && tubes.getModel() != null && tubes.getModel().getTubeCount() == n;
             DefaultFTubeRackModel m = same ? null : new DefaultFTubeRackModel();
@@ -1750,6 +1763,8 @@ public final class CockpitPictures {
                     t.setValue(pct);
                 }
             }
+            tubeRows.clear();
+            tubeRows.addAll(order.subList(0, n));
             if (m != null) {
                 tubeNames.clear();
                 tubeNames.addAll(names);
@@ -1767,8 +1782,7 @@ public final class CockpitPictures {
 
         @Override
         public void selectRow(int row) {
-            String name = cell(row, "INDEX");
-            tubes.setSelectedIndex(name == null ? -1 : tubeNames.indexOf(name));
+            tubes.setSelectedIndex(tubeRows.indexOf(row));
         }
 
         @Override

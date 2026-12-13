@@ -137,10 +137,10 @@ public final class CockpitSection {
                 + " FROM v$sqlarea WHERE parsing_schema_name NOT IN ('SYS', 'SYSTEM') ORDER BY elapsed_time DESC)"
                 + " WHERE ROWNUM <= 30",
             null, "braucht Leserecht auf V$SQLAREA"),
-        // nur über die eigenen Sichten: die $C-Tabellen (wartend) und DR$-Segmente zählt ein zweiter Schritt (CockpitText)
+        // die $C-Tabellen (wartend) und DR$-Segmente zählt ein zweiter Schritt (CockpitText)
         new CockpitSection(Kind.TEXT, "Oracle Text",
-            "INDEX, ART, TABELLE, SPALTE, STATUS, PFLEGE, DOKUMENTE#, WARTEND#, FEHLER#, GROESSE_MB#",
-            CockpitText.sql(), null, "nur die Text-Indizes des angemeldeten Schemas")));
+            "BESITZER, INDEX, ART, TABELLE, SPALTE, STATUS, PFLEGE, DOKUMENTE#, WARTEND#, FEHLER#, GROESSE_MB#",
+            CockpitText.dbaSql(), CockpitText.sql(), "nur die Text-Indizes des angemeldeten Schemas")));
 
     public static List<CockpitSection> all() {
         return ALL;
