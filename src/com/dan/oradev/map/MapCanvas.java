@@ -766,7 +766,7 @@ public final class MapCanvas extends JComponent implements MapModel.Listener {
                     for (int row = 0; row < l.getRowCount(); row++) {
                         MapLayer.Feature f = l.getFeature(row);
                         if (f != null && inView(f, 0)) {
-                            paintFeature(g2, at, f, l.getColor(), false);
+                            paintFeature(g2, at, f, l.colorOf(row), false);
                         }
                     }
                 }
@@ -774,7 +774,7 @@ public final class MapCanvas extends JComponent implements MapModel.Listener {
             MapLayer sel = model.getSelectedLayer();
             MapLayer.Feature sf = sel == null ? null : sel.getFeature(model.getSelectedRow());
             if (sf != null && sel.isVisible() && model.fits(sel)) {
-                paintFeature(g2, at, sf, sel.getColor(), true);
+                paintFeature(g2, at, sf, sel.colorOf(model.getSelectedRow()), true);
                 paintPing(g2, sf);
             }
             paintMeasure(g2);

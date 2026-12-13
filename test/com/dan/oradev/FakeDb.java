@@ -696,7 +696,8 @@ public final class FakeDb {
             return named(new String[] {"ZEIT", "SCHLUESSEL", "TEXT"}, text && funk ? new String[][] {
                 {"2026-12-13 09:30:00", "AAAR1FAAMAAAAJTAAC", "DRG-11513: Dokument nicht lesbar"}} : new String[0][]);
         }
-        if (u.startsWith("SELECT PARTITION_NAME FROM ALL_IND_PARTITIONS")) {
+        if (u.startsWith("SELECT PARTITION_NAME FROM ALL_IND_PARTITIONS") && !u.contains("INDEX_NAME = ?")) {
+            // mit Bindewerten fragt die Werkbank: dort antwortet benchAnswer
             return named(new String[] {"PARTITION_NAME"}, text && funk ? new String[][] {{"P1"}, {"P2"}} : new String[0][]);
         }
         if (u.contains("FROM ALL_IND_PARTITIONS") && u.contains("AS \"PARTITION\"")) {
@@ -775,6 +776,15 @@ public final class FakeDb {
     }
 
     // ------------------------------------------------------------------ Textsuche-Werkbank (Phase 22)
+
+    /** EDGE_IDs, deren Zeile in der Werkbank-Suche keine Geometrie hat. */
+    public final java.util.Set<String> noGeometryRows = new java.util.HashSet<String>();
+
+    /** SDATA-Abschnitt, den RESULT_SET nicht zählen kann (je Abschnitt gemeldet), oder {@code null}. */
+    public volatile String facetFailSection;
+
+    /** Fehlermeldung, mit der RESULT_SET (Facetten) scheitert, oder {@code null}. */
+    public volatile String facetError;
 
     /** Ob die Erklär-Tabelle CTX_ERKLAERUNG im eigenen Schema da ist. */
     public boolean explainTable = true;
@@ -868,6 +878,7 @@ public final class FakeDb {
     private static boolean benchMatch(String text, String query) {
         query = query.replaceAll("(?i)\\b(INPATH|HASPATH)\\s*\\([^)]*\\)", " ");
         query = query.replaceAll("(?i)\\s+WITHIN\\s+\\S+", " ");
+        query = query.replaceAll("(?i)SDATA\\s*\\((?:[^)']|'(?:[^']|'')*')*\\)", " ");
         List<String> doc = benchWords(text);
         boolean any = false;
         for (String q : benchWords(query)) {
@@ -886,6 +897,45 @@ public final class FakeDb {
             }
         }
         return any;
+    }
+
+    /** Spalte hinter einem SDATA-Abschnitt der Stellvertreter-Indizes. */
+    private static String sdataColumn(String section) {
+        switch (section.toUpperCase(Locale.ROOT)) {
+            case "LAENGE":
+                return "LENGTH_METERS";
+            case "NAME":
+                return "STREET_NAME";
+            default:
+                return section.toUpperCase(Locale.ROOT);
+        }
+    }
+
+    /** Ob eine Zeile alle SDATA-Bedingungen der Abfrage erfüllt. */
+    private static boolean sdataOk(Map<String, String> r, String query) {
+        Matcher m = Pattern.compile("(?i)SDATA\\s*\\(\\s*(\\w+)\\s*(>=|<=|<>|!=|=|<|>)\\s*('(?:[^']|'')*'|-?[\\d.]+)\\s*\\)")
+                .matcher(query);
+        while (m.find()) {
+            String v = r.get(sdataColumn(m.group(1)));
+            if (v == null) {
+                return false;
+            }
+            String lit = m.group(3);
+            int c;
+            if (lit.startsWith("'")) {
+                String x = lit.substring(1, lit.length() - 1).replace("''", "'");
+                c = v.length() >= x.length() && x.matches("\\d{4}-\\d{2}-\\d{2}") ? v.substring(0, 10).compareTo(x) : v.compareTo(x);
+            } else {
+                c = new BigDecimal(v).compareTo(new BigDecimal(lit));
+            }
+            String op = m.group(2);
+            boolean ok = op.equals("=") ? c == 0 : op.equals(">=") ? c >= 0 : op.equals("<=") ? c <= 0 : op.equals("<") ? c < 0
+                    : op.equals(">") ? c > 0 : c != 0;
+            if (!ok) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Ob ein einzelnes Wort zu einem der Wörter der Abfrage passt. */
@@ -979,7 +1029,7 @@ public final class FakeDb {
             return BENCH_TABLES.get("NETWORK_EDGES#ALLE");
         }
         for (Map<String, String> r : rows) {
-            if (benchMatch(r.get(col), query)) {
+            if (benchMatch(r.get(col), query) && sdataOk(r, query)) {
                 out.add(r);
             }
         }
@@ -1006,6 +1056,50 @@ public final class FakeDb {
     }
 
     /** Die Abfragen der Werkbank; {@code null}, wenn es keine ist. */
+    /** Zeilen in den $C-Tabellen der Stellvertreter-Indizes (Cockpit „Oracle Text“). */
+    public final Map<String, Integer> cRows = new java.util.TreeMap<String, Integer>();
+    {
+        cRows.put("DR$EDGES_TEXT_IX$C", 2);
+        cRows.put("DR$FUNK_IX#0001$C", 3);
+        cRows.put("DR$FUNK_IX#0002$C", 0);
+    }
+
+    /** Der Cockpit-Abschnitt „Oracle Text“: Abfrage, Segmente der DR$-Tabellen, Zählung der $C-Tabellen. */
+    private ResultSet cockpitTextAnswer(String u) throws SQLException {
+        if (u.contains("FROM USER_INDEXES I") && u.contains("CTX_USER_INDEXES C")) {
+            if (textViewsMissing) {
+                throw new SQLException("ORA-00942: Tabelle oder View nicht vorhanden", "42000", 942);
+            }
+            String[] cols = {"A", "B", "C", "D", "E", "F", "G", "H", "I", "J"};
+            return named(cols, !text ? new String[0][] : new String[][] {
+                {"EDGES_TEXT_IX", "CONTEXT", "NETWORK_EDGES", "STREET_NAME", "INDEXED", "ON COMMIT", "8", "1", "0", null},
+                {"FUNK_IX", "CONTEXT · lokal", "FUNKSPRUCH", "TEXT", "INDEXED", "von Hand", "3", "0", "1", null},
+                {"REGEL_IX", "CTXRULE", "WARNREGEL", "REGEL", "INDEXED", "von Hand", "2", "0", "0", null},
+                {"SCHIFF_JSON_IX", "SEARCH FOR JSON", "SCHIFF", "DATEN", "INDEXED", "ON COMMIT", "3", "0", "0", null},
+                {"WETTER_CAT_IX", "CTXCAT", "SEEWETTER", "TEXT", "VALID", "transaktional", null, "0", "0", null}});
+        }
+        if (u.contains("GROUP BY NAME") && u.contains("FROM USER_LOBS L")) {
+            return named(new String[] {"NAME", "BYTES"}, !text ? new String[0][] : new String[][] {
+                {"DR$EDGES_TEXT_IX$I", "1048576"}, {"DR$EDGES_TEXT_IX$K", "65536"}, {"DR$EDGES_TEXT_IX$C", "65536"},
+                {"DR$FUNK_IX#0001$I", "524288"}, {"DR$FUNK_IX#0001$C", "65536"}, {"DR$FUNK_IX#0002$C", "65536"},
+                {"DR$WETTER_CAT_IX$I", "131072"}, {"DR$ANDERER_IX$I", "999999"}});
+        }
+        if (u.startsWith("SELECT 'DR") && u.contains(" UNION ALL ") || u.startsWith("SELECT 'DR") && u.contains("COUNT(*) FROM \"DR")) {
+            List<String[]> out = new ArrayList<String[]>();
+            Matcher m = Pattern.compile("SELECT '([^']+)', COUNT\\(\\*\\)").matcher(u);
+            while (m.find()) {
+                Integer n = cRows.get(m.group(1));
+                out.add(new String[] {m.group(1), String.valueOf(n == null ? 0 : n)});
+            }
+            return named(new String[] {"TABELLE", "ZEILEN"}, out.toArray(new String[0][]));
+        }
+        if (u.startsWith("SELECT PARTITION_NAME FROM USER_IND_PARTITIONS")) {
+            return named(new String[] {"PARTITION_NAME"}, text && u.contains("'FUNK_IX'")
+                    ? new String[][] {{"P1"}, {"P2"}} : new String[0][]);
+        }
+        return null;
+    }
+
     private ResultSet benchAnswer(String sql, String u) throws SQLException {
         if (u.startsWith("SELECT I.OWNER, I.INDEX_NAME, I.ITYP_NAME")) {
             List<String[]> rows = new ArrayList<String[]>();
@@ -1032,9 +1126,13 @@ public final class FakeDb {
         }
         if (u.startsWith("SELECT * FROM CTX_USER_INDEX_SECTIONS")) {
             // Spaltennamen wie in 21c (Daniels Prüflauf)
-            return named(new String[] {"ISC_IDX_NAME", "ISC_SEC_TYPE", "ISC_SEC_NAME", "ISC_SEC_TAG"},
-                    new String[][] {{"EDGES_TEXT_IX", "FIELD", "STRASSE", "strasse"}, {"EDGES_TEXT_IX", "ZONE", "ABSCHNITT", "abschnitt"},
-                        {"EDGES_TEXT_IX", "SDATA", "LAENGE", "laenge"}, {"FUNK_IX", "ZONE", "RUFZEICHEN", "ruf"}});
+            return named(new String[] {"ISC_IDX_NAME", "ISC_SEC_TYPE", "ISC_SEC_NAME", "ISC_SEC_TAG", "ISC_SEC_DATATYPE"},
+                    new String[][] {{"EDGES_TEXT_IX", "FIELD", "STRASSE", "strasse", null},
+                        {"EDGES_TEXT_IX", "ZONE", "ABSCHNITT", "abschnitt", null},
+                        {"EDGES_TEXT_IX", "SDATA", "LAENGE", "laenge", "NUMBER"}, {"EDGES_TEXT_IX", "SDATA", "NAME", null, "VARCHAR2"},
+                        {"EDGES_TEXT_IX", "NDATA", "KLANG", "klang", null},
+                        {"FUNK_IX", "ZONE", "RUFZEICHEN", "ruf", null}, {"FUNK_IX", "COLUMN SDATA", "ID", null, "NUMBER"},
+                        {"FUNK_IX", "SDATA", "GESENDET", null, "DATE"}});
         }
         if (u.startsWith("SELECT PARTITION_NAME FROM ALL_IND_PARTITIONS")) {
             return named(new String[] {"PARTITION_NAME"}, String.valueOf(currentBinds).contains("FUNK_IX")
@@ -1130,6 +1228,9 @@ public final class FakeDb {
                         v[i] = String.valueOf(Math.max(1, 100 - r * 7));
                     } else if (it.startsWith("ROWIDTOCHAR")) {
                         v[i] = rid(h);
+                    } else if (names[i].equals("GEO__")) {
+                        // Punkte an der Küste: je Zeile ein Stück weiter (siehe getObject in named)
+                        v[i] = noGeometryRows.contains(h.get("EDGE_ID")) ? null : "GEO:" + h.get(h.containsKey("EDGE_ID") ? "EDGE_ID" : "ID");
                     } else {
                         v[i] = h.get(names[i]);
                     }
@@ -1181,7 +1282,7 @@ public final class FakeDb {
             List<Map<String, String>> rows = BENCH_TABLES.get("NETWORK_EDGES");
             long c = 0;
             for (Map<String, String> r : rows) {
-                c += benchMatch(r.get("STREET_NAME"), q) ? 1 : 0;
+                c += benchMatch(r.get("STREET_NAME"), q) && sdataOk(r, q) ? 1 : 0;
             }
             return Long.valueOf(c);
         }
@@ -1220,6 +1321,49 @@ public final class FakeDb {
                 while (m.find()) {
                     sb.append(m.group().toUpperCase(Locale.ROOT)).append('\t').append(m.start() + 1).append('\t')
                             .append(m.end() - m.start()).append(rs);
+                }
+            }
+            return sb.toString();
+        }
+        if (l.contains("ctx_query.result_set")) {
+            if (facetError != null) {
+                throw new SQLException(facetError, "99999", 20000);
+            }
+            String ixName = String.valueOf(in.get(1)).replace("\"", "");
+            ixName = ixName.substring(ixName.indexOf('.') + 1);
+            String table = null;
+            for (String[] ix : BENCH_INDEXES) {
+                table = ix[1].equals(ixName) ? ix[4] : table;
+            }
+            String q = String.valueOf(in.get(2));
+            Object part = in.get(4);
+            List<Map<String, String>> hit = new ArrayList<Map<String, String>>();
+            for (Map<String, String> r : BENCH_TABLES.get(table)) {
+                if (!benchMatch(r.get(textColumn(table)), q) || !sdataOk(r, q)) {
+                    continue;
+                }
+                if (part != null && r.containsKey("GESENDET")
+                        && "P2024".equals(part) != r.get("GESENDET").startsWith("2024")) {
+                    continue;
+                }
+                hit.add(r);
+            }
+            StringBuilder sb = new StringBuilder("*\t\t" + hit.size() + rs);
+            for (String sec : String.valueOf(in.get(3)).split(",")) {
+                if (sec.equalsIgnoreCase(facetFailSection)) {
+                    sb.append("!\t").append(sec).append("\tORA-20000: Oracle Text-Fehler: DRG-10873: Abschnitt ").append(sec)
+                            .append(" ist nicht für die Suche optimiert").append(rs);
+                    continue;
+                }
+                Map<String, Integer> byValue = new java.util.TreeMap<String, Integer>();
+                for (Map<String, String> r : hit) {
+                    String v = r.get(sdataColumn(sec));
+                    if (v != null) {
+                        byValue.merge(sec.equalsIgnoreCase("GESENDET") ? v.substring(0, 10) : v, 1, Integer::sum);
+                    }
+                }
+                for (Map.Entry<String, Integer> e : byValue.entrySet()) {
+                    sb.append(sec).append('\t').append(e.getKey()).append('\t').append(e.getValue()).append(rs);
                 }
             }
             return sb.toString();
@@ -1457,6 +1601,10 @@ public final class FakeDb {
     private ResultSet dictionary(String sql, String u) throws SQLException {
         if (u.contains(") DIAGRAMM_Q")) {
             return chartAnswer(sql);
+        }
+        ResultSet cockpitText = cockpitTextAnswer(u);
+        if (cockpitText != null) {
+            return cockpitText;
         }
         ResultSet textAnswer = textAnswer(u);
         if (textAnswer != null) {
@@ -1866,6 +2014,14 @@ public final class FakeDb {
                 if (m.getName().equals("getString")) {
                     return rows[row[0]][(Integer) a[0] - 1];
                 }
+                if (m.getName().equals("getObject") && a != null && a.length == 1 && a[0] instanceof Integer) {
+                    String v = rows[row[0]][(Integer) a[0] - 1];
+                    if (v != null && v.startsWith("GEO:")) {
+                        int id = Integer.parseInt(v.substring(4)) % 1000;
+                        return sdo(2001, 8307, new double[] {r6(10.80 + 0.01 * id), r6(54.00 + 0.005 * id)}, null, null);
+                    }
+                    return v;
+                }
                 if (m.getName().equals("getMetaData")) {
                     return meta(names, types, typeNames);
                 }
@@ -2082,7 +2238,8 @@ public final class FakeDb {
         }
         String lower = sql.toLowerCase(Locale.ROOT);
         if (lower.contains("ctx_query.count_hits") || lower.contains("ctx_doc.snippet") || lower.contains("ctx_doc.markup")
-                || lower.contains("ctx_doc.tokens") || lower.contains("ctx_query.browse_words") || lower.contains("ctx_query.explain")) {
+                || lower.contains("ctx_doc.tokens") || lower.contains("ctx_query.browse_words") || lower.contains("ctx_query.explain")
+                || lower.contains("ctx_query.result_set")) {
             return benchCall(sql);
         }
         if (sql.toUpperCase(Locale.ROOT).contains("SDO_GEOR.IMPORTFROM")) {

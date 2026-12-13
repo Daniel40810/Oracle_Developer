@@ -16,6 +16,7 @@ import com.dan.oradev.sql.ResultCursor;
 import com.dan.oradev.sql.Sql;
 import com.dan.oradev.sql.SqlRunner;
 import com.dan.oradev.store.Settings;
+import com.dan.oradev.text.TextCatalog;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -25,6 +26,8 @@ import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
 import java.math.BigDecimal;
 import java.sql.Types;
@@ -38,7 +41,10 @@ import java.util.Map;
 
 import javax.swing.BorderFactory;
 import javax.swing.JComponent;
+import javax.swing.JMenuItem;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
+import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
 /**
@@ -66,6 +72,15 @@ public final class CockpitView extends JPanel {
 
         /** Das Grid des Cockpits ist angelegt (für die Knöpfe, die jedes Ergebnis bekommt). */
         default void gridOpened(ResultGrid grid) { }
+
+        /** Das Schema der aktiven Verbindung oder {@code null}. */
+        default String schema() { return null; }
+
+        /** Öffnet einen Text-Index in der Objektansicht. */
+        default void openTextIndex(String owner, String name) { }
+
+        /** Öffnet einen Text-Index in der Textsuche-Werkbank. */
+        default void openTextBench(String owner, String name) { }
     }
 
     /** Stand eines Abschnitts. */
@@ -104,6 +119,8 @@ public final class CockpitView extends JPanel {
     private final FButton refresh = new FButton("Aktualisieren");
     private final FButton auto = new FButton("Auto: aus");
     private final FButton action = new FButton(" ");
+    private final FButton optimize = new FButton("Skript: OPTIMIZE");
+    private final FButton errors = new FButton("Fehler ansehen");
     private final FButton bild = new FButton("Bild: an");
     private final JPanel pictureHolder = new JPanel(new BorderLayout());
     private final FSplitPane split;
@@ -125,6 +142,8 @@ public final class CockpitView extends JPanel {
     private int generation;
     private int pending;
     private String stamp = "";
+    /** Was der zweite Leseschritt des Abschnitts „Oracle Text“ nicht lesen konnte, oder {@code null}. */
+    private String textNote;
     private final transient FTheme.ThemeListener themeListener = theme -> applyTheme();
 
     public CockpitView(Host host) {
@@ -139,6 +158,10 @@ public final class CockpitView extends JPanel {
         ghost(auto, () -> setAuto(!isAuto()));
         ghost(bild, () -> setPictureVisible(!pictureVisible));
         ghost(action, this::runAction);
+        ghost(optimize, this::runOptimize);
+        ghost(errors, this::runErrors);
+        optimize.setToolTipText("CTX_DDL.OPTIMIZE_INDEX für den gewählten Text-Index als Skript ins Worksheet");
+        errors.setToolTipText("Abfrage auf CTX_USER_INDEX_ERRORS für den gewählten Text-Index ins Worksheet");
         refresh.setToolTipText("Liest alle Abschnitte neu");
         auto.setToolTipText("Liest alle 10 Sekunden neu, solange die Verbindung frei ist");
         bild.setToolTipText("Blendet das Bild über dem Grid ein oder aus; die Trennlinie lässt sich ziehen");
@@ -170,6 +193,25 @@ public final class CockpitView extends JPanel {
                 CockpitPicture p = getShownPicture();
                 if (p != null) {
                     p.selectRow(grid.getSelectedRow());
+                }
+            }
+        });
+        grid.getTable().addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                textMenu(e);
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                textMenu(e);
+            }
+
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() == 2 && SwingUtilities.isLeftMouseButton(e)
+                        && getSection().getKind() == CockpitSection.Kind.TEXT) {
+                    openText(grid.getSelectedRow(), false);
                 }
             }
         });
@@ -262,7 +304,12 @@ public final class CockpitView extends JPanel {
         r.query(own ? s.getOwnSql() : s.getDbaSql(), 5000, new SqlRunner.RowsCallback() {
             @Override
             public void rows(List<String[]> rows) {
-                if (gen == generation) {
+                if (gen != generation) {
+                    return;
+                }
+                if (s.getKind() == CockpitSection.Kind.TEXT && !rows.isEmpty()) {
+                    textExtra(s, rows, r, gen);
+                } else {
                     finish(s, rows, own, null);
                 }
             }
@@ -283,6 +330,39 @@ public final class CockpitView extends JPanel {
             }
         });
     }
+
+    /**
+     * Zweiter Leseschritt des Abschnitts „Oracle Text“: Zeilen der
+     * {@code $C}-Tabellen und Platz der {@code DR$}-Tabellen je Index. Gelingt
+     * er nicht, bleiben die Zahlen der Sicht stehen.
+     */
+    private void textExtra(final CockpitSection s, final List<String[]> rows, SqlRunner r, final int gen) {
+        final List<String> names = new ArrayList<String>();
+        int c = s.column("INDEX");
+        for (String[] row : rows) {
+            names.add(row[c]);
+        }
+        r.work((con, w) -> CockpitText.extra(con, w, names), false, new SqlRunner.WorkCallback<CockpitText.Extra>() {
+            @Override
+            public void done(CockpitText.Extra x) {
+                if (gen == generation) {
+                    textNote = x.problem;
+                    finish(s, CockpitText.merge(rows, x), false, null);
+                }
+            }
+
+            @Override
+            public void failed(OraError error) {
+                if (gen == generation) {
+                    textNote = "ohne $C-Tabellen und Größe: " + error.firstLine();
+                    finish(s, rows, false, null);
+                }
+            }
+        });
+    }
+
+    /** Was der zweite Leseschritt nicht lesen konnte, oder {@code null}. */
+    public String getTextNote() { return textNote; }
 
     private void finish(CockpitSection s, List<String[]> rows, boolean own, String problem) {
         Data d = data.get(s.getKind());
@@ -355,9 +435,15 @@ public final class CockpitView extends JPanel {
             case TOP_SQL:
                 label = "SQL ins Worksheet";
                 break;
+            case TEXT:
+                label = "Skript: SYNC";
+                break;
             default:
                 break;
         }
+        boolean text = s.getKind() == CockpitSection.Kind.TEXT;
+        optimize.setVisible(text);
+        errors.setVisible(text);
         action.setVisible(label != null);
         if (label != null) {
             action.setText(label);
@@ -368,6 +454,8 @@ public final class CockpitView extends JPanel {
             pills.setInfo(d.problem, true);
         } else if (!d.loaded) {
             pills.setInfo(host.runner() == null ? "Nicht verbunden" : "„Aktualisieren“ liest die Daten", false);
+        } else if (text) {
+            pills.setInfo(textInfo(d), false);
         } else if (d.own) {
             pills.setInfo("ohne DBA-Rechte: " + s.getOwnNote(), false);
         } else {
@@ -375,6 +463,25 @@ public final class CockpitView extends JPanel {
         }
         buttons.revalidate();
         showPicture();
+    }
+
+    /** Die Zeile unter den Pillen für „Oracle Text“. */
+    private String textInfo(Data d) {
+        if (d.own) {
+            // ORA-00942/01031: CTX_USER_INDEXES ist nicht zu sehen
+            return "Oracle Text ist für diesen Benutzer nicht zu sehen (CTX_USER_INDEXES) · Stand " + stamp;
+        }
+        if (d.rows.isEmpty()) {
+            return "keine eigenen Text-Indizes – der Abschnitt zeigt nur die des angemeldeten Schemas · Stand " + stamp;
+        }
+        int withErrors = 0;
+        int ec = CockpitSection.of(CockpitSection.Kind.TEXT).column("FEHLER");
+        for (String[] r : d.rows) {
+            withErrors += num(r[ec]) > 0 ? 1 : 0;
+        }
+        long waiting = CockpitText.sum(d.rows, "WARTEND");
+        return d.rows.size() + (d.rows.size() == 1 ? " eigener Text-Index" : " eigene Text-Indizes") + " · " + waiting
+                + " wartend · " + withErrors + " mit Fehlern · Stand " + stamp + (textNote == null ? "" : " · " + textNote);
     }
 
     // ------------------------------------------------------------------ Verlauf
@@ -410,7 +517,9 @@ public final class CockpitView extends JPanel {
                 }
             }
         }
-        history.record(System.currentTimeMillis(), ses.rows.size(), active, blocked, percent, storage);
+        Data text = data.get(CockpitSection.Kind.TEXT);
+        long waiting = text.loaded && !text.own && text.problem == null ? CockpitText.sum(text.rows, "WARTEND") : -1;
+        history.record(System.currentTimeMillis(), ses.rows.size(), active, blocked, percent, storage, waiting);
     }
 
     /** Die Messwerte, seit das Cockpit offen ist. */
@@ -662,7 +771,12 @@ public final class CockpitView extends JPanel {
             return;
         }
         if (row < 0) {
-            host.status("Erst eine Zeile im Cockpit wählen.");
+            host.status(s.getKind() == CockpitSection.Kind.TEXT ? "Erst einen Text-Index im Cockpit wählen."
+                    : "Erst eine Zeile im Cockpit wählen.");
+            return;
+        }
+        if (s.getKind() == CockpitSection.Kind.TEXT) {
+            textScript(row, true);
             return;
         }
         if (s.getKind() == CockpitSection.Kind.SESSIONS) {
@@ -695,6 +809,93 @@ public final class CockpitView extends JPanel {
                     });
         }
     }
+
+    /** Knopf „Skript: OPTIMIZE“ im Abschnitt „Oracle Text“. */
+    public void runOptimize() {
+        int row = grid.getSelectedRow();
+        if (row < 0) {
+            host.status("Erst einen Text-Index im Cockpit wählen.");
+            return;
+        }
+        textScript(row, false);
+    }
+
+    /** Knopf „Fehler ansehen“: die Abfrage auf die Fehler des gewählten Text-Index ins Worksheet. */
+    public void runErrors() {
+        CockpitSection s = CockpitSection.of(CockpitSection.Kind.TEXT);
+        String ix = cellAt(s, grid.getSelectedRow(), "INDEX");
+        if (ix == null) {
+            host.status("Erst einen Text-Index im Cockpit wählen.");
+            return;
+        }
+        host.toWorksheet("Fehler von " + ix, CockpitText.errorsScript(ix));
+    }
+
+    /** SYNC- oder OPTIMIZE-Skript für die Zeile; bei lokalen Indizes je Partition. */
+    private void textScript(int row, final boolean sync) {
+        CockpitSection s = CockpitSection.of(CockpitSection.Kind.TEXT);
+        final String ix = cellAt(s, row, "INDEX");
+        final String owner = host.schema();
+        SqlRunner r = host.runner();
+        if (ix == null || owner == null || r == null) {
+            host.status("Nicht verbunden.");
+            return;
+        }
+        r.query(CockpitText.partitionsSql(ix), 100000, new SqlRunner.RowsCallback() {
+            @Override
+            public void rows(List<String[]> rows) {
+                List<String> parts = new ArrayList<String>();
+                for (String[] p : rows) {
+                    parts.add(p[0]);
+                }
+                host.toWorksheet((sync ? "SYNC " : "OPTIMIZE ") + ix, sync ? TextCatalog.syncScript(owner, ix, parts)
+                        : TextCatalog.optimizeScript(owner, ix, parts));
+            }
+
+            @Override
+            public void failed(OraError error) {
+                host.status("Die Partitionen von " + ix + " ließen sich nicht lesen: " + error.firstLine());
+            }
+        });
+    }
+
+    /** Rechtsklick im Grid von „Oracle Text“: Objektansicht oder Werkbank. */
+    private void textMenu(MouseEvent e) {
+        if (!e.isPopupTrigger() || getSection().getKind() != CockpitSection.Kind.TEXT) {
+            return;
+        }
+        int row = grid.getTable().rowAtPoint(e.getPoint());
+        if (row < 0) {
+            return;
+        }
+        grid.selectRow(grid.getTable().convertRowIndexToModel(row));
+        final int r = grid.getSelectedRow();
+        JPopupMenu menu = new JPopupMenu();
+        JMenuItem view = new JMenuItem("Objektansicht");
+        view.addActionListener(a -> openText(r, false));
+        JMenuItem bench = new JMenuItem("In der Textsuche-Werkbank");
+        bench.addActionListener(a -> openText(r, true));
+        menu.add(view);
+        menu.add(bench);
+        menu.show(e.getComponent(), e.getX(), e.getY());
+    }
+
+    /** Öffnet den Text-Index der Zeile in der Objektansicht oder der Werkbank. */
+    public void openText(int row, boolean bench) {
+        String ix = cellAt(CockpitSection.of(CockpitSection.Kind.TEXT), row, "INDEX");
+        String owner = host.schema();
+        if (ix == null || owner == null) {
+            return;
+        }
+        if (bench) {
+            host.openTextBench(owner, ix);
+        } else {
+            host.openTextIndex(owner, ix);
+        }
+    }
+
+    public FButton getOptimizeButton() { return optimize; }
+    public FButton getErrorsButton() { return errors; }
 
     private void script(String sql) {
         if (sql == null) {

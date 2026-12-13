@@ -25,6 +25,8 @@ public final class BenchSql {
     public static final char FIELD = '\t';
     /** Spalte mit der ROWID am Ende jeder Trefferzeile; die Werkbank zeigt sie nicht. */
     public static final String RID = "RID__";
+    /** Alias der Geometriespalte in der Suche (für die Karte). */
+    public static final String GEO = "GEO__";
     /** Vorgabe für die Erklär-Tabelle (in CTX_DEMO angelegt). */
     public static final String EXPLAIN_TABLE = "CTX_ERKLAERUNG";
     /** Spalten, die eine Erklär-Tabelle für CTX_QUERY.EXPLAIN haben muss. */
@@ -182,6 +184,14 @@ public final class BenchSql {
      * Spalten und zuletzt die ROWID als {@link #RID}.
      */
     public static Prepared searchSql(BenchIndex ix, BenchQuery q, List<String> shown, int offset, int max) {
+        return searchSql(ix, q, shown, null, offset, max);
+    }
+
+    /**
+     * Eine Seite Treffer; mit {@code geometry} kommt die Geometriespalte der
+     * Tabelle als {@link #GEO} vor der ROWID mit (für die Karte).
+     */
+    public static Prepared searchSql(BenchIndex ix, BenchQuery q, List<String> shown, String geometry, int offset, int max) {
         List<Object> binds = new ArrayList<Object>();
         StringBuilder sb = new StringBuilder("SELECT ");
         String score = ix.getKind() == BenchIndex.Kind.RULE ? "MATCH_SCORE(1)" : "SCORE(1)";
@@ -190,6 +200,9 @@ public final class BenchSql {
         }
         for (String s : shown) {
             sb.append(col(s)).append(", ");
+        }
+        if (geometry != null) {
+            sb.append(col(geometry)).append(" AS ").append(GEO).append(", ");
         }
         sb.append("ROWIDTOCHAR(t.ROWID) AS ").append(RID).append("\n  FROM ").append(from(ix))
                 .append("\n WHERE ").append(condition(ix, q, ix.hasScore(), binds));
@@ -296,6 +309,75 @@ public final class BenchSql {
                 + "    l_s := l_tab(i).token || CHR(9) || l_tab(i).offset || CHR(9) || l_tab(i).length || CHR(30);\n"
                 + "    DBMS_LOB.WRITEAPPEND(l_out, LENGTH(l_s), l_s);\n"
                 + "    i := l_tab.NEXT(i);\n"
+                + "  END LOOP;\n"
+                + "  ? := l_out;\n"
+                + "  COMMIT;\n"
+                + "END;";
+    }
+
+    /** Abschnittsnamen, die in den Deskriptor von RESULT_SET dürfen. */
+    public static boolean validSection(String name) {
+        return name != null && name.matches("[A-Za-z][A-Za-z0-9_$#]{0,127}");
+    }
+
+    /**
+     * Facetten über {@code CTX_QUERY.RESULT_SET}: 1 Index, 2 Abfrage, 3 SDATA-Abschnitte
+     * (durch Komma getrennt, nur geprüfte Namen), 4 Partition (oder NULL), 5 Ergebnis
+     * (CLOB: Sätze {@code Abschnitt TAB Wert TAB Anzahl}, getrennt durch CHR(30);
+     * ein Satz {@code * TAB TAB Trefferzahl}; scheitert ein Abschnitt, etwa weil er
+     * nicht für die Suche optimiert ist, {@code ! TAB Abschnitt TAB Meldung}). Je
+     * Abschnitt ein Aufruf, damit die Zuordnung nicht vom Aufbau des Ergebnisses
+     * abhängt und ein Abschnitt die übrigen nicht mitreißt.
+     */
+    public static String facetsCall() {
+        return "DECLARE\n"
+                + "  PRAGMA AUTONOMOUS_TRANSACTION;\n"
+                + "  l_index VARCHAR2(400)   := ?;\n"
+                + "  l_query VARCHAR2(32767) := ?;\n"
+                + "  l_list  VARCHAR2(4000)  := ?;\n"
+                + "  l_part  VARCHAR2(128)   := ?;\n"
+                + "  l_rs    CLOB;\n"
+                + "  l_out   CLOB;\n"
+                + "  l_sec   VARCHAR2(128);\n"
+                + "  l_s     VARCHAR2(32767);\n"
+                + "  l_total NUMBER;\n"
+                + "  l_at    PLS_INTEGER := 1;\n"
+                + "  l_next  PLS_INTEGER;\n"
+                + "BEGIN\n"
+                + "  DBMS_LOB.CREATETEMPORARY(l_out, TRUE);\n"
+                + "  LOOP\n"
+                + "    l_next := INSTR(l_list, ',', l_at);\n"
+                + "    l_sec := TRIM(SUBSTR(l_list, l_at, CASE WHEN l_next = 0 THEN LENGTH(l_list) + 1 ELSE l_next END - l_at));\n"
+                + "    IF l_sec IS NOT NULL THEN\n"
+                + "      BEGIN\n"
+                + "        DBMS_LOB.CREATETEMPORARY(l_rs, TRUE);\n"
+                + "        ctx_query.result_set(index_name => l_index, query => l_query,\n"
+                + "          result_set_descriptor => '<ctx_result_set_descriptor><count/><group sdata=\"' || l_sec\n"
+                + "            || '\"><count exact=\"true\"/></group></ctx_result_set_descriptor>',\n"
+                + "          result_set => l_rs, part_name => l_part);\n"
+                + "        IF l_total IS NULL THEN\n"
+                + "          SELECT x.n INTO l_total FROM XMLTABLE('/ctx_result_set' PASSING XMLTYPE(l_rs)\n"
+                + "            COLUMNS n NUMBER PATH 'count') x;\n"
+                + "          l_s := '*' || CHR(9) || CHR(9) || l_total || CHR(30);\n"
+                + "          DBMS_LOB.WRITEAPPEND(l_out, LENGTH(l_s), l_s);\n"
+                + "        END IF;\n"
+                + "        FOR r IN (SELECT x.wert, x.anzahl FROM XMLTABLE('/ctx_result_set/groups/group' PASSING XMLTYPE(l_rs)\n"
+                + "                    COLUMNS wert VARCHAR2(4000) PATH '@value', anzahl NUMBER PATH 'count') x) LOOP\n"
+                + "          l_s := l_sec || CHR(9) || r.wert || CHR(9) || r.anzahl || CHR(30);\n"
+                + "          DBMS_LOB.WRITEAPPEND(l_out, LENGTH(l_s), l_s);\n"
+                + "        END LOOP;\n"
+                + "        DBMS_LOB.FREETEMPORARY(l_rs);\n"
+                + "      EXCEPTION\n"
+                + "        WHEN OTHERS THEN\n"
+                + "          l_s := '!' || CHR(9) || l_sec || CHR(9) || REPLACE(SUBSTR(SQLERRM, 1, 1000), CHR(10), ' ') || CHR(30);\n"
+                + "          DBMS_LOB.WRITEAPPEND(l_out, LENGTH(l_s), l_s);\n"
+                + "          IF DBMS_LOB.ISTEMPORARY(l_rs) = 1 THEN\n"
+                + "            DBMS_LOB.FREETEMPORARY(l_rs);\n"
+                + "          END IF;\n"
+                + "      END;\n"
+                + "    END IF;\n"
+                + "    EXIT WHEN l_next = 0;\n"
+                + "    l_at := l_next + 1;\n"
                 + "  END LOOP;\n"
                 + "  ? := l_out;\n"
                 + "  COMMIT;\n"

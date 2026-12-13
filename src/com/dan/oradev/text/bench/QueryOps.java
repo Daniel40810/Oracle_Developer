@@ -142,4 +142,246 @@ public final class QueryOps {
         }
         return new Edit(text.substring(0, s) + word + text.substring(e), s + word.length());
     }
+
+    // ---- Eingrenzungen der Facetten: SDATA-Bedingungen hinten an der Abfrage
+
+    /** Die Abfrage, zerlegt in den Kern und die hinten mit AND angehängten SDATA-Bedingungen. */
+    public static final class Narrowed {
+        private final String base;
+        private final java.util.List<String> conditions;
+
+        Narrowed(String base, java.util.List<String> conditions) {
+            this.base = base;
+            this.conditions = conditions;
+        }
+
+        /** Die Abfrage ohne die angehängten Bedingungen. */
+        public String getBase() { return base; }
+
+        /** Die angehängten Bedingungen in ihrer Reihenfolge, je eine {@code SDATA(…)}. */
+        public java.util.List<String> getConditions() { return conditions; }
+    }
+
+    /**
+     * Trennt die SDATA-Bedingungen ab, die hinten mit {@code AND} an der Abfrage
+     * hängen. Der Kern bleibt nie leer: Besteht die Abfrage nur aus
+     * SDATA-Bedingungen, bleibt die erste der Kern.
+     */
+    public static Narrowed narrowed(String text) {
+        String rest = text == null ? "" : text.trim();
+        java.util.LinkedList<String> found = new java.util.LinkedList<String>();
+        while (true) {
+            int open = lastSdata(rest);
+            if (open < 0) {
+                break;
+            }
+            String before = rest.substring(0, open).trim();
+            String upper = before.toUpperCase(java.util.Locale.ROOT);
+            String core;
+            if (upper.endsWith("&")) {
+                core = before.substring(0, before.length() - 1).trim();
+            } else if (upper.endsWith(" AND") || upper.endsWith(")AND") || upper.endsWith("}AND")) {
+                core = before.substring(0, before.length() - 3).trim();
+            } else {
+                break;
+            }
+            if (core.isEmpty()) {
+                break;
+            }
+            found.addFirst(normal(rest.substring(open)));
+            rest = core;
+        }
+        return new Narrowed(rest, new java.util.ArrayList<String>(found));
+    }
+
+    /** Anfang der SDATA-Bedingung, mit der {@code text} endet, oder -1. */
+    private static int lastSdata(String text) {
+        if (!text.endsWith(")")) {
+            return -1;
+        }
+        // die öffnende Klammer zur letzten schließenden, Zeichenketten in '…' überspringen
+        int depth = 0;
+        boolean quoted = false;
+        for (int i = text.length() - 1; i >= 0; i--) {
+            char c = text.charAt(i);
+            if (c == '\'') {
+                quoted = !quoted;
+            } else if (!quoted && c == ')') {
+                depth++;
+            } else if (!quoted && c == '(') {
+                depth--;
+                if (depth == 0) {
+                    int k = i;
+                    while (k > 0 && text.charAt(k - 1) == ' ') {
+                        k--;
+                    }
+                    if (k >= 5 && text.substring(k - 5, k).equalsIgnoreCase("SDATA")
+                            && (k == 5 || !wordChar(text.charAt(k - 6)))) {
+                        return k - 5;
+                    }
+                    return -1;
+                }
+            }
+        }
+        return -1;
+    }
+
+    /** Einheitliche Schreibweise einer Bedingung: {@code SDATA(}, einfache Leerzeichen außerhalb von Zeichenketten. */
+    private static String normal(String condition) {
+        StringBuilder sb = new StringBuilder();
+        boolean quoted = false;
+        String c = condition.trim();
+        int open = c.indexOf('(');
+        sb.append("SDATA(");
+        boolean space = false;
+        for (int i = open + 1; i < c.length(); i++) {
+            char ch = c.charAt(i);
+            if (ch == '\'') {
+                quoted = !quoted;
+            }
+            if (!quoted && Character.isWhitespace(ch)) {
+                space = true;
+                continue;
+            }
+            if (space && sb.charAt(sb.length() - 1) != '(' && ch != ')') {
+                sb.append(' ');
+            }
+            space = false;
+            sb.append(ch);
+        }
+        return sb.toString();
+    }
+
+    /** Die Bedingungen einer Eingrenzung (eine oder zwei SDATA-Bedingungen, mit AND verbunden). */
+    static java.util.List<String> parts(String condition) {
+        Narrowed n = narrowed(condition);
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        out.add(normal(n.getBase()));
+        out.addAll(n.getConditions());
+        return out;
+    }
+
+    /** Der Abschnitt einer Bedingung {@code SDATA(abschnitt …)} in Großbuchstaben. */
+    static String section(String condition) {
+        String c = normal(condition).substring("SDATA(".length());
+        int e = 0;
+        while (e < c.length() && (Character.isLetterOrDigit(c.charAt(e)) || c.charAt(e) == '_' || c.charAt(e) == '$'
+                || c.charAt(e) == '#')) {
+            e++;
+        }
+        return c.substring(0, e).toUpperCase(java.util.Locale.ROOT);
+    }
+
+    /** Vergleichsschlüssel: ohne Leerzeichen und in Großbuchstaben, Zeichenketten in '…' unverändert. */
+    static String key(String condition) {
+        StringBuilder sb = new StringBuilder();
+        boolean quoted = false;
+        for (int i = 0; i < condition.length(); i++) {
+            char ch = condition.charAt(i);
+            if (ch == '\'') {
+                quoted = !quoted;
+            }
+            if (quoted || ch == '\'') {
+                sb.append(ch);
+            } else if (!Character.isWhitespace(ch)) {
+                sb.append(Character.toUpperCase(ch));
+            }
+        }
+        return sb.toString();
+    }
+
+    private static boolean containsAll(java.util.List<String> have, java.util.List<String> wanted) {
+        for (String w : wanted) {
+            boolean in = false;
+            for (String h : have) {
+                in |= key(h).equals(key(w));
+            }
+            if (!in) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** {@code true}, wenn die Abfrage mit dieser Eingrenzung endet (Balken hervorheben). */
+    public static boolean isNarrowedBy(String text, String condition) {
+        return condition != null && containsAll(narrowed(text).getConditions(), parts(condition));
+    }
+
+    /**
+     * Schaltet eine Eingrenzung um: steht sie schon hinten an der Abfrage, fällt
+     * sie weg; sonst ersetzt sie die Eingrenzungen desselben Abschnitts und kommt
+     * mit {@code AND} hinzu. Ein Kern mit OR oder ACCUM kommt dabei in Klammern.
+     */
+    public static String toggleSdata(String text, String condition) {
+        Narrowed n = narrowed(text);
+        java.util.List<String> want = parts(condition);
+        java.util.List<String> keep = new java.util.ArrayList<String>(n.getConditions());
+        if (containsAll(keep, want)) {
+            java.util.Iterator<String> it = keep.iterator();
+            while (it.hasNext()) {
+                String k = it.next();
+                for (String w : want) {
+                    if (key(k).equals(key(w))) {
+                        it.remove();
+                        break;
+                    }
+                }
+            }
+        } else {
+            java.util.Set<String> sections = new java.util.HashSet<String>();
+            for (String w : want) {
+                sections.add(section(w));
+            }
+            java.util.Iterator<String> it = keep.iterator();
+            while (it.hasNext()) {
+                if (sections.contains(section(it.next()))) {
+                    it.remove();
+                }
+            }
+            keep.addAll(want);
+        }
+        String base = n.getBase();
+        if (keep.isEmpty()) {
+            return base;
+        }
+        StringBuilder sb = new StringBuilder(needsParens(base) ? "(" + base + ")" : base);
+        for (String k : keep) {
+            sb.append(" AND ").append(k);
+        }
+        return sb.toString();
+    }
+
+    /** {@code true}, wenn ein Operator mit schwächerer Bindung als AND auf oberster Ebene steht. */
+    static boolean needsParens(String base) {
+        int depth = 0;
+        boolean quoted = false;
+        String u = base.toUpperCase(java.util.Locale.ROOT);
+        for (int i = 0; i < u.length(); i++) {
+            char c = u.charAt(i);
+            if (c == '\'') {
+                quoted = !quoted;
+            } else if (quoted) {
+                continue;
+            } else if (c == '(' || c == '{') {
+                depth++;
+            } else if (c == ')' || c == '}') {
+                depth--;
+            } else if (depth == 0) {
+                if (c == '|' || c == ',') {
+                    return true;
+                }
+                if ((i == 0 || !wordChar(u.charAt(i - 1)))
+                        && (word(u, i, "OR") || word(u, i, "ACCUM"))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean word(String u, int at, String w) {
+        int e = at + w.length();
+        return u.startsWith(w, at) && (e == u.length() || !wordChar(u.charAt(e)));
+    }
 }

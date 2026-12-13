@@ -44,6 +44,7 @@ import com.dan.oradev.meta.ObjectView;
 import com.dan.oradev.meta.ObjectViews;
 import com.dan.oradev.profile.SchemaProfileView;
 import com.dan.oradev.profile.SchemaProfiles;
+import com.dan.oradev.text.TextCatalog;
 import com.dan.oradev.text.bench.TextBench;
 import com.dan.oradev.text.bench.TextBenches;
 import com.dan.oradev.grid.DataBars;
@@ -378,6 +379,28 @@ public final class MainWindow implements ConnectionsView.Actions {
                 chartLink.attach(grid, () -> "Cockpit");
                 addPowerShellButton(grid);
             }
+
+            @Override
+            public String schema() {
+                OraSession s = manager.getActive();
+                return s == null ? null : s.getCurrentSchema();
+            }
+
+            @Override
+            public void openTextIndex(String owner, String name) {
+                OraSession s = manager.getActive();
+                if (s != null) {
+                    objects.open(new CatalogNode(CatalogNode.Kind.OBJECT, s.getProfile().getId(), owner, TextCatalog.INDEX, name));
+                }
+            }
+
+            @Override
+            public void openTextBench(String owner, String name) {
+                OraSession s = manager.getActive();
+                if (s != null) {
+                    textBenches.open(s.getProfile().getId(), owner, name);
+                }
+            }
         });
         cockpitView.restoreState(settings);
         DataBars.setEnabled(settings.getInt("grid.datenbalken", 1) == 1);
@@ -517,9 +540,17 @@ public final class MainWindow implements ConnectionsView.Actions {
             }
 
             @Override
-            public void gridOpened(ResultGrid grid) {
-                chartLink.attach(grid, () -> "Textsuche");
+            public void gridOpened(ResultGrid grid, java.util.function.Supplier<String> name) {
+                // Treffer mit Geometrie auf die Karte: nach dem Score gefärbt
+                mapLink.attach(grid, name);
+                chartLink.attach(grid, name);
                 addPowerShellButton(grid);
+            }
+
+            @Override
+            public void gridClosed(ResultGrid grid) {
+                mapLink.detach(grid);
+                chartLink.detach(grid);
             }
         });
         connectionsView.setCatalogLoader((profileId, sql, callback) -> {

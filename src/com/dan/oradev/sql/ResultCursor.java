@@ -36,6 +36,9 @@ public final class ResultCursor {
         void rowsAdded(int firstRow, int lastRow);
 
         void stateChanged();
+
+        /** Zeilen eines Ergebnisses im Speicher haben neue Werte (z. B. Ausschnitte der Werkbank). */
+        default void rowsChanged(int firstRow, int lastRow) { }
     }
 
     private final Object owner;
@@ -45,6 +48,7 @@ public final class ResultCursor {
     private boolean more = true;
     private boolean loading;
     private final List<Listener> listeners = new ArrayList<Listener>();
+    private String colorHint;
 
     /** Warum die Verweise der GeoRaster-Zellen fehlen; vom Ausführungs-Thread gesetzt. */
     volatile String rasterProblem;
@@ -73,6 +77,38 @@ public final class ResultCursor {
     }
 
     public Object getOwner() { return owner; }
+
+    /** Spalte, nach der die Karte die Geometrien dieses Ergebnisses zunächst färbt, oder {@code null}. */
+    public String getColorHint() { return colorHint; }
+
+    public void setColorHint(String column) { this.colorHint = column; }
+
+    /**
+     * Hängt Zeilen an ein Ergebnis im Speicher an (Werkbank: weitere Treffer);
+     * Grid und Karte wachsen mit. Nur auf dem EDT.
+     */
+    public void appendRows(List<Cell[]> page) {
+        if (statement != null) {
+            throw new IllegalStateException("nur für Ergebnisse im Speicher");
+        }
+        append(page, false);
+    }
+
+    /** Ersetzt Zeilen eines Ergebnisses im Speicher ab {@code first}; Grid und Karte zeichnen neu. Nur auf dem EDT. */
+    public void updateRows(int first, List<Cell[]> fresh) {
+        if (statement != null) {
+            throw new IllegalStateException("nur für Ergebnisse im Speicher");
+        }
+        if (fresh.isEmpty() || first < 0 || first + fresh.size() > rows.size()) {
+            return;
+        }
+        for (int i = 0; i < fresh.size(); i++) {
+            rows.set(first + i, fresh.get(i));
+        }
+        for (Listener l : new ArrayList<Listener>(listeners)) {
+            l.rowsChanged(first, first + fresh.size() - 1);
+        }
+    }
     /** Die Anweisung hinter dem Ergebnis; {@code null} bei Ergebnissen ohne Datenbank. */
     public SqlStatement getStatement() { return statement; }
     public List<Column> getColumns() { return columns; }

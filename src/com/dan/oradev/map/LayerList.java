@@ -248,6 +248,23 @@ public final class LayerList extends JComponent implements MapModel.Listener {
         if (!out.isEmpty()) {
             out.add(null);
         }
+        List<Integer> numeric = l.numericColumns();
+        if (!numeric.isEmpty()) {
+            out.add(new Object[] {(l.getColorColumn() < 0 ? "● " : "○ ") + "Einfarbig", (Runnable) () -> l.setColorBy(-1, null)});
+            for (final int c : numeric) {
+                String col = l.getCursor().getColumns().get(c).getName();
+                out.add(new Object[] {(l.getColorColumn() == c ? "● " : "○ ") + "Farbe nach " + col,
+                    (Runnable) () -> l.setColorBy(c, l.getPalette())});
+            }
+            if (l.getColorColumn() >= 0) {
+                out.add(null);
+                for (final RasterStyle.Palette p : RasterStyle.Palette.values()) {
+                    out.add(new Object[] {(l.getPalette() == p ? "● " : "○ ") + "Farbverlauf " + p.label(),
+                        (Runnable) () -> l.setColorBy(l.getColorColumn(), p)});
+                }
+            }
+            out.add(null);
+        }
         out.add(new Object[] {"Entfernen", (Runnable) () -> model.remove(l)});
         return out;
     }
@@ -329,7 +346,18 @@ public final class LayerList extends JComponent implements MapModel.Listener {
         if (without > 0) {
             sb.append(" · ").append(without).append(" Zeilen ohne");
         }
+        if (l.getColorColumn() >= 0) {
+            sb.append(" · Farbe nach ").append(l.getColorColumnName());
+            if (!Double.isNaN(l.getColorMin())) {
+                sb.append(' ').append(number(l.getColorMin())).append('–').append(number(l.getColorMax()));
+            }
+        }
         return sb.toString();
+    }
+
+    private static String number(double v) {
+        return v == Math.rint(v) && Math.abs(v) < 1e15 ? String.valueOf((long) v)
+                : String.format(java.util.Locale.GERMANY, "%.2f", v);
     }
 
     /** Text rechts in der Zeile einer Rasterebene: was geladen ist oder warum nichts zu sehen ist. */
@@ -418,6 +446,15 @@ public final class LayerList extends JComponent implements MapModel.Listener {
                     for (int i = 0; i < 12; i++) {
                         Color c = raster.isColorImage() ? new Color[] {new Color(0xE0605E), new Color(0x6CBF6A), new Color(0x5B8DEF)}[i / 4]
                                 : raster.getStyle().getPalette().color(i / 11.0);
+                        g2.setColor(shown && fits ? c : FColors.withAlpha(c, 90));
+                        g2.fillRect(12 + i, y + 8, 1, 12);
+                    }
+                    g2.setColor(FColors.withAlpha(OraLook.muted(), shown && fits ? 160 : 90));
+                    g2.drawRoundRect(12, y + 8, 12, 12, 4, 4);
+                } else if (l.getColorColumn() >= 0) {
+                    // Kästchen einer gefärbten Ebene: ihr Farbverlauf
+                    for (int i = 0; i < 12; i++) {
+                        Color c = l.getPalette().color(i / 11.0);
                         g2.setColor(shown && fits ? c : FColors.withAlpha(c, 90));
                         g2.fillRect(12 + i, y + 8, 1, 12);
                     }

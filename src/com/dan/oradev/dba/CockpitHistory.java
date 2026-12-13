@@ -30,15 +30,20 @@ public final class CockpitHistory {
         private final int blocked;
         private final boolean percent;
         private final Map<String, Double> storage;
+        private final long textWaiting;
 
-        Point(long time, int sessions, int active, int blocked, boolean percent, Map<String, Double> storage) {
+        Point(long time, int sessions, int active, int blocked, boolean percent, Map<String, Double> storage, long textWaiting) {
             this.time = time;
             this.sessions = sessions;
             this.active = active;
             this.blocked = blocked;
             this.percent = percent;
             this.storage = Collections.unmodifiableMap(new LinkedHashMap<String, Double>(storage));
+            this.textWaiting = textWaiting;
         }
+
+        /** Wartende Zeilen aller eigenen Text-Indizes oder -1, wenn der Abschnitt nicht zu lesen war. */
+        public long getTextWaiting() { return textWaiting; }
 
         public long getTime() { return time; }
         public int getSessions() { return sessions; }
@@ -67,11 +72,17 @@ public final class CockpitHistory {
 
     /** Hängt einen Messpunkt an; über der Kapazität fällt der älteste heraus. */
     public void record(long time, int sessions, int active, int blocked, boolean percent, Map<String, Double> storage) {
+        record(time, sessions, active, blocked, percent, storage, -1);
+    }
+
+    /** Wie oben, dazu die wartenden Zeilen der Text-Indizes ({@code -1}: unbekannt). */
+    public void record(long time, int sessions, int active, int blocked, boolean percent, Map<String, Double> storage,
+            long textWaiting) {
         // ein Wechsel zwischen Prozent und MB (Rechte geändert) macht die alten Punkte unvergleichbar
         if (!points.isEmpty() && points.get(points.size() - 1).isPercent() != percent) {
             points.clear();
         }
-        points.add(new Point(time, sessions, active, blocked, percent, storage));
+        points.add(new Point(time, sessions, active, blocked, percent, storage, textWaiting));
         while (points.size() > capacity) {
             points.remove(0);
         }
@@ -130,6 +141,25 @@ public final class CockpitHistory {
     public boolean knowsLocks() {
         for (Point p : points) {
             if (p.getBlocked() >= 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Wartende Zeilen der Text-Indizes je Punkt; unbekannt zählt als 0. */
+    public double[] textWaiting() {
+        double[] out = new double[points.size()];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = Math.max(0, points.get(i).getTextWaiting());
+        }
+        return out;
+    }
+
+    /** Ob irgendein Punkt die Text-Indizes lesen konnte. */
+    public boolean knowsText() {
+        for (Point p : points) {
+            if (p.getTextWaiting() >= 0) {
                 return true;
             }
         }

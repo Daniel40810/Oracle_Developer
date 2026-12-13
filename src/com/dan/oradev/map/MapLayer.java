@@ -11,6 +11,8 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import com.dan.oradev.raster.RasterStyle;
+import java.sql.Types;
 
 /**
  * Eine Kartenebene: die Geometrien eines Abfrageergebnisses. Die Ebene hört
@@ -65,6 +67,11 @@ public final class MapLayer implements ResultCursor.Listener {
     private double maxX = Double.NEGATIVE_INFINITY;
     private double maxY = Double.NEGATIVE_INFINITY;
     private Runnable changeListener;
+    /** Spalte, nach der die Objekte gefärbt werden, oder -1 (einfarbig). */
+    private int colorColumn = -1;
+    private RasterStyle.Palette palette = RasterStyle.Palette.SPECTRUM;
+    private double colorMin = Double.NaN;
+    private double colorMax = Double.NaN;
 
     /**
      * @param id     Kennung der Quelle („SQL 1", „DEMO.NETWORK_EDGES"); eine neue Ebene derselben Quelle ersetzt die alte
@@ -87,6 +94,124 @@ public final class MapLayer implements ResultCursor.Listener {
     public Color getColor() { return color; }
     public void setColor(Color color) { this.color = color; }
     public boolean isVisible() { return visible; }
+
+    // ---- Farbe nach Spalte
+
+    /** Spalte, nach deren Wert die Objekte gefärbt werden, oder -1 (alle in {@link #getColor()}). */
+    public int getColorColumn() { return colorColumn; }
+
+    /** Name der Farbspalte oder {@code null}. */
+    public String getColorColumnName() {
+        return colorColumn < 0 ? null : cursor.getColumns().get(colorColumn).getName();
+    }
+
+    public RasterStyle.Palette getPalette() { return palette; }
+
+    /** Kleinster Wert der Farbspalte in den geladenen Zeilen ({@code NaN} ohne Werte). */
+    public double getColorMin() { return colorMin; }
+
+    /** Größter Wert der Farbspalte in den geladenen Zeilen. */
+    public double getColorMax() { return colorMax; }
+
+    /**
+     * Färbt die Objekte nach einer Zahlenspalte: der kleinste Wert am Anfang
+     * des Farbverlaufs, der größte am Ende. {@code column} -1: wieder einfarbig.
+     */
+    public void setColorBy(int column, RasterStyle.Palette p) {
+        colorColumn = column >= 0 && column < cursor.getColumns().size() ? column : -1;
+        if (p != null) {
+            palette = p;
+        }
+        colorRange();
+        if (changeListener != null) {
+            changeListener.run();
+        }
+    }
+
+    /** Wie {@link #setColorBy(int, RasterStyle.Palette)} über den Spaltennamen; {@code false}, wenn es die Spalte nicht gibt. */
+    public boolean setColorBy(String column, RasterStyle.Palette p) {
+        int c = column == null ? -1 : cursor.columnNamed(column);
+        if (c < 0 || !isNumeric(c)) {
+            return false;
+        }
+        setColorBy(c, p);
+        return true;
+    }
+
+    /** Die Zahlenspalten des Ergebnisses (für „Farbe nach Spalte“). */
+    public List<Integer> numericColumns() {
+        List<Integer> out = new ArrayList<Integer>();
+        for (int i = 0; i < cursor.getColumns().size(); i++) {
+            if (i != column && isNumeric(i)) {
+                out.add(i);
+            }
+        }
+        return out;
+    }
+
+    private boolean isNumeric(int c) {
+        switch (cursor.getColumns().get(c).getSqlType()) {
+            case Types.NUMERIC:
+            case Types.DECIMAL:
+            case Types.INTEGER:
+            case Types.SMALLINT:
+            case Types.BIGINT:
+            case Types.TINYINT:
+            case Types.FLOAT:
+            case Types.REAL:
+            case Types.DOUBLE:
+            case 100: // BINARY_FLOAT
+            case 101: // BINARY_DOUBLE
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private double value(int row) {
+        if (colorColumn < 0 || row < 0 || row >= cursor.getRowCount()) {
+            return Double.NaN;
+        }
+        Cell[] cells = cursor.getRow(row);
+        if (colorColumn >= cells.length || cells[colorColumn].isNull()) {
+            return Double.NaN;
+        }
+        try {
+            return Double.parseDouble(cells[colorColumn].getText().trim().replace(',', '.'));
+        } catch (NumberFormatException ex) {
+            return Double.NaN;
+        }
+    }
+
+    private void colorRange() {
+        colorMin = Double.NaN;
+        colorMax = Double.NaN;
+        for (int r = 0; r < cursor.getRowCount(); r++) {
+            double v = value(r);
+            if (!Double.isNaN(v)) {
+                colorMin = Double.isNaN(colorMin) ? v : Math.min(colorMin, v);
+                colorMax = Double.isNaN(colorMax) ? v : Math.max(colorMax, v);
+            }
+        }
+    }
+
+    /** Anteil einer Zeile im Farbverlauf (0 … 1) oder {@code NaN} ohne Wert bzw. einfarbig. */
+    public double colorShare(int row) {
+        double v = value(row);
+        if (Double.isNaN(v) || Double.isNaN(colorMin)) {
+            return Double.NaN;
+        }
+        return colorMax > colorMin ? (v - colorMin) / (colorMax - colorMin) : 1.0;
+    }
+
+    /** Die Farbe, in der eine Zeile gezeichnet wird; ohne Wert in der Farbspalte grau. */
+    public Color colorOf(int row) {
+        if (colorColumn < 0) {
+            return color;
+        }
+        double t = colorShare(row);
+        return Double.isNaN(t) ? new Color(0x8A9199) : palette.color(t);
+    }
     public void setVisible(boolean visible) { this.visible = visible; }
 
     /** Zeilen des Ergebnisses, die schon geladen sind. */
@@ -126,6 +251,9 @@ public final class MapLayer implements ResultCursor.Listener {
     @Override
     public void rowsAdded(int firstRow, int lastRow) {
         sync();
+        if (colorColumn >= 0) {
+            colorRange();
+        }
         if (changeListener != null) {
             changeListener.run();
         }
@@ -135,6 +263,16 @@ public final class MapLayer implements ResultCursor.Listener {
     public void stateChanged() {
         if (changeListener != null) {
             changeListener.run();
+        }
+    }
+
+    @Override
+    public void rowsChanged(int firstRow, int lastRow) {
+        if (colorColumn >= 0) {
+            colorRange();
+            if (changeListener != null) {
+                changeListener.run();
+            }
         }
     }
 

@@ -30,7 +30,7 @@ import javax.swing.SwingUtilities;
  * „Größte Objekte“ zu jedem Index und LOB seine Tabelle? Kommt die
  * Eisberg-Abfrage – mit und ohne Spatial, für alle Benutzer und für den
  * eigenen – auf dieselben Megabytes wie eine unabhängige Rechnung je
- * Tabelle? Zeichnen sich alle sechs Bilder mit echten Zahlen, und wächst der
+ * Tabelle? Zeichnen sich alle Bilder mit echten Zahlen, und wächst der
  * Verlauf mit jeder Auffrischung?
  *
  * <p>Der Lauf liest nur. Aufruf mit dem Namen eines gespeicherten
@@ -177,7 +177,7 @@ public final class Phase15Check {
                 }
             }
         });
-        check("Alle sechs Abschnitte antworten, „Größte Objekte“ mit der neuen Spalte TABELLE" + problems, loaded && problems.length() == 0);
+        check("Alle " + CockpitSection.all().size() + " Abschnitte antworten, „Größte Objekte“ mit der neuen Spalte TABELLE" + problems, loaded && problems.length() == 0);
         check("Nach der ersten Auffrischung hat der Verlauf einen Punkt", v[0].getHistory().size() == 1);
         SwingUtilities.invokeAndWait(() -> v[0].refresh());
         waitFor(() -> !v[0].isLoading(), 300000);

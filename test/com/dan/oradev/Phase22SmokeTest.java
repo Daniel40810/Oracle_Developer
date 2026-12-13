@@ -395,8 +395,9 @@ public final class Phase22SmokeTest {
                     b.getIndexes().size() == 5 && b.getIndex().getName().equals("EDGES_TEXT_IX")
                     && b.getMeta().getKeys().equals(Arrays.asList("EDGE_ID")) && "STREET_NAME".equals(b.getMeta().getDisplay())
                     && b.getShown().equals(Arrays.asList("EDGE_ID", "STREET_NAME")));
-            check("Pillen für CONTAINS: Vorschau, Wörter, Erklären, Vorschläge; Operator-Leiste sichtbar",
-                    b.getDetailLabels().equals(Arrays.asList(TextBench.P_PREVIEW, TextBench.P_TOKENS, TextBench.P_EXPLAIN, TextBench.P_SUGGEST))
+            check("Pillen für CONTAINS: Vorschau, Facetten (SDATA vorhanden), Wörter, Erklären, Vorschläge; Operator-Leiste sichtbar",
+                    b.getDetailLabels().equals(Arrays.asList(TextBench.P_PREVIEW, TextBench.P_FACETS, TextBench.P_TOKENS,
+                            TextBench.P_EXPLAIN, TextBench.P_SUGGEST))
                     && b.getOperatorBar().isVisible());
             check("WITHIN mit den Abschnitten des Index, Thesaurus mit SYN/BT/NT/RT, gespeicherte Abfragen",
                     b.getWithinBox().getItemCount() == 3 && "STRASSE".equals(b.getWithinBox().getItemAt(1))
@@ -407,9 +408,10 @@ public final class Phase22SmokeTest {
         });
         final int before = rig.db.executed.size();
         search(b, "Strandallee");
-        check("Suche: drei Treffer mit Score, Schlüssel, Anzeigespalte und Ausschnitt", waitFor(() -> b.getGrid().getResult() != null
+        check("Suche: drei Treffer mit Score, Schlüssel, Anzeigespalte, Ausschnitt und (seit Phase 23) der Geometrie",
+                waitFor(() -> b.getGrid().getResult() != null
                 && b.getGrid().getResult().getRowCount() == 3 && cell(b.getGrid().getResult(), 0, 3).contains("«Strandallee»"), 4000)
-                && columns(b.getGrid().getResult()).equals(Arrays.asList("Score", "EDGE_ID", "STREET_NAME", "Ausschnitt"))
+                && columns(b.getGrid().getResult()).equals(Arrays.asList("Score", "EDGE_ID", "STREET_NAME", "Ausschnitt", "GEOMETRY"))
                 && cell(b.getGrid().getResult(), 0, 0).equals("100") && b.getHitCount() == 3
                 && b.getStatusText().startsWith("3 Treffer"));
         String sql = String.join("\n", rig.db.executed.subList(before, rig.db.executed.size()));
@@ -461,7 +463,7 @@ public final class Phase22SmokeTest {
         search(b, "Hafen");
         check("Keine Treffer: „Meinten Sie …“ mit ähnlichem Wort, Pille Vorschläge", waitFor(() -> b.getStatusText()
                 .equals("Keine Treffer – Meinten Sie: HAFENSTRASSE?"), 4000) && b.getGrid().getResult().getRowCount() == 0
-                && b.getDetailPills().getSelected() == 3 && cell(b.getSuggestGrid().getResult(), 0, 0).equals("ähnlich"));
+                && b.getDetailPills().getSelected() == b.getDetailLabels().indexOf(TextBench.P_SUGGEST) && cell(b.getSuggestGrid().getResult(), 0, 0).equals("ähnlich"));
         ui(() -> b.getQueryField().setText("Nord-Ostsee"));
         check("Bindestrich-Hinweis schon beim Tippen", b.getHint().contains("{Nord-Ostsee}"));
         ui(() -> b.getQueryField().setText("{Nord-Ostsee}"));

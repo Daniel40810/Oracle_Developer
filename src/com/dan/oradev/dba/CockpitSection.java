@@ -12,7 +12,7 @@ import java.util.List;
 public final class CockpitSection {
 
     /** Die Abschnitte in der Reihenfolge der Leiste. */
-    public enum Kind { SESSIONS, LOCKS, STORAGE, SEGMENTS, INVALID, TOP_SQL }
+    public enum Kind { SESSIONS, LOCKS, STORAGE, SEGMENTS, INVALID, TOP_SQL, TEXT }
 
     private final Kind kind;
     private final String title;
@@ -136,7 +136,11 @@ public final class CockpitSection {
                 + " TO_CHAR(last_active_time, 'YYYY-MM-DD HH24:MI:SS') zuletzt, SUBSTR(sql_text, 1, 300) text"
                 + " FROM v$sqlarea WHERE parsing_schema_name NOT IN ('SYS', 'SYSTEM') ORDER BY elapsed_time DESC)"
                 + " WHERE ROWNUM <= 30",
-            null, "braucht Leserecht auf V$SQLAREA")));
+            null, "braucht Leserecht auf V$SQLAREA"),
+        // nur über die eigenen Sichten: die $C-Tabellen (wartend) und DR$-Segmente zählt ein zweiter Schritt (CockpitText)
+        new CockpitSection(Kind.TEXT, "Oracle Text",
+            "INDEX, ART, TABELLE, SPALTE, STATUS, PFLEGE, DOKUMENTE#, WARTEND#, FEHLER#, GROESSE_MB#",
+            CockpitText.sql(), null, "nur die Text-Indizes des angemeldeten Schemas")));
 
     public static List<CockpitSection> all() {
         return ALL;

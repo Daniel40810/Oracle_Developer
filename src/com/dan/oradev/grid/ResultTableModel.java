@@ -69,6 +69,11 @@ public class ResultTableModel extends AbstractTableModel implements ResultCursor
     }
 
     @Override
+    public void rowsChanged(int firstRow, int lastRow) {
+        fireTableRowsUpdated(firstRow, lastRow);
+    }
+
+    @Override
     public void stateChanged() {
         if (stateListener != null) {
             stateListener.run();

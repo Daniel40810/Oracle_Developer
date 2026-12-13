@@ -1,5 +1,7 @@
 package com.dan.oradev.text.bench;
 
+import com.dan.oradev.geo.Geometry;
+import com.dan.oradev.geo.SdoDecoder;
 import com.dan.oradev.sql.SqlRunner;
 import com.dan.oradev.text.TextCatalog;
 import com.dan.oradev.text.TextData;
@@ -18,6 +20,7 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -59,6 +62,43 @@ public final class BenchData {
                     String[] r = new String[n];
                     for (int c = 0; c < n; c++) {
                         r[c] = TextData.value(rs, c + 1);
+                    }
+                    out.add(r);
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Wie {@link #query}, die vorletzte Spalte ist aber eine SDO_GEOMETRY: Sie
+     * kommt als {@link Geometry} in {@code geometries} (unlesbar: {@code null}),
+     * in der Zeile steht dort {@code null}.
+     */
+    static List<String[]> queryWithGeometry(Connection con, SqlRunner.Watch watch, BenchSql.Prepared p, int max,
+            List<Geometry> geometries) throws SQLException {
+        List<String[]> out = new ArrayList<String[]>();
+        try (PreparedStatement ps = con.prepareStatement(p.getSql())) {
+            if (watch != null) {
+                watch.statement(ps);
+            }
+            bind(ps, p.getBinds());
+            try (ResultSet rs = ps.executeQuery()) {
+                int n = rs.getMetaData().getColumnCount();
+                while (out.size() < max && rs.next()) {
+                    String[] r = new String[n];
+                    for (int c = 0; c < n; c++) {
+                        if (c == n - 2) {
+                            Geometry g = null;
+                            try {
+                                g = SdoDecoder.decode(rs.getObject(c + 1));
+                            } catch (SQLException | RuntimeException | LinkageError ex) {
+                                // unlesbare Geometrie: der Treffer bleibt, nur ohne Punkt auf der Karte
+                            }
+                            geometries.add(g);
+                        } else {
+                            r[c] = TextData.value(rs, c + 1);
+                        }
                     }
                     out.add(r);
                 }
@@ -175,6 +215,8 @@ public final class BenchData {
         private final List<String> displayCandidates = new ArrayList<String>();
         private String display;
         private final List<String> sections = new ArrayList<String>();
+        private final List<String[]> sdata = new ArrayList<String[]>();
+        private String geometry;
         private final List<String> thesauri = new ArrayList<String>();
         private final List<String> sqes = new ArrayList<String>();
         private String explainProblem;
@@ -186,6 +228,10 @@ public final class BenchData {
         /** Vorgeschlagene Anzeigespalte oder {@code null}. */
         public String getDisplay() { return display; }
         public List<String> getSections() { return sections; }
+        /** SDATA-Abschnitte für die Facetten: Name und Datentyp (VARCHAR2, NUMBER, DATE, RAW). */
+        public List<String[]> getSdata() { return sdata; }
+        /** Die erste SDO_GEOMETRY-Spalte der Tabelle oder {@code null}: Treffer lassen sich auf die Karte legen. */
+        public String getGeometry() { return geometry; }
         public List<String> getThesauri() { return thesauri; }
         public List<String> getSqes() { return sqes; }
         /** Warum EXPLAIN nicht geht, oder {@code null}. */
@@ -235,12 +281,18 @@ public final class BenchData {
         if (m.display == null) {
             m.display = fallback;
         }
+        for (Column c : m.columns) {
+            if (m.geometry == null && c.getType().toUpperCase(Locale.ROOT).endsWith("SDO_GEOMETRY")) {
+                m.geometry = c.getName();
+            }
+        }
         if (own && ix.getKind() == BenchIndex.Kind.TEXT) {
             try (Statement st = new Statement(con, watch, BenchSql.sectionsSql())) {
                 ResultSetMetaData md = st.rs.getMetaData();
                 int idxCol = -1;
                 int col = -1;
                 int typeCol = -1;
+                int dataCol = -1;
                 for (int c = 1; c <= md.getColumnCount(); c++) {
                     String name = md.getColumnName(c).toUpperCase(Locale.ROOT);
                     if (name.endsWith("IDX_NAME") || name.endsWith("INDEX_NAME")) {
@@ -249,15 +301,23 @@ public final class BenchData {
                         col = c;
                     } else if (name.endsWith("SEC_TYPE") || name.endsWith("SECTION_TYPE")) {
                         typeCol = c;
+                    } else if (name.endsWith("DATATYPE")) {
+                        dataCol = c;
                     }
                 }
                 Set<String> seen = new LinkedHashSet<String>();
+                Set<String> facets = new LinkedHashSet<String>();
                 while (idxCol > 0 && col > 0 && st.rs.next()) {
                     String s = st.rs.getString(col);
                     String type = typeCol > 0 ? st.rs.getString(typeCol) : null;
-                    if (ix.getName().equalsIgnoreCase(st.rs.getString(idxCol)) && s != null && !s.trim().isEmpty()
-                            && withinSection(type)) {
+                    if (!ix.getName().equalsIgnoreCase(st.rs.getString(idxCol)) || s == null || s.trim().isEmpty()) {
+                        continue;
+                    }
+                    if (withinSection(type)) {
                         seen.add(s.trim());
+                    } else if (facetSection(type) && BenchSql.validSection(s.trim()) && facets.add(s.trim().toUpperCase(Locale.ROOT))) {
+                        String dt = dataCol > 0 ? st.rs.getString(dataCol) : null;
+                        m.sdata.add(new String[] {s.trim(), dt == null ? "VARCHAR2" : dt.trim().toUpperCase(Locale.ROOT)});
                     }
                 }
                 m.sections.addAll(seen);
@@ -285,6 +345,76 @@ public final class BenchData {
             m.explainProblem = "Erklären gibt es nur für CONTEXT- und SEARCH-Indizes";
         }
         return m;
+    }
+
+    /** Ob ein Abschnitt Facetten liefert: nur echte SDATA-Abschnitte (RESULT_SET gruppiert nach ihnen). */
+    static boolean facetSection(String type) {
+        return type != null && type.trim().equalsIgnoreCase("SDATA");
+    }
+
+    /**
+     * Facetten einer Abfrage: je SDATA-Abschnitt die Treffer je Wert über
+     * {@code CTX_QUERY.RESULT_SET}; bei lokal partitioniertem Index je Partition
+     * gelesen und zusammengezählt. Ein Abschnitt, den RESULT_SET nicht gruppieren
+     * kann, bricht alle ab – die Werkbank zeigt dann den Fehler in der Pille.
+     */
+    public static List<BenchFacets.Facet> facets(Connection con, SqlRunner.Watch watch, BenchIndex ix, BenchQuery q,
+            List<String[]> sdata) throws SQLException {
+        List<BenchFacets.Facet> out = new ArrayList<BenchFacets.Facet>();
+        if (sdata.isEmpty() || ix.getKind() != BenchIndex.Kind.TEXT) {
+            return out;
+        }
+        StringBuilder list = new StringBuilder();
+        for (String[] sd : sdata) {
+            if (BenchSql.validSection(sd[0])) {
+                list.append(list.length() == 0 ? "" : ",").append(sd[0]);
+            }
+        }
+        List<String> parts = ix.isPartitioned() ? partitions(con, watch, ix) : java.util.Collections.<String>singletonList(null);
+        long total = 0;
+        Map<String, Map<String, Long>> counts = new java.util.HashMap<String, Map<String, Long>>();
+        Map<String, String> problems = new java.util.HashMap<String, String>();
+        for (String part : parts) {
+            for (String rec : records(clobCall(con, watch, BenchSql.facetsCall(), ix.qualified(), q.getText(), list.toString(), part))) {
+                String[] f = fields(rec, 3);
+                if ("!".equals(f[0])) {
+                    problems.put(String.valueOf(f[1]).toUpperCase(Locale.ROOT), brief(f[2]));
+                    continue;
+                }
+                long n = 0;
+                try {
+                    n = Long.parseLong(f[2].trim());
+                } catch (RuntimeException ex) {
+                    // ohne Zahl
+                }
+                if ("*".equals(f[0])) {
+                    total += n;
+                } else {
+                    counts.computeIfAbsent(f[0].toUpperCase(Locale.ROOT), k -> new java.util.LinkedHashMap<String, Long>())
+                            .merge(f[1] == null ? "" : f[1], Long.valueOf(n), Long::sum);
+                }
+            }
+        }
+        if (problems.size() == sdata.size()) {
+            // kein Abschnitt ließ sich zählen: als Fehler der ganzen Pille
+            throw new SQLException(problems.values().iterator().next(), "99999", 20000);
+        }
+        for (String[] sd : sdata) {
+            String problem = problems.get(sd[0].toUpperCase(Locale.ROOT));
+            if (problem != null) {
+                out.add(BenchFacets.failed(sd[0], sd[1], problem));
+                continue;
+            }
+            List<String[]> values = new ArrayList<String[]>();
+            Map<String, Long> byValue = counts.get(sd[0].toUpperCase(Locale.ROOT));
+            if (byValue != null) {
+                for (Map.Entry<String, Long> e : byValue.entrySet()) {
+                    values.add(new String[] {e.getKey().isEmpty() ? null : e.getKey(), String.valueOf(e.getValue())});
+                }
+            }
+            out.add(BenchFacets.build(sd[0], sd[1], values, total));
+        }
+        return out;
     }
 
     /**
@@ -366,6 +496,8 @@ public final class BenchData {
         private final List<Boolean> numeric = new ArrayList<Boolean>();
         private final List<String[]> values = new ArrayList<String[]>();
         private final List<String> rowids = new ArrayList<String>();
+        private final List<Geometry> geometries = new ArrayList<Geometry>();
+        private String geometryColumn;
         private boolean more;
         private long millis;
 
@@ -376,11 +508,16 @@ public final class BenchData {
         public boolean hasMore() { return more; }
         public long getMillis() { return millis; }
         public int size() { return values.size(); }
+        /** Name der Geometriespalte oder {@code null}, wenn die Treffer keine Geometrie tragen. */
+        public String getGeometryColumn() { return geometryColumn; }
+        /** Geometrie je Treffer (Einträge {@code null} ohne Geometrie); leer ohne Geometriespalte. */
+        public List<Geometry> getGeometries() { return geometries; }
 
         /** Hängt eine weitere Seite an. */
         public void append(Hits next) {
             values.addAll(next.values);
             rowids.addAll(next.rowids);
+            geometries.addAll(next.geometries);
             more = next.more;
             millis += next.millis;
         }
@@ -397,11 +534,25 @@ public final class BenchData {
                     t.numberColumn(i);
                 }
             }
+            int snippetAt = withSnippet ? columns.size() : -1;
+            if (geometryColumn != null) {
+                names.add(geometryColumn);
+                t = new TextData.Table(names.toArray(new String[0]));
+                for (int i = 0; i < numeric.size(); i++) {
+                    if (numeric.get(i)) {
+                        t.numberColumn(i);
+                    }
+                }
+                t.geometryColumn(names.size() - 1);
+            }
             for (int r = 0; r < values.size(); r++) {
                 Object[] row = new Object[names.size()];
                 System.arraycopy(values.get(r), 0, row, 0, values.get(r).length);
-                if (withSnippet) {
-                    row[row.length - 1] = snippets != null && r < snippets.size() ? snippets.get(r) : null;
+                if (snippetAt >= 0) {
+                    row[snippetAt] = snippets != null && r < snippets.size() ? snippets.get(r) : null;
+                }
+                if (geometryColumn != null) {
+                    row[row.length - 1] = r < geometries.size() ? geometries.get(r) : null;
                 }
                 t.add(row);
             }
@@ -413,8 +564,10 @@ public final class BenchData {
     public static Hits search(Connection con, SqlRunner.Watch watch, BenchIndex ix, BenchQuery q, List<String> shown, Meta meta,
             int offset, int max) throws SQLException {
         long t0 = System.currentTimeMillis();
-        BenchSql.Prepared p = BenchSql.searchSql(ix, q, shown, offset, max + 1);
+        String geo = meta == null ? null : meta.getGeometry();
+        BenchSql.Prepared p = BenchSql.searchSql(ix, q, shown, geo, offset, max + 1);
         Hits h = new Hits();
+        h.geometryColumn = geo;
         if (ix.hasScore()) {
             h.columns.add("Score");
             h.numeric.add(Boolean.TRUE);
@@ -424,14 +577,20 @@ public final class BenchData {
             Column c = meta == null ? null : meta.column(s);
             h.numeric.add(c != null && c.isNumber());
         }
-        List<String[]> rows = query(con, watch, p, max + 1);
-        for (String[] r : rows) {
+        List<Geometry> geos = new ArrayList<Geometry>();
+        List<String[]> rows = geo == null ? query(con, watch, p, max + 1) : queryWithGeometry(con, watch, p, max + 1, geos);
+        int keep = geo == null ? 1 : 2;
+        for (int i = 0; i < rows.size(); i++) {
+            String[] r = rows.get(i);
             if (h.values.size() == max) {
                 h.more = true;
                 break;
             }
-            h.values.add(Arrays.copyOf(r, r.length - 1));
+            h.values.add(Arrays.copyOf(r, r.length - keep));
             h.rowids.add(r[r.length - 1]);
+            if (geo != null) {
+                h.geometries.add(geos.get(i));
+            }
         }
         h.millis = System.currentTimeMillis() - t0;
         return h;

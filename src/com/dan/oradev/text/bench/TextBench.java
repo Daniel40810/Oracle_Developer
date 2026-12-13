@@ -85,6 +85,14 @@ public final class TextBench extends JPanel {
 
         /** Das Treffer-Grid ist angelegt (Knöpfe „Diagramm“, „PowerShell“). */
         default void gridOpened(ResultGrid grid) { }
+
+        /** Wie {@link #gridOpened(ResultGrid)}, mit dem Namen der Quelle (Karte: „Textsuche INDEX“). */
+        default void gridOpened(ResultGrid grid, java.util.function.Supplier<String> name) {
+            gridOpened(grid);
+        }
+
+        /** Die Werkbank ist geschlossen: das Treffer-Grid abmelden (Karte, Diagramm). Ihre Ebene bleibt auf der Karte. */
+        default void gridClosed(ResultGrid grid) { }
     }
 
     private static final long serialVersionUID = 1L;
@@ -93,6 +101,7 @@ public final class TextBench extends JPanel {
     public static final String P_TOKENS = "Wörter";
     public static final String P_EXPLAIN = "Erklären";
     public static final String P_SUGGEST = "Vorschläge";
+    public static final String P_FACETS = "Facetten";
     public static final String P_RULE = "Regel";
     public static final String P_DOCUMENT = "Dokument";
     public static final String S_EXAMPLES = "Beispiele";
@@ -179,6 +188,7 @@ public final class TextBench extends JPanel {
     private final JPanel explainBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
     private final JPanel explainPanel = new JPanel(new BorderLayout());
     private final ResultGrid suggestGrid = new ResultGrid();
+    private final BenchFacetView facetView = new BenchFacetView();
 
     // links
     private final PillBar sidePills = new PillBar();
@@ -202,6 +212,7 @@ public final class TextBench extends JPanel {
     private transient BenchData.Meta meta;
     private transient BenchQuery lastQuery;
     private transient BenchData.Hits hits;
+    private transient ResultCursor hitCursor;
     private transient List<String> snippets = Collections.emptyList();
     private transient List<String> shown = new ArrayList<String>();
     private transient List<BenchExample> examples = new ArrayList<BenchExample>();
@@ -343,7 +354,7 @@ public final class TextBench extends JPanel {
                 loadDetail(false);
             }
         });
-        host.gridOpened(grid);
+        host.gridOpened(grid, this::resultName);
 
         // ---------------------------------------------------------- Vorschau
         preview.setEditable(false);
@@ -393,6 +404,8 @@ public final class TextBench extends JPanel {
         detailBody.add(tokensGrid, P_TOKENS);
         detailBody.add(explainPanel, P_EXPLAIN);
         detailBody.add(suggestGrid, P_SUGGEST);
+        facetView.setListener(this::facetClicked);
+        detailBody.add(facetView, P_FACETS);
         detailTop.add(detailPills, BorderLayout.CENTER);
         detail.add(detailTop, BorderLayout.NORTH);
         detail.add(detailBody, BorderLayout.CENTER);
@@ -706,6 +719,7 @@ public final class TextBench extends JPanel {
             meta = m;
             explainProblem = m.getExplainProblem();
             fillMeta();
+            setDetailLabels(detailLabelsFor(ix.getKind()));
             status(ix.qualified() + " · " + ix.typeLabel() + " · " + ix.getTable() + "." + ix.getColumn(), false);
             loadDetail(true);
         }, msg -> {
@@ -806,10 +820,21 @@ public final class TextBench extends JPanel {
                 query.setRows(2);
                 break;
         }
+        setDetailLabels(detailLabelsFor(kind));
+        updateHint();
+        header.revalidate();
+        header.repaint();
+    }
+
+    /** Die Pillen unten je Art des Index; Facetten erst, wenn der Rahmen SDATA-Abschnitte kennt. */
+    private List<String> detailLabelsFor(BenchIndex.Kind kind) {
         List<String> labels = new ArrayList<String>();
         switch (kind) {
             case TEXT:
                 labels.add(P_PREVIEW);
+                if (meta != null && !meta.getSdata().isEmpty()) {
+                    labels.add(P_FACETS);
+                }
                 labels.add(P_TOKENS);
                 labels.add(P_EXPLAIN);
                 labels.add(P_SUGGEST);
@@ -825,29 +850,43 @@ public final class TextBench extends JPanel {
                 labels.add(P_DOCUMENT);
                 break;
         }
-        if (!labels.equals(detailLabels)) {
-            detailLabels.clear();
-            detailLabels.addAll(labels);
-            detailTop.remove(detailPills);
-            detailPills = new PillBar();
-            for (String l : labels) {
-                detailPills.addPill(l);
-            }
-            detailPills.setListener(i -> {
-                detailCards.show(detailBody, cardFor(detailLabels.get(i)));
-                loadDetail(false);
-            });
-            detailTop.add(detailPills, BorderLayout.CENTER);
-            detailCards.show(detailBody, cardFor(labels.get(0)));
-            detailTop.revalidate();
+        return labels;
+    }
+
+    /** Baut die Pillen unten neu, wenn sich die Liste ändert; die gewählte Pille bleibt, wenn es sie noch gibt. */
+    private void setDetailLabels(List<String> labels) {
+        if (labels.equals(detailLabels)) {
+            return;
         }
-        updateHint();
-        header.revalidate();
-        header.repaint();
+        String was = detailLabels.isEmpty() ? null : currentDetail();
+        detailLabels.clear();
+        detailLabels.addAll(labels);
+        detailTop.remove(detailPills);
+        detailPills = new PillBar();
+        for (String l : labels) {
+            detailPills.addPill(l);
+        }
+        int keep = was == null ? -1 : labels.indexOf(was);
+        if (keep > 0) {
+            detailPills.select(keep);
+        }
+        detailPills.setListener(i -> {
+            detailCards.show(detailBody, cardFor(detailLabels.get(i)));
+            loadDetail(false);
+        });
+        detailTop.add(detailPills, BorderLayout.CENTER);
+        detailCards.show(detailBody, cardFor(labels.get(Math.max(0, keep))));
+        detailTop.revalidate();
+        detailTop.repaint();
     }
 
     private static String cardFor(String label) {
         return P_RULE.equals(label) || P_DOCUMENT.equals(label) ? P_PREVIEW : label;
+    }
+
+    /** Die gewählte Pille unten (für Tests). */
+    public String getCurrentDetail() {
+        return currentDetail();
     }
 
     private String currentDetail() {
@@ -1063,25 +1102,55 @@ public final class TextBench extends JPanel {
         }, msg -> { });
     }
 
+    /**
+     * Zeigt die Treffer. {@code reset}: neues Ergebnis (neue Suche); sonst wächst
+     * das gezeigte Ergebnis mit (weitere Seite) oder bekommt die Ausschnitte –
+     * Auswahl, Vorschau und die Ebene auf der Karte bleiben dabei stehen.
+     */
     private void showHits(boolean reset) {
         if (hits == null) {
+            hitCursor = null;
             grid.showResult(null);
             return;
         }
-        int sel = grid.getSelectedRow();
         boolean withSnippet = index != null && index.getKind() == BenchIndex.Kind.TEXT;
         TextData.Table t = hits.table(withSnippet, snippets);
-        // Neue Zeilen (Ausschnitte, weitere Seite) ändern die Auswahl nicht: die Vorschau bleibt stehen
         updating = true;
         try {
-            grid.showResult(t.cursor(this));
-            if (!reset && sel >= 0 && sel < hits.size()) {
-                grid.selectRow(sel);
+            if (reset || hitCursor == null || grid.getResult() != hitCursor) {
+                ResultCursor c = t.cursor(this);
+                if (hits.getGeometryColumn() != null && index != null && index.hasScore()) {
+                    c.setColorHint("Score");
+                }
+                hitCursor = c;
+                grid.showResult(c);
+            } else {
+                List<com.dan.oradev.sql.Cell[]> rows = t.getRows();
+                int have = Math.min(hitCursor.getRowCount(), rows.size());
+                if (have > 0) {
+                    hitCursor.updateRows(0, new ArrayList<com.dan.oradev.sql.Cell[]>(rows.subList(0, have)));
+                }
+                if (rows.size() > have) {
+                    hitCursor.appendRows(new ArrayList<com.dan.oradev.sql.Cell[]>(rows.subList(have, rows.size())));
+                }
             }
         } finally {
             updating = false;
         }
         moreButton.setVisible(hits.hasMore());
+    }
+
+    /** Meldet das Treffer-Grid beim Gastgeber ab (die Werkbank wird geschlossen). */
+    void closed() {
+        host.gridClosed(grid);
+    }
+
+    /** Das Ergebnis im Treffer-Grid (für Tests): wächst beim Nachladen mit. */
+    public ResultCursor getHitCursor() { return hitCursor; }
+
+    /** Name der Ebene auf der Karte und im Diagramm: „Textsuche INDEX“. */
+    public String resultName() {
+        return "Textsuche " + (index == null ? "" : index.getName());
     }
 
     private void statusAfterSearch() {
@@ -1173,7 +1242,56 @@ public final class TextBench extends JPanel {
         detailKey = null;
         setPreview("", false);
         tokensGrid.showResult(null);
+        facetView.empty("Erst suchen: dann zeigen die Balken die Treffer je Wert der SDATA-Abschnitte.", false);
     }
+
+    // ------------------------------------------------------------------ Facetten
+
+    /** Lädt die Facetten der letzten Suche über CTX_QUERY.RESULT_SET. */
+    private void loadFacets(int gen) {
+        final BenchQuery q = lastQuery;
+        final BenchIndex ix = index;
+        final BenchData.Meta m = meta;
+        if (q == null || hits == null || m == null) {
+            facetView.empty("Erst suchen: dann zeigen die Balken die Treffer je Wert der SDATA-Abschnitte.", false);
+            return;
+        }
+        if (hits.size() == 0) {
+            facetView.empty("Keine Treffer – nichts zu zählen.", false);
+            return;
+        }
+        facetView.empty("zählt die Treffer je Wert …", false);
+        work((con, w) -> BenchData.facets(con, w, ix, q, m.getSdata()), list -> {
+            if (gen != detailGen) {
+                return;
+            }
+            long total = list.isEmpty() ? -1 : list.get(0).getTotal();
+            if (total == 0) {
+                facetView.empty("Keine Treffer – nichts zu zählen.", false);
+            } else {
+                facetView.show(list, q.getText(), total);
+            }
+        }, msg -> {
+            if (gen == detailGen) {
+                facetView.empty("Facetten nicht möglich: " + BenchData.brief(msg), true);
+            }
+        });
+    }
+
+    /** Klick auf einen Balken: Eingrenzung umschalten und neu suchen. */
+    private void facetClicked(BenchFacets.Bar bar) {
+        if (bar.getCondition() == null) {
+            status("„" + bar.getLabel() + "“ lässt sich nicht eingrenzen", false);
+            return;
+        }
+        String text = QueryOps.toggleSdata(query.getText().trim(), bar.getCondition());
+        query.setText(text);
+        query.setCaretPosition(text.length());
+        search();
+    }
+
+    /** Die Pille „Facetten“ (für Tests). */
+    public BenchFacetView getFacetView() { return facetView; }
 
     // ------------------------------------------------------------------ Einzelheiten
 
@@ -1207,6 +1325,9 @@ public final class TextBench extends JPanel {
             case P_SUGGEST:
                 key = label + "|" + QueryOps.lastWord(query.getText(), query.getCaretPosition());
                 break;
+            case P_FACETS:
+                key = label + "|" + (lastQuery == null ? "" : lastQuery.getText()) + "|" + (hits == null ? -1 : hits.size());
+                break;
             default:
                 key = label + "|" + rowid + "|" + q.getText();
         }
@@ -1232,6 +1353,9 @@ public final class TextBench extends JPanel {
                 break;
             case P_SUGGEST:
                 suggestions();
+                break;
+            case P_FACETS:
+                loadFacets(gen);
                 break;
             default:
                 if (rowid == null) {
@@ -1783,6 +1907,7 @@ public final class TextBench extends JPanel {
 
     private void applyTheme() {
         setBackground(OraLook.bg());
+        facetView.applyTheme();
         for (JPanel p : new JPanel[] {header, detail, detailTop, previewPanel, explainPanel, side, sideBody}) {
             p.setBackground(OraLook.bg());
         }

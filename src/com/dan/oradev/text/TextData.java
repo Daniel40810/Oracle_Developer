@@ -1,5 +1,6 @@
 package com.dan.oradev.text;
 
+import com.dan.oradev.geo.Geometry;
 import com.dan.oradev.sql.Cell;
 import com.dan.oradev.sql.ResultCursor;
 import com.dan.oradev.sql.SqlRunner;
@@ -45,11 +46,21 @@ public final class TextData {
             columns.set(index, new ResultCursor.Column(c.getName(), "NUMBER", Types.NUMERIC));
         }
 
+        /** Macht eine Spalte zur Geometriespalte; ihre Werte sind {@link Geometry} oder {@code null}. */
+        public void geometryColumn(int index) {
+            ResultCursor.Column c = columns.get(index);
+            columns.set(index, new ResultCursor.Column(c.getName(), "MDSYS.SDO_GEOMETRY", Types.STRUCT));
+        }
+
         public void add(Object... values) {
             Cell[] row = new Cell[columns.size()];
             for (int i = 0; i < row.length; i++) {
                 Object v = i < values.length ? values[i] : null;
-                if (v == null || v.toString().isEmpty()) {
+                if (v instanceof Cell) {
+                    row[i] = (Cell) v;
+                } else if (v instanceof Geometry) {
+                    row[i] = new Cell((Geometry) v);
+                } else if (v == null || v.toString().isEmpty()) {
                     row[i] = Cell.NULL;
                 } else if (columns.get(i).getSqlType() == Types.NUMERIC) {
                     row[i] = new Cell(v.toString(), Cell.Kind.NUMBER);

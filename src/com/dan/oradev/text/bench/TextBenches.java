@@ -36,7 +36,10 @@ public final class TextBenches {
         dock.addDockListener(new DockListener() {
             @Override
             public void viewClosed(DockView view, DockZone zone) {
-                benches.remove(view.getId());
+                TextBench b = benches.remove(view.getId());
+                if (b != null) {
+                    b.closed();
+                }
             }
 
             @Override
@@ -54,7 +57,10 @@ public final class TextBenches {
                 String id = idOf(session.getProfile().getId());
                 if (benches.containsKey(id)) {
                     dock.removeView(id);
-                    benches.remove(id);
+                    TextBench b = benches.remove(id);
+                    if (b != null) {
+                        b.closed();
+                    }
                 }
             }
 

@@ -120,6 +120,8 @@ public final class CockpitPictures {
                 return new Segments();
             case INVALID:
                 return new Invalid();
+            case TEXT:
+                return new Text();
             default:
                 return new TopSql();
         }
@@ -1588,6 +1590,214 @@ public final class CockpitPictures {
                 return getNote();
             }
             return shown + (shown == 1 ? " Anweisung" : " Anweisungen") + ", die längste " + cell(0, "SQL_ID");
+        }
+    }
+
+    // ------------------------------------------------------------------ Oracle Text
+
+    /**
+     * Oracle Text: ein Reagenzglas je Index. Der Füllstand ist der Anteil
+     * wartender Zeilen an den Dokumenten (ein Glas mit wartenden Zeilen zeigt
+     * immer einen Rest Flüssigkeit), gelb bei wartenden Zeilen, rot bei
+     * Fehlern; daneben der Verlauf der wartenden Zeilen seit dem Öffnen. Mehr
+     * als {@link #MAX_TUBES} Indizes: die mit Fehlern und den meisten
+     * wartenden Zeilen zuerst.
+     */
+    public static final class Text extends Base {
+        private final FTubeRack tubes = new FTubeRack();
+        private final FCurveLineChart curve = new FCurveLineChart();
+        private final Legend legend = new Legend();
+        private final List<String> tubeNames = new ArrayList<String>();
+        private long waiting;
+        private int withErrors;
+        private int points;
+
+        Text() {
+            tubes.setFitToSize(true);
+            tubes.setPadY(14);
+            tubes.setTubeGap(22);
+            tubes.addTubeRackListener(new FTubeRackListener() {
+                @Override
+                public void tubeClicked(int index, FTubeModel tube) {
+                    pickIndex(tube.getLabel());
+                }
+
+                @Override
+                public void tubeHovered(int index, FTubeModel tube) { }
+            });
+            curve.setShowLegend(true);
+            curve.setShowDots(true);
+            JPanel panel = new JPanel(null) {
+                private static final long serialVersionUID = 1L;
+
+                @Override
+                public void doLayout() {
+                    int w = getWidth();
+                    int h = getHeight();
+                    int tw = (int) Math.round(w * 0.6);
+                    tubes.setBounds(0, 0, tw, h);
+                    curve.setBounds(tw + 8, 6, Math.max(0, w - tw - 18), Math.max(0, h - 12));
+                }
+            };
+            panel.setOpaque(false);
+            panel.add(tubes);
+            panel.add(curve);
+            JPanel wrap = new JPanel(new BorderLayout());
+            wrap.setOpaque(false);
+            wrap.add(panel, BorderLayout.CENTER);
+            wrap.add(legend, BorderLayout.SOUTH);
+            body = wrap;
+            applyTheme();
+            showBody();
+        }
+
+        @Override
+        public CockpitSection.Kind getKind() { return CockpitSection.Kind.TEXT; }
+
+        public FTubeRack getTubes() { return tubes; }
+        public FCurveLineChart getCurve() { return curve; }
+        public Legend getLegend() { return legend; }
+
+        /** Die Indizes der Gläser in ihrer Reihenfolge. */
+        public List<String> getTubeNames() { return Collections.unmodifiableList(tubeNames); }
+
+        private void pickIndex(String name) {
+            picked(rowsWhere("INDEX", name), "Text-Index " + name);
+        }
+
+        @Override
+        String historyKey(CockpitHistory h) {
+            return historyStamp(h);
+        }
+
+        private long count(int row, String column) {
+            double v = num(cell(row, column));
+            return Double.isNaN(v) ? 0 : Math.round(v);
+        }
+
+        @Override
+        void render(CockpitHistory history) {
+            waiting = 0;
+            withErrors = 0;
+            for (int i = 0; i < rows.size(); i++) {
+                waiting += count(i, "WARTEND");
+                withErrors += count(i, "FEHLER") > 0 ? 1 : 0;
+            }
+            points = history == null ? 0 : history.size();
+            if (rows.isEmpty()) {
+                tubeNames.clear();
+                showNote("Keine eigenen Text-Indizes – der Abschnitt zeigt die Text-Indizes des angemeldeten Schemas.",
+                        OraLook.muted());
+                return;
+            }
+            showBody();
+            renderTubes();
+            DefaultCurveLineChartModel m = new DefaultCurveLineChartModel();
+            if (points > 0 && history.knowsText()) {
+                m.setCategories(Arrays.asList(history.labels()));
+                Color c = OraLook.warn();
+                FCurveSeries s = new FCurveSeries("wartend", history.textWaiting(), c, FColors.blend(c, OraLook.text(), 0.35f));
+                s.setFillArea(true);
+                m.addSeries(s);
+            }
+            curve.setModel(m);
+            String info = rows.size() + (rows.size() == 1 ? " Text-Index" : " Text-Indizes")
+                    + (rows.size() > tubeNames.size() ? " (" + tubeNames.size() + " im Bild)" : "")
+                    + " · " + fmt(waiting) + " wartend · " + withErrors + " mit Fehlern";
+            legend.set(info, OraLook.ok(), "nichts wartend", OraLook.warn(), "wartend", OraLook.error(), "Fehler");
+            body.revalidate();
+            body.repaint();
+        }
+
+        private void renderTubes() {
+            List<Integer> order = new ArrayList<Integer>();
+            for (int i = 0; i < rows.size(); i++) {
+                order.add(i);
+            }
+            // Fehler zuerst, dann die meisten wartenden Zeilen, sonst nach Namen (wie im Grid)
+            Collections.sort(order, (a, b) -> {
+                int e = Boolean.compare(count(b, "FEHLER") > 0, count(a, "FEHLER") > 0);
+                if (e != 0) {
+                    return e;
+                }
+                int w = Long.compare(count(b, "WARTEND"), count(a, "WARTEND"));
+                return w != 0 ? w : Integer.compare(a, b);
+            });
+            int n = Math.min(MAX_TUBES, order.size());
+            List<String> names = new ArrayList<String>();
+            for (int k = 0; k < n; k++) {
+                names.add(cell(order.get(k), "INDEX"));
+            }
+            boolean same = names.equals(tubeNames) && tubes.getModel() != null && tubes.getModel().getTubeCount() == n;
+            DefaultFTubeRackModel m = same ? null : new DefaultFTubeRackModel();
+            for (int k = 0; k < n; k++) {
+                int row = order.get(k);
+                DefaultFTubeModel t = same ? (DefaultFTubeModel) tubes.getModel().getTube(k) : new DefaultFTubeModel(names.get(k), 0);
+                long wait = count(row, "WARTEND");
+                long docs = count(row, "DOKUMENTE");
+                double pct = wait == 0 ? 0 : Math.min(100, 100.0 * wait / Math.max(1, Math.max(docs, wait)));
+                pct = Math.round(pct * 10) / 10.0;
+                // ein Rest Flüssigkeit, sobald etwas wartet – die Zahl am Glas bleibt die wahre
+                t.setMinimum(wait > 0 ? -4 : 0);
+                t.setMaximum(100);
+                t.setUnit("%");
+                Color c = count(row, "FEHLER") > 0 ? OraLook.error() : wait > 0 ? OraLook.warn() : OraLook.ok();
+                t.setLiquidColorTop(FColors.lighten(c, 0.18f));
+                t.setLiquidColorBottom(FColors.darken(c, 0.45f));
+                if (m != null) {
+                    m.addTube(t);
+                } else {
+                    t.setValue(pct);
+                }
+            }
+            if (m != null) {
+                tubeNames.clear();
+                tubeNames.addAll(names);
+                tubes.setModel(m);
+                // erst leer in den Ständer, dann füllen
+                for (int k = 0; k < n; k++) {
+                    int row = order.get(k);
+                    long wait = count(row, "WARTEND");
+                    long docs = count(row, "DOKUMENTE");
+                    double pct = wait == 0 ? 0 : Math.min(100, 100.0 * wait / Math.max(1, Math.max(docs, wait)));
+                    ((DefaultFTubeModel) m.getTube(k)).setValue(Math.round(pct * 10) / 10.0);
+                }
+            }
+        }
+
+        @Override
+        public void selectRow(int row) {
+            String name = cell(row, "INDEX");
+            tubes.setSelectedIndex(name == null ? -1 : tubeNames.indexOf(name));
+        }
+
+        @Override
+        public void applyTheme() {
+            super.applyTheme();
+            curve.setPanelColorTop(OraLook.surface());
+            curve.setPanelColorBottom(OraLook.bg());
+            curve.setGlassRimColor(FColors.withAlpha(OraLook.rim(), 150));
+            curve.setGridColor(FColors.withAlpha(OraLook.rim(), 30));
+            curve.setTextColor(OraLook.text());
+            curve.setAxisTextColor(OraLook.muted());
+            curve.setTitleColor(OraLook.text());
+            curve.setFont(OraLook.font(FFontRole.CAPTION));
+            curve.repaint();
+            legend.repaint();
+            if (!rows.isEmpty()) {
+                // die Farben der Gläser hängen am Thema
+                invalidate();
+            }
+            tubes.repaint();
+        }
+
+        @Override
+        public String describe() {
+            if (getNote() != null) {
+                return getNote();
+            }
+            return "Reagenzgläser: " + tubeNames.size() + " von " + rows.size() + " Text-Indizes, " + fmt(waiting)
+                    + " wartend, " + withErrors + " mit Fehlern; Verlauf " + points + (points == 1 ? " Punkt" : " Punkte");
         }
     }
 }

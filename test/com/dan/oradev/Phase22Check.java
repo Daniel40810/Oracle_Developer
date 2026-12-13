@@ -343,11 +343,14 @@ public final class Phase22Check {
         return c == null ? -1 : c.getRowCount();
     }
 
+    /** Spaltennamen ohne Geometriespalte (seit Phase 23 tragen Treffer einer Tabelle mit SDO_GEOMETRY sie für die Karte). */
     private static List<String> columns(ResultCursor c) {
         List<String> out = new ArrayList<String>();
         if (c != null) {
             for (ResultCursor.Column col : c.getColumns()) {
-                out.add(col.getName());
+                if (!col.getTypeName().toUpperCase(Locale.ROOT).endsWith("SDO_GEOMETRY")) {
+                    out.add(col.getName());
+                }
             }
         }
         return out;

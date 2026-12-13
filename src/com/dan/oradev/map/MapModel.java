@@ -121,6 +121,10 @@ public final class MapModel {
         layer.setChangeListener(this::fireLayers);
         if (old != null) {
             layer.setVisible(old.isVisible());
+            if (old.getColorColumnName() != null) {
+                // gefärbt nach einer Spalte: gilt auch für das neue Ergebnis, wenn es die Spalte hat
+                layer.setColorBy(old.getColorColumnName(), old.getPalette());
+            }
             if (selectedLayer == old) {
                 clearSelection(this);
             }
@@ -128,6 +132,10 @@ public final class MapModel {
             old.dispose();
         } else {
             layers.add(layer);
+            if (cursor.getColorHint() != null) {
+                // z. B. die Textsuche-Werkbank: nach dem Score gefärbt, hoch = gelb
+                layer.setColorBy(cursor.getColorHint(), com.dan.oradev.raster.RasterStyle.Palette.SPECTRUM);
+            }
         }
         fireLayers();
         return layer;

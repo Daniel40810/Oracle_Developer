@@ -553,8 +553,8 @@ public final class Phase15SmokeTest {
         ui(v::refresh);
         boolean loaded = waitFor(() -> !v.isLoading(), 6000);
         final CockpitPictures.Sessions ses = (CockpitPictures.Sessions) v.getPicture(CockpitSection.Kind.SESSIONS);
-        check("Eine Auffrischung: sechs Abfragen, keine weitere für ein Bild, ein Messpunkt im Verlauf",
-                loaded && executed(db) == before + 6 && v.getHistory().size() == 1 && ses.getNote() == null);
+        check("Eine Auffrischung: sieben Abfragen, keine weitere für ein Bild, ein Messpunkt im Verlauf",
+                loaded && executed(db) == before + 7 && v.getHistory().size() == 1 && ses.getNote() == null);
         ui(() -> {
             FParticleGaugeModel g = ses.getGauge().getModel();
             check("Sitzungen: Nixie-Röhren zählen 3, das Instrument zeigt 2 aktive auf einer Skala bis 3: " + ses.describe(),
@@ -680,7 +680,7 @@ public final class Phase15SmokeTest {
         waitFor(() -> !v.isLoading() && !v.isIcebergLoading() && icebergQueries(db) == 2, 6000);
         ui(() -> {
             FIcebergChartModel m = seg.getChart().getModel();
-            check("Auffrischen bei gezeigtem Bild: sechs Abfragen und die Eisberge dazu", executed(db) == beforeRefresh + 7
+            check("Auffrischen bei gezeigtem Bild: sieben Abfragen und die Eisberge dazu", executed(db) == beforeRefresh + 8
                     && icebergQueries(db) == 2);
             check("Je Tabelle ein Eisberg: Tabelle über Wasser, Indizes (auch der räumliche) und LOBs darunter: " + seg.describe(),
                     m.getIcebergCount() == 2 && m.getIceberg(0).getLabel().equals("NETWORK_EDGES") && m.getIceberg(0).getVisibleValue() == 310.5
@@ -761,7 +761,7 @@ public final class Phase15SmokeTest {
         ui(v::refresh);
         waitFor(() -> !v.isLoading(), 6000);
         Thread.sleep(200);
-        check("Eingeklappt fragt das Bild nichts: nur die sechs Abfragen", executed(db) == before + 6 && icebergQueries(db) == icebergsBefore);
+        check("Eingeklappt fragt das Bild nichts: nur die sieben Abfragen", executed(db) == before + 7 && icebergQueries(db) == icebergsBefore);
         ui(() -> v.setPictureVisible(true));
         waitFor(() -> !v.isIcebergLoading() && icebergQueries(db) == icebergsBefore + 1, 6000);
         ui(() -> {

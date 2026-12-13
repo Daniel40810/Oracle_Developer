@@ -766,7 +766,9 @@ public final class Phase11SmokeTest {
                 labels.add(a == null ? "-" : (String) a[0]);
             }
         });
-        check("Das Menü einer Kartenebene: " + labels, labels.equals(Arrays.asList("Auf die Ebene zoomen", "Ebene exportieren …", "-", "Entfernen")));
+        check("Das Menü einer Kartenebene (seit Phase 23 mit „Farbe nach Spalte“): " + labels, labels.equals(Arrays.asList(
+                "Auf die Ebene zoomen", "Ebene exportieren …", "-", "● Einfarbig", "○ Farbe nach ID", "○ Farbe nach LENGTH_METERS", "-",
+                "Entfernen")));
         ui(() -> {
             x.setKind(ExportSource.Kind.TABLE);
             for (Object[] a : w[0].getMapView().getLayerList().layerActions(layer[0])) {
