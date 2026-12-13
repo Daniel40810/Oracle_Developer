@@ -279,6 +279,14 @@ public final class WorksheetManager {
         return ws;
     }
 
+    /** Legt ein Worksheet ohne Verbindung an; der Kopf bietet die Wahl der Verbindung an. */
+    public Worksheet newWorksheetUnbound() {
+        Worksheet ws = newWorksheet(null);
+        ws.setProfileId(null);
+        refreshHeaders();
+        return ws;
+    }
+
     /**
      * Das aktive Worksheet: das zuletzt fokussierte, wenn es in seiner Zone
      * vorn liegt, sonst das vorn liegende Worksheet einer Zone (Mitte zuerst).

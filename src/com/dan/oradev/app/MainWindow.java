@@ -38,6 +38,7 @@ import com.dan.oradev.dock.DockPane;
 import com.dan.oradev.dock.DockView;
 import com.dan.oradev.dock.DockZone;
 import com.dan.oradev.info.ClaudeInfo;
+import com.dan.oradev.info.GrantScript;
 import com.dan.oradev.meta.Catalog;
 import com.dan.oradev.meta.CatalogNode;
 import com.dan.oradev.meta.ObjectView;
@@ -559,6 +560,25 @@ public final class MainWindow implements ConnectionsView.Actions {
             public void putSetting(String key, String value) {
                 settings.put(key, value);
             }
+
+            @Override
+            public String[] dbaProfile(String profileId) {
+                ConnectionProfile target = null;
+                for (ConnectionProfile p : store.list()) {
+                    if (p.getId().equals(profileId)) {
+                        target = p;
+                    }
+                }
+                ConnectionProfile dba = GrantScript.dbaProfile(store.list(), target);
+                return dba == null ? null : new String[] {dba.getId(), dba.getName()};
+            }
+
+            @Override
+            public String toWorksheet(String profileId, String sql) {
+                Worksheet ws = profileId == null ? sheets.newWorksheetUnbound() : sheets.newWorksheet(profileId);
+                ws.getEditor().insert(sql);
+                return ws.getName();
+            }
         });
         this.textBenches = new TextBenches(dock, manager, sheets::runner, new TextBench.Host() {
             @Override
@@ -785,7 +805,17 @@ public final class MainWindow implements ConnectionsView.Actions {
             }
             claudeInfo.open(s.getProfile().getId(), null);
         }).hilfe("Steckbrief des Schemas für Claude als PDF und Markdown: Rechte, Tabellen, Beziehungen, Code, Spatial,"
-                + " Oracle Text, DDL – mit „Hinweisen für Claude“; im Baum auch für andere Schemata");
+                + " Oracle Text, DDL – mit „Hinweisen für Claude“ und den Änderungen seit der letzten Claude-Info;"
+                + " im Baum auch für andere Schemata");
+        neu("conn.grantscript", "Verbindung", "GRANT-Skript …", null, () -> {
+            OraSession s = manager.getActive();
+            if (s == null) {
+                hint("Nicht verbunden: Erst eine Verbindung öffnen");
+                return;
+            }
+            claudeInfo.grantScript(s.getProfile().getId(), null);
+        }).hilfe("Fehlende Rechte des Schemas als GRANT-Skript ins Worksheet (direkt an den Benutzer, mit Kontrolle und"
+                + " auskommentiertem „Optional zurücknehmen“) – läuft erst, wenn du es ausführst");
         neu("view.textbench", "Ansicht", "Textsuche-Werkbank", "ctrl shift F", () -> {
             OraSession s = manager.getActive();
             if (s == null) {
@@ -2019,6 +2049,11 @@ public final class MainWindow implements ConnectionsView.Actions {
     @Override
     public void claudeInfo(String profileId, String owner) {
         claudeInfo.open(profileId, owner);
+    }
+
+    @Override
+    public void grantScript(String profileId, String owner) {
+        claudeInfo.grantScript(profileId, owner);
     }
 
     @Override

@@ -4,6 +4,7 @@ import com.dan.fDialog.FDialog;
 import com.dan.fbutton.FButton;
 import com.dan.fbutton.FButtonVariant;
 import com.dan.fcheckbox.FCheckBox;
+import com.dan.fcombobox.FComboBox;
 import com.dan.ffilechooser.FFileChooser;
 import com.dan.ffilechooser.FFileChooserMode;
 import com.dan.ficons.FIconType;
@@ -26,6 +27,8 @@ import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.Window;
 import java.io.File;
+import java.util.Collections;
+import java.util.List;
 
 import javax.swing.BorderFactory;
 import javax.swing.JLabel;
@@ -48,9 +51,16 @@ public final class ClaudeInfoDialog {
         private final File dir;
         private final String baseName;
         private final boolean open;
+        private final InfoSnapshot.Ref baseline;
+        private final boolean changesOnly;
 
         public Choice(String project, String task, boolean bodies, boolean samples, File dir, String baseName,
                 boolean open) {
+            this(project, task, bodies, samples, dir, baseName, open, null, false);
+        }
+
+        public Choice(String project, String task, boolean bodies, boolean samples, File dir, String baseName,
+                boolean open, InfoSnapshot.Ref baseline, boolean changesOnly) {
             this.project = project == null ? "" : project.trim();
             this.task = task == null ? "" : task.trim();
             this.bodies = bodies;
@@ -58,7 +68,14 @@ public final class ClaudeInfoDialog {
             this.dir = dir;
             this.baseName = baseName;
             this.open = open;
+            this.baseline = baseline;
+            this.changesOnly = changesOnly && baseline != null;
         }
+
+        /** Schnappschuss der früheren Claude-Info, mit der verglichen wird; {@code null}: ohne Vergleich. */
+        public InfoSnapshot.Ref getBaseline() { return baseline; }
+        /** Kurzfassung „Nur Änderungen“. */
+        public boolean isChangesOnly() { return changesOnly; }
 
         public String getProject() { return project; }
         public String getTask() { return task; }
@@ -79,6 +96,14 @@ public final class ClaudeInfoDialog {
     private final FCheckBox samplesBox = new FCheckBox("Beispielzeilen lesen (bis zu " + InfoOptions.SAMPLE_ROWS
             + " je Tabelle, Werte gekürzt)");
     private final FCheckBox openBox = new FCheckBox("PDF danach öffnen");
+    /** Einträge: {@link InfoSnapshot.Ref} oder {@link #WITHOUT}. */
+    private final FComboBox compareBox = new FComboBox();
+    private final FCheckBox changesBox = new FCheckBox("Nur Änderungen (Kurzfassung für ein laufendes Projekt)");
+    private final String schema;
+    /** Eintrag „ohne Vergleich“. */
+    public static final String WITHOUT = "ohne Vergleich";
+    /** Eintrag, wenn es keinen früheren Schnappschuss gibt. */
+    public static final String NONE = "keine frühere Claude-Info mit Schnappschuss";
     private final FTextfield dirField = new FTextfield();
     private final FTextfield nameField = new FTextfield();
     private final FButton browse = new FButton("…");
@@ -99,7 +124,28 @@ public final class ClaudeInfoDialog {
      * @param start  Vorgaben
      */
     public ClaudeInfoDialog(Window owner, String schema, boolean own, InfoReader.Counts counts, Choice start) {
+        this(owner, schema, own, counts, start, Collections.<InfoSnapshot.Ref>emptyList());
+    }
+
+    /**
+     * @param refs frühere Claude-Infos dieses Profils und Schemas (neueste zuerst) für „Vergleich mit“
+     */
+    @SuppressWarnings("unchecked")
+    public ClaudeInfoDialog(Window owner, String schema, boolean own, InfoReader.Counts counts, Choice start,
+            List<InfoSnapshot.Ref> refs) {
         this.counts = counts;
+        this.schema = schema;
+        if (refs == null || refs.isEmpty()) {
+            compareBox.addItem(NONE);
+            compareBox.setEnabled(false);
+        } else {
+            for (InfoSnapshot.Ref r : refs) {
+                compareBox.addItem(r);
+            }
+            compareBox.addItem(WITHOUT);
+            compareBox.setSelectedIndex(0);
+        }
+        compareBox.setToolTipText("Abschnitt „Seit der Claude-Info vom …“: was seitdem neu, geändert oder entfernt ist");
         dialog = new FDialog(owner, "Claude-Info " + schema, true);
         dialog.setLogoType(FIconType.DATABASE);
         projectField.setLabelText("Projekt (optional), z. B. Haithabu");
@@ -147,6 +193,19 @@ public final class ClaudeInfoDialog {
         // FCheckBox führt den Zustand selbst; ItemListener greift bei Klick und setSelected
         bodiesBox.addItemListener(e -> updateEstimate());
         samplesBox.addItemListener(e -> updateEstimate());
+        compareBox.addActionListener(e -> {
+            boolean has = compareBox.getSelectedItem() instanceof InfoSnapshot.Ref;
+            changesBox.setEnabled(has);
+            if (!has && changesBox.isSelected()) {
+                changesBox.setSelected(false);
+            }
+            updateEstimate();
+        });
+        changesBox.addItemListener(e -> {
+            nameField.setText(changesName(nameField.getText(), changesBox.isSelected()));
+            updateEstimate();
+        });
+        changesBox.setEnabled(compareBox.getSelectedItem() instanceof InfoSnapshot.Ref);
 
         JPanel form = new JPanel(new GridBagLayout());
         form.setOpaque(false);
@@ -173,6 +232,15 @@ public final class ClaudeInfoDialog {
         form.add(bodiesBox, g);
         g.gridy++;
         form.add(samplesBox, g);
+        g.gridy++;
+        g.insets = new Insets(8, 0, 3, 0);
+        form.add(label("Vergleich mit – zeigt, was sich seitdem geändert hat"), g);
+        g.gridy++;
+        g.insets = new Insets(0, 0, 4, 0);
+        form.add(compareBox, g);
+        g.gridy++;
+        g.insets = new Insets(0, 0, 2, 0);
+        form.add(changesBox, g);
         g.gridy++;
         g.insets = new Insets(4, 2, 10, 0);
         form.add(estimate, g);
@@ -203,7 +271,7 @@ public final class ClaudeInfoDialog {
         content.add(form, BorderLayout.CENTER);
         content.add(buttons, BorderLayout.SOUTH);
         dialog.setComponentPaneColor(th.getBackground());
-        dialog.setPreferredDialogSize(new Dimension(720, 600));
+        dialog.setPreferredDialogSize(new Dimension(720, 690));
         dialog.getRootPane().setDefaultButton(create);
         Faerber.faerbe(dialog.getRootPane());
         dialog.setLocationRelativeTo(owner);
@@ -236,7 +304,29 @@ public final class ClaudeInfoDialog {
     }
 
     private void updateEstimate() {
-        estimate.setText(estimateText(counts, bodiesBox.isSelected(), samplesBox.isSelected()));
+        estimate.setText(changesBox.isSelected() && changesBox.isEnabled()
+                ? "Umfang: nur die Änderungen – hängt davon ab, wie viel sich geändert hat"
+                : estimateText(counts, bodiesBox.isSelected(), samplesBox.isSelected()));
+    }
+
+    /**
+     * Dateiname zur Kurzfassung: „Claude-Info X 2026-12-14 0930“ ↔ „Claude-Info X Änderungen 2026-12-14 0930“.
+     * Ein selbst vergebener Name bleibt.
+     */
+    String changesName(String name, boolean changes) {
+        String prefix = "Claude-Info " + schema + " ";
+        String n = name == null ? "" : name;
+        if (!n.startsWith(prefix)) {
+            return n;
+        }
+        String rest = n.substring(prefix.length());
+        if (changes && !rest.startsWith("Änderungen ")) {
+            return prefix + "Änderungen " + rest;
+        }
+        if (!changes && rest.startsWith("Änderungen ")) {
+            return prefix + rest.substring("Änderungen ".length());
+        }
+        return n;
     }
 
     /** Fragt bei vorhandenen Dateien, ob sie überschrieben werden sollen (Tests schalten das ab). */
@@ -280,8 +370,10 @@ public final class ClaudeInfoDialog {
             return;
         }
         String name = ExportDialog.safeName(raw);
+        Object cmp = compareBox.getSelectedItem();
+        InfoSnapshot.Ref ref = cmp instanceof InfoSnapshot.Ref ? (InfoSnapshot.Ref) cmp : null;
         Choice c = new Choice(projectField.getText(), taskArea.getText(), bodiesBox.isSelected(), samplesBox.isSelected(),
-                dir, name, openBox.isSelected());
+                dir, name, openBox.isSelected(), ref, ref != null && changesBox.isSelected());
         if (confirmOverwrite && (c.getPdf().exists() || c.getMarkdown().exists())
                 && FOptionPane.showConfirmDialog(dialog, "„" + name + "“ (.pdf/.md) gibt es schon. Überschreiben?",
                 "Claude-Info", FOptionPane.YES_NO_OPTION) != FOptionPane.YES_OPTION) {
@@ -303,6 +395,8 @@ public final class ClaudeInfoDialog {
     public FCheckBox getBodiesBox() { return bodiesBox; }
     public FCheckBox getSamplesBox() { return samplesBox; }
     public FCheckBox getOpenBox() { return openBox; }
+    public FComboBox getCompareBox() { return compareBox; }
+    public FCheckBox getChangesBox() { return changesBox; }
     public FTextfield getDirField() { return dirField; }
     public FTextfield getNameField() { return nameField; }
     public FButton getCreateButton() { return create; }

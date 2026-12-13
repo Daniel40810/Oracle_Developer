@@ -76,6 +76,23 @@ public final class InfoOptions {
         return this;
     }
 
+    private InfoSnapshot baseline;
+    private boolean changesOnly;
+
+    /** Schnappschuss einer früheren Claude-Info, mit dem verglichen wird; {@code null}: ohne Vergleich. */
+    public InfoSnapshot getBaseline() { return baseline; }
+    public InfoOptions setBaseline(InfoSnapshot baseline) {
+        this.baseline = baseline;
+        return this;
+    }
+
+    /** Kurzfassung: nur Steckbrief, Änderungen und die neuen und geänderten Objekte (braucht einen Vergleich). */
+    public boolean isChangesOnly() { return changesOnly && baseline != null; }
+    public InfoOptions setChangesOnly(boolean changesOnly) {
+        this.changesOnly = changesOnly;
+        return this;
+    }
+
     public long getCreatedAt() { return createdAt; }
     public InfoOptions setCreatedAt(long createdAt) {
         this.createdAt = createdAt;

@@ -65,6 +65,18 @@ final class FakeInfoSource implements InfoSource {
         errors.remove(tag);
     }
 
+    /** Kopie der Zeilen einer Marke; Tests ändern sie und setzen sie mit {@link #on} neu. */
+    List<String[]> rowsOf(String tag) {
+        List<String[]> out = new ArrayList<String[]>();
+        Rows r = answers.get(tag);
+        if (r != null) {
+            for (String[] x : r.getRows()) {
+                out.add(x.clone());
+            }
+        }
+        return out;
+    }
+
     void fail(String tag, int code, String message) {
         errors.put(tag, new SQLException(message, "42000", code));
         answers.remove(tag);
@@ -270,9 +282,12 @@ final class FakeInfoSource implements InfoSource {
                 new String[] {"HAFEN_BI", "HAFEN", "TABLE", "BEFORE EACH ROW", "INSERT", "ENABLED", null},
                 new String[] {"LEUCHTTURM_BI", "LEUCHTTURM", "TABLE", "BEFORE EACH ROW", "INSERT", "ENABLED", null},
                 new String[] {"LOGBUCH_BI", "LOGBUCH", "TABLE", "BEFORE EACH ROW", "INSERT", "ENABLED", "NEW.ID IS NULL"});
-        on("CI:srclines", new String[] {"F_ENTFERNUNG", "FUNCTION", "12"}, new String[] {"PKG_HAFEN", "PACKAGE", "6"},
-                new String[] {"PKG_HAFEN", "PACKAGE BODY", "40"}, new String[] {"HAFEN_BI", "TRIGGER", "5"},
-                new String[] {"LEUCHTTURM_BI", "TRIGGER", "5"}, new String[] {"LOGBUCH_BI", "TRIGGER", "5"});
+        on("CI:srclines", new String[] {"F_ENTFERNUNG", "FUNCTION", "12", "48211933017"},
+                new String[] {"PKG_HAFEN", "PACKAGE", "6", "21903377412"},
+                new String[] {"PKG_HAFEN", "PACKAGE BODY", "40", "171044839921"},
+                new String[] {"HAFEN_BI", "TRIGGER", "5", "9912340001"},
+                new String[] {"LEUCHTTURM_BI", "TRIGGER", "5", "9912340002"},
+                new String[] {"LOGBUCH_BI", "TRIGGER", "5", "9912340003"});
         List<String[]> src = new ArrayList<String[]>();
         src.add(new String[] {"PACKAGE", "PKG_HAFEN", "1", "PACKAGE pkg_hafen AS\n"});
         src.add(new String[] {"PACKAGE", "PKG_HAFEN", "2", "  -- Häfen verwalten\n"});

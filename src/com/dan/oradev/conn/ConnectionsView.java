@@ -82,6 +82,9 @@ public class ConnectionsView extends JPanel {
 
         /** Eine Claude-Info (PDF und Markdown) über ein Schema erstellen. */
         default void claudeInfo(String profileId, String owner) { }
+
+        /** Ein GRANT-Skript für fehlende Rechte eines Schemas ins Worksheet legen (nicht ausführen). */
+        default void grantScript(String profileId, String owner) { }
     }
 
     /** Antwort auf eine Katalogabfrage (auf dem EDT). */
@@ -635,6 +638,9 @@ public class ConnectionsView extends JPanel {
     /** Beschriftung des Menüeintrags für die Claude-Info. */
     public static final String CLAUDE_INFO = "Claude-Info …";
 
+    /** Beschriftung des Menüeintrags für das GRANT-Skript. */
+    public static final String GRANT_SCRIPT = "GRANT-Skript …";
+
     private void maybePopup(MouseEvent e) {
         if (!e.isPopupTrigger() || actions == null) {
             return;
@@ -682,6 +688,12 @@ public class ConnectionsView extends JPanel {
                     @Override
                     public void run() {
                         actions.claudeInfo(p.getId(), schemaOf(open));
+                    }
+                }));
+                menu.add(item(GRANT_SCRIPT, new Runnable() {
+                    @Override
+                    public void run() {
+                        actions.grantScript(p.getId(), schemaOf(open));
                     }
                 }));
             }
@@ -765,6 +777,12 @@ public class ConnectionsView extends JPanel {
                     @Override
                     public void run() {
                         actions.claudeInfo(cn.getProfileId(), cn.getName());
+                    }
+                }));
+                menu.add(item(GRANT_SCRIPT, new Runnable() {
+                    @Override
+                    public void run() {
+                        actions.grantScript(cn.getProfileId(), cn.getName());
                     }
                 }));
             }

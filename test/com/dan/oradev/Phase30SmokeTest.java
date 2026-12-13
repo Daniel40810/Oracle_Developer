@@ -570,7 +570,7 @@ public final class Phase30SmokeTest {
     // ------------------------------------------------------------------ Nachtrag 30b
 
     /** Schema wie ALDI: vier Tabellen, Fremdschlüssel auf gleichnamige Spalten, nur Systemnamen. */
-    private static FakeInfoSource aldi() {
+    static FakeInfoSource aldi() {
         FakeInfoSource s = new FakeInfoSource(false);
         s.on("CI:env", new String[] {"ALDI", "ALDI", "PDBORCL", "PDBORCL", "pdborcl", "orcl", "2026-12-13 22:47:59",
             "Europe/Berlin", "Europe/Berlin"});

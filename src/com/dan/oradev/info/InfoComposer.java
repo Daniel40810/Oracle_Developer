@@ -79,14 +79,61 @@ public final class InfoComposer {
     private final Set<String> activeRoles = new HashSet<String>();
     private String version = "";
     private int major;
+    /** Vergleich mit einer früheren Claude-Info oder {@code null}. */
+    private final InfoDelta delta;
+    /** Marken neuer und geänderter Objekte („TABLE X“ → Text); leer ohne Vergleich. */
+    private final Map<String, String> marks;
+    /** Kurzfassung: nur diese Objekte zeigen; {@code null} in der vollen Info. */
+    private Set<String> focus;
+    /** Beim zweiten Durchgang der Kurzfassung entstehen keine Hinweise mehr. */
+    private boolean quiet;
 
     private InfoComposer(InfoReader.Data d, InfoOptions opt, long tokens) {
         this.d = d;
         this.opt = opt;
         this.m = InfoModel.of(d);
         this.tokens = tokens;
-        this.doc = new InfoDoc("Claude-Info " + opt.getOwner(),
-                "Steckbrief einer Oracle-Datenbank für Claude", opt.getCreatedAt());
+        this.delta = opt.getBaseline() == null ? null
+                : InfoDelta.compare(opt.getBaseline(), InfoSnapshot.of(d, opt, ""));
+        this.marks = delta == null ? Collections.<String, String>emptyMap() : delta.marks();
+        this.focus = opt.isChangesOnly() ? delta.focus() : null;
+        this.doc = new InfoDoc("Claude-Info " + opt.getOwner() + (opt.isChangesOnly() ? " – Änderungen" : ""),
+                opt.isChangesOnly() ? "Änderungen an einer Oracle-Datenbank für Claude"
+                : "Steckbrief einer Oracle-Datenbank für Claude", opt.getCreatedAt());
+    }
+
+    /** Ob ein Objekt („TABLE X“, „VIEW V“ …) gezeigt wird – in der Kurzfassung nur neue und geänderte. */
+    private boolean shown(String key) {
+        return focus == null || focus.contains(key);
+    }
+
+    /** Ob die Kurzfassung ein Objekt dieser Art zeigt („VIEW “, „JOB “ …). */
+    private boolean anyShown(String prefix) {
+        if (focus == null) {
+            return true;
+        }
+        for (String f : focus) {
+            if (f.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Marke unter der Überschrift eines neuen oder geänderten Objekts. */
+    private void mark(InfoDoc out, String key) {
+        String mk = marks.get(key);
+        if (mk == null) {
+            return;
+        }
+        out.para(("neu".equals(mk) ? "Neu" : "Geändert") + " seit der Claude-Info vom " + delta.getBefore().when()
+                + ("neu".equals(mk) ? "." : ": " + mk.substring("geändert: ".length()) + "."), InfoDoc.Tone.WARN);
+    }
+
+    /** Kurze Marke für Tabellenzellen: „ (neu)“, „ (geändert)“ oder leer. */
+    private String tag(String key) {
+        String mk = marks.get(key);
+        return mk == null ? "" : "neu".equals(mk) ? " (neu)" : " (geändert)";
     }
 
     /**
@@ -104,6 +151,10 @@ public final class InfoComposer {
 
     private void build() {
         prepare();
+        if (focus != null) {
+            buildChangesOnly();
+            return;
+        }
         doc.para("Diese Datei beschreibt das Oracle-Schema " + opt.getOwner() + " für Claude: Umgebung, Rechte,"
                 + " Tabellen, Beziehungen, Code und Besonderheiten, dazu im Anhang die DDL. Erstellt von Oracle_Developer;"
                 + " gelesen wurde nur das Data Dictionary" + (opt.isSamples() ? " und je Tabelle bis zu "
@@ -129,6 +180,47 @@ public final class InfoComposer {
         brief(main);
         for (InfoDoc.Node n : rest.getNodes()) {
             add(main, n);
+        }
+    }
+
+    /**
+     * Kurzfassung „Nur Änderungen“: Erst laufen alle Kapitel in einen Abfall, damit die Hinweise vollständig sind;
+     * dann – ohne neue Hinweise – Tabellen, Code und DDL, gefiltert auf die neuen und geänderten Objekte.
+     */
+    private void buildChangesOnly() {
+        doc.para("Diese Datei zeigt nur die Änderungen am Oracle-Schema " + opt.getOwner() + " seit der Claude-Info vom "
+                + delta.getBefore().when() + (delta.getBefore().getInfoFile().isEmpty() ? ""
+                : " („" + delta.getBefore().getInfoFile() + "“)") + ": Steckbrief mit Hinweisen, die Liste der Änderungen,"
+                + " dazu Aufbau, Code und DDL der neuen und geänderten Objekte. Alles andere steht unverändert in der"
+                + " vollen Claude-Info. Erstellt von Oracle_Developer; gelesen wurde nur das Data Dictionary. Die"
+                + " Markdown-Datei ist maßgeblich; das PDF gleichen Namens zeigt denselben Inhalt.");
+        task();
+        InfoDoc sink = new InfoDoc(doc.getTitle(), doc.getSubtitle(), doc.getCreatedAt());
+        Set<String> keep = focus;
+        // erster Durchgang ohne Filter: alle Hinweise
+        focus = null;
+        environment(sink);
+        rights(sink);
+        objects(sink);
+        tables(sink);
+        relations(sink);
+        code(sink);
+        spatial(sink);
+        text(sink);
+        ddl(sink);
+        conventions();
+        unreadable();
+        sortHints();
+        focus = keep;
+        quiet = true;
+        InfoDoc rest = new InfoDoc(doc.getTitle(), doc.getSubtitle(), doc.getCreatedAt());
+        tables(rest);
+        code(rest);
+        ddl(rest);
+        quiet = false;
+        brief(doc);
+        for (InfoDoc.Node n : rest.getNodes()) {
+            add(doc, n);
         }
     }
 
@@ -265,9 +357,40 @@ public final class InfoComposer {
         if (tokens > 0) {
             f.add(new String[] {"Umfang", "ca. " + ReportBuilder.count(tokens) + " Tokens (Markdown)"});
         }
+        if (delta != null) {
+            f.add(new String[] {"Vergleich", "Claude-Info vom " + delta.getBefore().when() + " · " + delta.summary()});
+        }
         out.facts(f);
         out.h2(HINTS);
         out.bullets(hints, tones);
+        if (delta != null) {
+            changes(out);
+        }
+    }
+
+    /** Überschrift des Abschnitts mit den Änderungen. */
+    public static String changesHeading(InfoSnapshot before) {
+        return "Seit der Claude-Info vom " + before.when();
+    }
+
+    /** Abschnitt „Seit der Claude-Info vom …“: alles Neue, Geänderte und Entfernte als Tabelle. */
+    private void changes(InfoDoc out) {
+        InfoSnapshot before = delta.getBefore();
+        out.h2(changesHeading(before));
+        out.para("Verglichen mit dem Schnappschuss der Claude-Info vom " + before.when()
+                + (before.getInfoFile().isEmpty() ? "" : " („" + before.getInfoFile() + "“)") + ". Gezählt werden Struktur,"
+                + " Code (Prüfsumme des Quelltexts, auch bei Bodies), Rechte, Quotas, Spatial, Oracle Text und Umgebung –"
+                + " nicht Zeilenzahlen, Statistik, belegter Platz und Stand der Sequenzen. Constraints und Indizes mit"
+                + " Systemnamen (SYS_C…) werden über ihren Inhalt erkannt.", InfoDoc.Tone.MUTED);
+        if (delta.isEmpty()) {
+            out.para("Keine Änderungen an Struktur, Code und Rechten.");
+            return;
+        }
+        List<String[]> rows = new ArrayList<String[]>();
+        for (InfoDelta.Change c : delta.getChanges()) {
+            rows.add(new String[] {c.getKind().label(), c.label(), c.objectName(), c.detail()});
+        }
+        out.table(Arrays.asList("Änderung", "Art", "Objekt", "Was"), rows, null);
     }
 
     private String contents() {
@@ -295,6 +418,9 @@ public final class InfoComposer {
     private final List<Integer> groups = new ArrayList<Integer>();
 
     private void hint(InfoDoc.Tone tone, String text) {
+        if (quiet) {
+            return;
+        }
         hints.add(text);
         tones.add(tone);
         groups.add(group);
@@ -827,15 +953,27 @@ public final class InfoComposer {
         }
         List<String[]> ov = new ArrayList<String[]>();
         for (InfoModel.Table t : m.tables.values()) {
+            if (!shown("TABLE " + t.name)) {
+                continue;
+            }
             InfoModel.Constraint pk = t.primaryKey();
-            ov.add(new String[] {t.name, t.rows == null ? "" : t.rows, String.valueOf(t.columns.size()),
-                pk == null ? "" : pk.columns, oneLine(t.comment)});
+            ov.add(new String[] {t.name + tag("TABLE " + t.name), t.rows == null ? "" : t.rows,
+                String.valueOf(t.columns.size()), pk == null ? "" : pk.columns, oneLine(t.comment)});
         }
-        out.para("Übersicht (Zeilen laut Statistik):");
+        if (ov.isEmpty()) {
+            out.missing("Keine neuen oder geänderten Tabellen.");
+            return;
+        }
+        out.para(focus == null ? "Übersicht (Zeilen laut Statistik):"
+                : "Nur die neuen und geänderten Tabellen (Zeilen laut Statistik):");
         out.table(Arrays.asList("Tabelle", "Zeilen", "Spalten", "Primärschlüssel", "Kommentar"), ov,
                 new boolean[] {false, true, true, false, false});
         for (InfoModel.Table t : m.tables.values()) {
+            if (!shown("TABLE " + t.name)) {
+                continue;
+            }
             out.h2(t.name);
+            mark(out, "TABLE " + t.name);
             out.para(t.comment);
             out.para(tableLine(t), InfoDoc.Tone.MUTED);
             List<String[]> cols = new ArrayList<String[]>();
@@ -1009,6 +1147,12 @@ public final class InfoComposer {
 
     private void code(InfoDoc out) {
         out.h1(CH_CODE);
+        if (focus != null && !anyShown("VIEW ") && !anyShown("MVIEW ") && !anyShown("SEQUENCE ")
+                && !anyShown("SYNONYM ") && !anyShown("TYPE ") && !anyShown("PACKAGE ") && !anyShown("PROCEDURE ")
+                && !anyShown("FUNCTION ") && !anyShown("TRIGGER ") && !anyShown("JOB ") && !anyShown("DBLINK ")) {
+            out.missing("Keine neuen oder geänderten Views, Sequenzen, Typen, PL/SQL-Einheiten, Trigger oder Jobs.");
+            return;
+        }
         views(out);
         mviews(out);
         sequences(out);
@@ -1021,6 +1165,9 @@ public final class InfoComposer {
     }
 
     private void views(InfoDoc out) {
+        if (!anyShown("VIEW ")) {
+            return;
+        }
         out.h2("Views");
         List<String[]> rs = rows(d, "CI:views");
         if (rs.isEmpty()) {
@@ -1029,7 +1176,11 @@ public final class InfoComposer {
         }
         for (String[] r : rs) {
             String name = v(r, 0);
+            if (!shown("VIEW " + name)) {
+                continue;
+            }
             out.h3(name);
+            mark(out, "VIEW " + name);
             out.para(v(r, 1));
             out.para("Spalten: " + columnList(m.otherColumns.get(name)), InfoDoc.Tone.MUTED);
             out.code("sql", "CREATE OR REPLACE VIEW " + name + " AS\n" + rtrim(v(r, 2)) + ";");
@@ -1038,13 +1189,17 @@ public final class InfoComposer {
 
     private void mviews(InfoDoc out) {
         List<String[]> rs = rows(d, "CI:mviews");
-        if (rs.isEmpty()) {
+        if (rs.isEmpty() || !anyShown("MVIEW ")) {
             return;
         }
         out.h2("Materialized Views");
         for (String[] r : rs) {
             String name = v(r, 0);
+            if (!shown("MVIEW " + name)) {
+                continue;
+            }
             out.h3(name);
+            mark(out, "MVIEW " + name);
             out.para("Refresh " + nz(v(r, 1)) + " " + nz(v(r, 2)) + " · Aufbau " + nz(v(r, 3)) + " · zuletzt "
                     + nz(v(r, 4)) + " · " + nz(v(r, 5)) + ("Y".equals(v(r, 6)) ? " · änderbar" : ""), InfoDoc.Tone.MUTED);
             out.para("Spalten: " + columnList(m.otherColumns.get(name)), InfoDoc.Tone.MUTED);
@@ -1058,6 +1213,9 @@ public final class InfoComposer {
     }
 
     private void sequences(InfoDoc out) {
+        if (!anyShown("SEQUENCE ")) {
+            return;
+        }
         out.h2("Sequenzen");
         int helpers = 0;
         for (String n : m.sequences.keySet()) {
@@ -1077,10 +1235,10 @@ public final class InfoComposer {
         }
         List<String[]> sr = new ArrayList<String[]>();
         for (InfoModel.Sequence s : m.sequences.values()) {
-            if (spatialHelper(s.name)) {
+            if (spatialHelper(s.name) || !shown("SEQUENCE " + s.name)) {
                 continue;
             }
-            sr.add(new String[] {s.name, s.last, s.inc, "0".equals(s.cache) ? "NOCACHE" : s.cache,
+            sr.add(new String[] {s.name + tag("SEQUENCE " + s.name), s.last, s.inc, "0".equals(s.cache) ? "NOCACHE" : s.cache,
                 s.min + " … " + (bigMax(s.max) ? "Standard" : s.max), "Y".equals(s.cycle) ? "ja" : "nein",
                 s.usedBy == null ? "" : s.usedBy});
         }
@@ -1091,10 +1249,13 @@ public final class InfoComposer {
     private void synonyms(InfoDoc out) {
         List<String[]> sy = new ArrayList<String[]>();
         for (String[] r : rows(d, "CI:synonyms")) {
-            sy.add(new String[] {v(r, 1), v(r, 2) + "." + v(r, 3) + (v(r, 4) == null ? "" : "@" + v(r, 4))});
+            if (shown("SYNONYM " + v(r, 1))) {
+                sy.add(new String[] {v(r, 1) + tag("SYNONYM " + v(r, 1)), v(r, 2) + "." + v(r, 3)
+                    + (v(r, 4) == null ? "" : "@" + v(r, 4))});
+            }
         }
         List<String[]> ps = new ArrayList<String[]>();
-        for (String[] r : rows(d, "CI:pubsyn")) {
+        for (String[] r : focus != null ? new ArrayList<String[]>() : rows(d, "CI:pubsyn")) {
             ps.add(new String[] {"PUBLIC." + v(r, 1), v(r, 2) + "." + v(r, 3)});
         }
         if (sy.isEmpty() && ps.isEmpty()) {
@@ -1111,14 +1272,20 @@ public final class InfoComposer {
     }
 
     private void types(InfoDoc out) {
-        List<String[]> rs = rows(d, "CI:types");
+        List<String[]> rs = new ArrayList<String[]>();
+        for (String[] r : rows(d, "CI:types")) {
+            if (shown("TYPE " + v(r, 0))) {
+                rs.add(r);
+            }
+        }
         if (rs.isEmpty()) {
             return;
         }
         out.h2("Typen");
         List<String[]> tr = new ArrayList<String[]>();
         for (String[] r : rs) {
-            tr.add(new String[] {v(r, 0), v(r, 1), v(r, 2), v(r, 3), v(r, 6) == null ? "" : v(r, 6)});
+            tr.add(new String[] {v(r, 0) + tag("TYPE " + v(r, 0)), v(r, 1), v(r, 2), v(r, 3),
+                v(r, 6) == null ? "" : v(r, 6)});
         }
         out.table(Arrays.asList("Typ", "Art", "Attribute", "Methoden", "Obertyp"), tr,
                 new boolean[] {false, false, true, true, false});
@@ -1126,6 +1293,7 @@ public final class InfoComposer {
             String spec = m.source.get("TYPE " + v(r, 0));
             if (spec != null) {
                 out.h3(v(r, 0));
+                mark(out, "TYPE " + v(r, 0));
                 out.code("sql", "CREATE OR REPLACE " + rtrim(spec) + "\n/");
                 body(out, "TYPE BODY", v(r, 0));
             }
@@ -1133,6 +1301,9 @@ public final class InfoComposer {
     }
 
     private void plsql(InfoDoc out) {
+        if (!anyShown("PACKAGE ") && !anyShown("PROCEDURE ") && !anyShown("FUNCTION ")) {
+            return;
+        }
         out.h2("PL/SQL");
         Map<String, String[]> units = new TreeMap<String, String[]>();
         Set<String> invalid = new HashSet<String>();
@@ -1148,6 +1319,9 @@ public final class InfoComposer {
                 continue;
             }
             String base = type.replace(" BODY", "");
+            if (!shown(base + " " + name)) {
+                continue;
+            }
             String[] u = units.computeIfAbsent(base + " " + name, k -> new String[] {name, label(base), "", "", ""});
             if (type.endsWith("BODY")) {
                 u[3] = String.valueOf(e.getValue());
@@ -1162,6 +1336,13 @@ public final class InfoComposer {
             out.missing(failText("CI:srclines", "Keine Packages, Prozeduren oder Funktionen."));
             return;
         }
+        for (Map.Entry<String, String[]> e : units.entrySet()) {
+            String mk = tag(e.getKey()).trim();
+            if (!mk.isEmpty()) {
+                String[] u = e.getValue();
+                u[4] = u[4].isEmpty() ? mk.substring(1, mk.length() - 1) : u[4] + ", " + mk.substring(1, mk.length() - 1);
+            }
+        }
         out.table(Arrays.asList("Einheit", "Art", "Zeilen Spezifikation", "Zeilen Body", "Status"),
                 new ArrayList<String[]>(units.values()), new boolean[] {false, false, true, true, false});
         for (String[] u : units.values()) {
@@ -1169,13 +1350,20 @@ public final class InfoComposer {
                 continue;
             }
             out.h3("Package " + u[0]);
+            mark(out, "PACKAGE " + u[0]);
             String spec = m.source.get("PACKAGE " + u[0]);
             if (spec != null) {
                 out.code("sql", "CREATE OR REPLACE " + rtrim(spec) + "\n/");
             }
             body(out, "PACKAGE BODY", u[0]);
         }
-        List<String> sigs = signatures();
+        List<String> sigs = new ArrayList<String>();
+        for (String sig : signatures()) {
+            String unit = sig.replaceAll("^(PROCEDURE|FUNCTION) ([^ (;]+).*$", "$1 $2");
+            if (shown(unit)) {
+                sigs.add(sig);
+            }
+        }
         if (!sigs.isEmpty()) {
             out.h3("Prozeduren und Funktionen");
             out.code("sql", String.join("\n", sigs));
@@ -1252,12 +1440,16 @@ public final class InfoComposer {
     }
 
     private void triggers(InfoDoc out) {
-        if (m.triggers.isEmpty()) {
+        if (m.triggers.isEmpty() || !anyShown("TRIGGER ")) {
             return;
         }
         out.h2("Trigger");
         for (InfoModel.Trigger g : m.triggers) {
+            if (!shown("TRIGGER " + g.name)) {
+                continue;
+            }
             out.h3(g.name + (g.table == null ? "" : " (" + g.table + ")"));
+            mark(out, "TRIGGER " + g.name);
             out.para(nz(g.type) + " · " + nz(g.event) + " · " + nz(g.baseType) + " · " + nz(g.status)
                     + (g.when == null ? "" : " · WHEN " + g.when)
                     + (geoRasterTrigger(g.name) ? " · von GeoRaster angelegt (DML-Trigger der Rastertabelle)" : ""),
@@ -1274,28 +1466,38 @@ public final class InfoComposer {
     }
 
     private void jobs(InfoDoc out) {
-        List<String[]> rs = rows(d, "CI:jobs");
+        List<String[]> rs = new ArrayList<String[]>();
+        for (String[] r : rows(d, "CI:jobs")) {
+            if (shown("JOB " + v(r, 0))) {
+                rs.add(r);
+            }
+        }
         if (rs.isEmpty()) {
             return;
         }
         out.h2("Scheduler-Jobs");
         List<String[]> jr = new ArrayList<String[]>();
         for (String[] r : rs) {
-            jr.add(new String[] {v(r, 0), v(r, 1), yes(v(r, 2)), v(r, 3),
+            jr.add(new String[] {v(r, 0) + tag("JOB " + v(r, 0)), v(r, 1), yes(v(r, 2)), v(r, 3),
                 v(r, 4) != null ? v(r, 4) : v(r, 5), v(r, 6), v(r, 8)});
         }
         out.table(Arrays.asList("Job", "Art", "aktiv", "Zustand", "Zeitplan", "nächster Lauf", "Aktion"), jr, null);
     }
 
     private void links(InfoDoc out) {
-        List<String[]> rs = rows(d, "CI:dblinks");
+        List<String[]> rs = new ArrayList<String[]>();
+        for (String[] r : rows(d, "CI:dblinks")) {
+            if (shown("DBLINK " + v(r, 0))) {
+                rs.add(r);
+            }
+        }
         if (rs.isEmpty()) {
             return;
         }
         out.h2("Datenbank-Links");
         List<String[]> lr = new ArrayList<String[]>();
         for (String[] r : rs) {
-            lr.add(new String[] {v(r, 0), v(r, 1), v(r, 2), v(r, 3)});
+            lr.add(new String[] {v(r, 0) + tag("DBLINK " + v(r, 0)), v(r, 1), v(r, 2), v(r, 3)});
         }
         out.table(Arrays.asList("Link", "Benutzer", "Ziel", "angelegt"), lr, null);
     }
@@ -1594,11 +1796,18 @@ public final class InfoComposer {
         if (d.getDdlProblem() != null) {
             out.missing(d.getDdlProblem());
         }
-        if (!d.getTableDdl().isEmpty()) {
+        boolean anyTable = false;
+        for (String table : d.getTableDdl().keySet()) {
+            anyTable |= shown("TABLE " + table);
+        }
+        if (anyTable) {
             out.h2("Tabellen");
         }
         for (Map.Entry<String, InfoReader.Result> e : d.getTableDdl().entrySet()) {
             String table = e.getKey();
+            if (!shown("TABLE " + table)) {
+                continue;
+            }
             out.h3(table);
             InfoReader.Result r = e.getValue();
             if (!r.ok()) {
@@ -1624,13 +1833,13 @@ public final class InfoComposer {
         }
         boolean own = false;
         for (String n : m.sequences.keySet()) {
-            own |= !spatialHelper(n);
+            own |= !spatialHelper(n) && shown("SEQUENCE " + n);
         }
         if (own) {
             out.h2("Sequenzen");
             StringBuilder sb = new StringBuilder();
             for (InfoModel.Sequence s : m.sequences.values()) {
-                if (spatialHelper(s.name)) {
+                if (spatialHelper(s.name) || !shown("SEQUENCE " + s.name)) {
                     continue;
                 }
                 if (s.name.startsWith("ISEQ$$")) {

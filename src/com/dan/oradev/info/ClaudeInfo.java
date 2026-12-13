@@ -16,7 +16,9 @@ import java.awt.Window;
 import java.io.File;
 import java.io.IOException;
 import java.text.SimpleDateFormat;
+import java.util.Collections;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -47,6 +49,19 @@ public final class ClaudeInfo {
         String setting(String key, String def);
 
         void putSetting(String key, String value);
+
+        /** Ein DBA-Profil auf derselben Datenbank wie das Profil, als {Id, Name}; {@code null}, wenn keins. */
+        default String[] dbaProfile(String profileId) {
+            return null;
+        }
+
+        /**
+         * Legt ein Worksheet mit dem Skript an, gebunden an {@code profileId} ({@code null}: ohne Verbindung);
+         * ausgeführt wird nichts. Liefert den Namen des Worksheets.
+         */
+        default String toWorksheet(String profileId, String sql) {
+            return null;
+        }
     }
 
     /** Ergebnis eines Laufs (für Statuszeile und Tests). */
@@ -58,6 +73,9 @@ public final class ClaudeInfo {
         private final String error;
         private final InfoDoc doc;
         private final InfoReader.Data data;
+        private InfoDelta delta;
+        private File snapshot;
+        private String snapshotError;
 
         Done(File pdf, File markdown, int pages, long tokens, String error, InfoDoc doc, InfoReader.Data data) {
             this.pdf = pdf;
@@ -68,6 +86,12 @@ public final class ClaudeInfo {
             this.doc = doc;
             this.data = data;
         }
+
+        /** Vergleich mit der gewählten früheren Claude-Info oder {@code null}. */
+        public InfoDelta getDelta() { return delta; }
+        /** Gespeicherter Schnappschuss dieses Laufs oder {@code null}. */
+        public File getSnapshot() { return snapshot; }
+        public String getSnapshotError() { return snapshotError; }
 
         public File getPdf() { return pdf; }
         public File getMarkdown() { return markdown; }
@@ -90,6 +114,7 @@ public final class ClaudeInfo {
     private final Runners runners;
     private final Host host;
     private Function<ClaudeInfoDialog, ClaudeInfoDialog.Choice> asker = ClaudeInfoDialog::ask;
+    private Function<GrantDialog, GrantDialog.Choice> grantAsker = GrantDialog::ask;
     private Consumer<Done> doneListener;
     private boolean openFiles = true;
     private volatile boolean busy;
@@ -106,6 +131,11 @@ public final class ClaudeInfo {
     /** Ersetzt das Zeigen des Dialogs (Tests füllen ihn und drücken „Erstellen“). */
     public void setAsker(Function<ClaudeInfoDialog, ClaudeInfoDialog.Choice> asker) {
         this.asker = asker == null ? ClaudeInfoDialog::ask : asker;
+    }
+
+    /** Ersetzt das Zeigen des GRANT-Dialogs (Tests). */
+    public void setGrantAsker(Function<GrantDialog, GrantDialog.Choice> asker) {
+        this.grantAsker = asker == null ? GrantDialog::ask : asker;
     }
 
     /** Wird nach jedem Lauf auf dem EDT gerufen. */
@@ -187,7 +217,8 @@ public final class ClaudeInfo {
                 host.setting(KEY_TASK + key, ""), "1".equals(host.setting(KEY_BODIES, "0")),
                 "1".equals(host.setting(KEY_SAMPLES, "0")), dir, "Claude-Info " + schema + " " + stamp,
                 !"0".equals(host.setting(KEY_OPEN, "1")));
-        ClaudeInfoDialog dialog = new ClaudeInfoDialog(host.window(), schema, own, counts, start);
+        ClaudeInfoDialog dialog = new ClaudeInfoDialog(host.window(), schema, own, counts, start,
+                snapshots(p.getId(), schema));
         ClaudeInfoDialog.Choice c = asker.apply(dialog);
         if (c == null) {
             host.status("Claude-Info " + schema + ": abgebrochen");
@@ -202,7 +233,24 @@ public final class ClaudeInfo {
         final InfoOptions opt = new InfoOptions(schema, own).setBodies(c.isBodies()).setSamples(c.isSamples())
                 .setProject(c.getProject()).setTask(c.getTask()).setProfileName(p.getName())
                 .setConnection(connection(p)).setCreatedAt(System.currentTimeMillis());
+        if (c.getBaseline() != null) {
+            try {
+                opt.setBaseline(InfoSnapshot.read(c.getBaseline().getFile())).setChangesOnly(c.isChangesOnly());
+            } catch (IOException | RuntimeException ex) {
+                host.hint("Früherer Schnappschuss nicht lesbar (" + ex.getMessage() + ") – Claude-Info ohne Vergleich.");
+            }
+        }
         read(p.getId(), runner, opt, c);
+    }
+
+    /** Frühere Schnappschüsse eines Profils und Schemas, neueste zuerst; leer, wenn keine oder nicht lesbar. */
+    static List<InfoSnapshot.Ref> snapshots(String profileId, String schema) {
+        try {
+            return InfoSnapshot.list(InfoSnapshot.dir(profileId, schema));
+        } catch (RuntimeException ex) {
+            AppLog.warn("Claude-Info: Schnappschüsse nicht lesbar: " + ex.getMessage());
+            return Collections.emptyList();
+        }
     }
 
     private void read(String profileId, SqlRunner runner, final InfoOptions opt, final ClaudeInfoDialog.Choice c) {
@@ -216,7 +264,7 @@ public final class ClaudeInfo {
                 false, new SqlRunner.WorkCallback<InfoReader.Data>() {
                     @Override
                     public void done(InfoReader.Data data) {
-                        write(data, opt, c);
+                        write(profileId, data, opt, c);
                     }
 
                     @Override
@@ -238,7 +286,8 @@ public final class ClaudeInfo {
                 });
     }
 
-    private void write(final InfoReader.Data data, final InfoOptions opt, final ClaudeInfoDialog.Choice c) {
+    private void write(final String profileId, final InfoReader.Data data, final InfoOptions opt,
+            final ClaudeInfoDialog.Choice c) {
         final String who = "Claude-Info " + opt.getOwner();
         host.status(who + ": schreibe PDF und Markdown …");
         final PrintColors colors = ReportExport.colors();
@@ -252,6 +301,16 @@ public final class ClaudeInfo {
                 InfoMarkdown.write(doc, c.getMarkdown());
                 InfoPdf.Result r = InfoPdf.write(doc, colors, c.getPdf());
                 done = new Done(c.getPdf(), c.getMarkdown(), r.getPages(), tokens, null, doc, data);
+                InfoSnapshot now = InfoSnapshot.of(data, opt, c.getMarkdown().getName());
+                if (opt.getBaseline() != null) {
+                    done.delta = InfoDelta.compare(opt.getBaseline(), now);
+                }
+                try {
+                    done.snapshot = now.save(InfoSnapshot.dir(profileId, opt.getOwner()));
+                } catch (IOException | RuntimeException ex) {
+                    AppLog.warn("Claude-Info: Schnappschuss nicht gespeichert: " + ex);
+                    done.snapshotError = ex.getMessage() == null ? ex.toString() : ex.getMessage();
+                }
             } catch (IOException | RuntimeException ex) {
                 AppLog.warn("Claude-Info nicht geschrieben: " + ex);
                 done = new Done(c.getPdf(), c.getMarkdown(), 0, 0, ex.getMessage() == null ? ex.toString()
@@ -272,7 +331,11 @@ public final class ClaudeInfo {
         } else {
             host.status("Claude-Info gespeichert: " + done.getPdf().getName() + " und .md (" + done.getPages()
                     + (done.getPages() == 1 ? " Seite" : " Seiten") + ", ca. " + ReportBuilder.count(done.getTokens())
-                    + " Tokens) in " + done.getPdf().getParent());
+                    + " Tokens) in " + done.getPdf().getParent()
+                    + (done.getDelta() == null ? "" : " · seit " + done.getDelta().getBefore().when() + ": "
+                    + done.getDelta().summary())
+                    + (done.getSnapshotError() == null ? "" : " · Schnappschuss nicht gespeichert: "
+                    + done.getSnapshotError()));
             if (open && openFiles) {
                 openFile(done.getPdf());
             }
@@ -280,6 +343,68 @@ public final class ClaudeInfo {
         if (doneListener != null) {
             doneListener.accept(done);
         }
+    }
+
+    // ------------------------------------------------------------------ GRANT-Skript
+
+    /**
+     * „GRANT-Skript …“: liest die Rechte des Schemas, fragt mit dem {@link GrantDialog} und legt das Skript in ein
+     * Worksheet – mit einem DBA-Profil auf derselben Datenbank, sonst ohne Verbindung. Ausgeführt wird nichts.
+     *
+     * @param owner das Schema; {@code null} nimmt das Schema der Anmeldung
+     */
+    public void grantScript(final String profileId, String owner) {
+        final OraSession session = manager.getSession(profileId);
+        final SqlRunner runner = runners.runner(profileId);
+        if (session == null || runner == null) {
+            host.hint("Nicht verbunden: Erst die Verbindung öffnen, dann „GRANT-Skript …“");
+            return;
+        }
+        final String user = session.getProfile().getUser().toUpperCase(Locale.ROOT);
+        String current = session.getCurrentSchema().isEmpty() ? user : session.getCurrentSchema();
+        final String schema = owner == null || owner.isEmpty() ? current : owner;
+        final boolean own = schema.equalsIgnoreCase(current) || schema.equalsIgnoreCase(user);
+        final InfoOptions opt = new InfoOptions(schema, own).setProfileName(session.getProfile().getName())
+                .setConnection(connection(session.getProfile()));
+        host.status("GRANT-Skript " + schema + ": lese die Rechte …");
+        runner.work((con, watch) -> InfoReader.readRights(new JdbcSource(con, watch), opt), false,
+                new SqlRunner.WorkCallback<InfoReader.Data>() {
+                    @Override
+                    public void done(InfoReader.Data data) {
+                        askGrant(profileId, data, opt, user);
+                    }
+
+                    @Override
+                    public void failed(OraError error) {
+                        host.hint("GRANT-Skript " + schema + ": Rechte nicht lesbar: " + error.firstLine());
+                    }
+                });
+    }
+
+    private void askGrant(String profileId, InfoReader.Data data, InfoOptions opt, String reader) {
+        GrantScript g = GrantScript.of(data, opt, reader);
+        String[] dba = host.dbaProfile(profileId);
+        GrantDialog dialog = new GrantDialog(host.window(), g, dba == null ? null : dba[1]);
+        GrantDialog.Choice c = grantAsker.apply(dialog);
+        if (c == null) {
+            host.status("GRANT-Skript " + opt.getOwner() + ": abgebrochen");
+            return;
+        }
+        String sql = g.script(c.getItems(), c.isRevoke(), System.currentTimeMillis());
+        lastGrant = sql;
+        String sheet = host.toWorksheet(dba == null ? null : dba[0], sql);
+        int n = c.getItems().size();
+        host.status("GRANT-Skript für " + opt.getOwner() + " (" + n + (n == 1 ? " Recht" : " Rechte")
+                + (c.isRevoke() ? ", dazu „Optional zurücknehmen“" : "") + ") steht in " + (sheet == null ? "einem Worksheet"
+                : sheet) + (dba == null ? " ohne Verbindung – als DBA verbinden" : " mit der Verbindung " + dba[1])
+                + ". Es läuft erst, wenn du es ausführst.");
+    }
+
+    private volatile String lastGrant;
+
+    /** Text des zuletzt erzeugten GRANT-Skripts (Tests). */
+    public String getLastGrant() {
+        return lastGrant;
     }
 
     private void openFile(File f) {

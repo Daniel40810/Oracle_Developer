@@ -166,6 +166,40 @@ public final class InfoReader {
         return r.data;
     }
 
+    /**
+     * Liest nur, was das GRANT-Skript braucht: Umgebung (Container, installierte Komponenten), Benutzer, System- und
+     * Rollenrechte, Objektrechte, Quotas, Directories, aufrufbare Pakete – dazu immer Rechte und Rollen der Sitzung
+     * (der angemeldete Benutzer, für die Rechte von Oracle_Developer selbst).
+     */
+    public static Data readRights(InfoSource src, InfoOptions opt) throws SQLException {
+        InfoReader r = new InfoReader(src, opt, null, null);
+        long t0 = System.currentTimeMillis();
+        String owner = opt.getOwner();
+        r.run(InfoSql.env());
+        r.run(InfoSql.registry());
+        r.run(InfoSql.sessionPrivs());
+        r.run(InfoSql.sessionRoles());
+        r.run(InfoSql.directories());
+        if (opt.isOwn()) {
+            r.run(InfoSql.userOwn());
+            r.run(InfoSql.sysPrivs());
+            r.run(InfoSql.roles());
+            r.run(InfoSql.privsReceived());
+            r.run(InfoSql.quotas());
+            r.run(InfoSql.packages());
+        } else {
+            if (!r.run(InfoSql.userForeign(owner)).ok()) {
+                r.run(InfoSql.userForeignAll(owner));
+            }
+            r.run(InfoSql.sysPrivsForeign(owner));
+            r.run(InfoSql.rolesForeign(owner));
+            r.run(InfoSql.privsReceivedForeign(owner));
+            r.run(InfoSql.quotasForeign(owner));
+        }
+        r.data.millis = System.currentTimeMillis() - t0;
+        return r.data;
+    }
+
     // ------------------------------------------------------------------ Ablauf
 
     private void readAll() throws SQLException {

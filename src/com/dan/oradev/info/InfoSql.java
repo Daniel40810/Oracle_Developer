@@ -444,8 +444,14 @@ public final class InfoSql {
                 + ownerIs(own, "owner", owner) + " ORDER BY type_name";
     }
 
+    /**
+     * Zeilen je Einheit und eine Prüfsumme des Quelltexts, in der Datenbank gebildet (ORA_HASH je Zeile mit der
+     * Zeilennummer als Startwert, summiert): So erkennt der Vergleich zweier Claude-Infos geänderten Code auch bei
+     * Bodies, deren Text nicht gelesen wird – ohne den Text zu übertragen.
+     */
     public static String sourceLines(String owner, boolean own) {
-        return "/* CI:srclines */ SELECT name, type, " + num("COUNT(*)") + " FROM " + view(own, "source") + " WHERE "
+        return "/* CI:srclines */ SELECT name, type, " + num("COUNT(*)") + ", "
+                + num("SUM(ORA_HASH(text, 4294967295, line))") + " FROM " + view(own, "source") + " WHERE "
                 + ownerIs(own, "owner", owner) + " AND name NOT LIKE 'BIN$%' GROUP BY name, type ORDER BY type, name";
     }
 
