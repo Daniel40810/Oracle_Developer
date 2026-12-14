@@ -80,6 +80,12 @@ public final class PdfReport {
     static final float SQL_LEAD = 10.2f;
     static final float MSG_SIZE = 8.4f;
     static final float MSG_LEAD = 10.6f;
+    /** Zeilennummern im Listing. */
+    static final float NUM_SIZE = 7f;
+    /** Ab diesem Anteil umbrochener Codezeilen setzt „automatisch“ ein Listing quer (mehr als jede zehnte). */
+    static final int WRAP_SHARE = 10;
+    /** Graues Band hinter den Zeilennummern. */
+    static final Color GUTTER = new Color(0xE9ECF0);
 
     private final Report report;
     private final PrintColors c;
@@ -94,6 +100,10 @@ public final class PdfReport {
     private float y;
     private final Map<String, PdfDoc.Target> targets = new HashMap<String, PdfDoc.Target>();
     private PdfDoc.Outline chapterOutline;
+    /** Listing: Lesezeichen der letzten Zwischenüberschrift (Anweisungen hängen darunter). */
+    private PdfDoc.Outline captionOutline;
+    /** Listing: Stellen der Zeilennummern. */
+    private final int digits;
 
     private PdfReport(Report report, PrintColors colors, Orientation o) {
         this.report = report;
@@ -104,6 +114,7 @@ public final class PdfReport {
         this.left = MARGIN;
         this.right = pw - MARGIN;
         this.width = right - left;
+        this.digits = report.isListing() ? gutterDigits(report) : 0;
     }
 
     /** Setzt den Bericht und liefert das fertige Dokument (noch nicht geschrieben). */
@@ -135,6 +146,9 @@ public final class PdfReport {
 
     /** {@code true}, wenn eine Tabelle des Berichts im Hochformat nicht ohne Kürzen in die Breite passt. */
     public static boolean needsLandscape(Report report) {
+        if (report.isListing()) {
+            return listingNeedsLandscape(report);
+        }
         float portrait = PdfDoc.A4_SHORT - 2 * MARGIN;
         for (Report.Table t : report.tables()) {
             float[] nat = naturalWidths(t.getColumns(), t.getRows());
@@ -163,7 +177,9 @@ public final class PdfReport {
             } else {
                 chapterOutline = null;
             }
-            for (Report.Entry e : ch.getEntries()) {
+            List<Report.Entry> entries = ch.getEntries();
+            for (int i = 0; i < entries.size(); i++) {
+                Report.Entry e = entries.get(i);
                 switch (e.getType()) {
                     case CAPTION:
                         caption(e);
@@ -171,14 +187,28 @@ public final class PdfReport {
                     case NOTE:
                         note(e);
                         break;
+                    case COMMENT:
+                        listingComment(e, i + 1 < entries.size() ? entries.get(i + 1) : null);
+                        break;
+                    case CODE:
+                        listingCode(e);
+                        break;
                     default:
-                        statement(e);
+                        if (report.isListing()) {
+                            listingStatement(e);
+                        } else {
+                            statement(e);
+                        }
                         break;
                 }
             }
         }
         if (report.hasSummary()) {
-            summary();
+            if (report.isListing()) {
+                overview();
+            } else {
+                summary();
+            }
         }
         footers();
     }
@@ -218,8 +248,8 @@ public final class PdfReport {
         page.fillRect(left, top + h, width, 2.4f, PrintColors.GOLD);
         String title = ellipsize(PdfFont.printable(report.getTitle()), PdfFont.BOLD, 19f, width - 150f);
         page.text(PdfFont.BOLD, 19f, left + 16f, top + 33f, title, c.white);
-        page.text(PdfFont.REGULAR, 9f, left + 16f, top + 52f, report.getKind() + " · Bericht aus Oracle_Developer",
-                c.bandSub);
+        page.text(PdfFont.REGULAR, 9f, left + 16f, top + 52f,
+                ellipsize(PdfFont.printable(report.getSubtitle()), PdfFont.REGULAR, 9f, width - 150f), c.bandSub);
         String date = ReportBuilder.timestamp(report.getExportedAt());
         page.textRight(PdfFont.REGULAR, 8f, right - 16f, top + 20f, date.substring(0, Math.min(10, date.length())),
                 c.bandSub);
@@ -248,7 +278,8 @@ public final class PdfReport {
             float rowH = 0;
             List<List<String>> values = new ArrayList<List<String>>();
             for (int k = 0; k < cols && i + k < meta.size(); k++) {
-                List<String> lines = wrap(meta.get(i + k)[1], PdfFont.REGULAR, 9.2f, cw - 14f, 2);
+                // im Listing darf die Zählung der Anweisungen drei Zeilen haben
+                List<String> lines = wrap(meta.get(i + k)[1], PdfFont.REGULAR, 9.2f, cw - 14f, report.isListing() ? 3 : 2);
                 values.add(lines);
                 rowH = Math.max(rowH, 12f + lines.size() * 11.5f);
             }
@@ -307,7 +338,11 @@ public final class PdfReport {
         ensure(18f + lines.size() * 13f + 75f);
         y += 4f;
         PdfDoc.Target t = new PdfDoc.Target(page, y - 4f);
-        outline(PdfFont.printable(e.getText()), t);
+        if (report.isListing()) {
+            captionOutline = doc.addOutline(PdfFont.printable(e.getText()), t);
+        } else {
+            outline(PdfFont.printable(e.getText()), t);
+        }
         for (String line : lines) {
             page.text(PdfFont.BOLD, 10.5f, left, y + 10f, line, c.accentText);
             y += 13f;
@@ -987,6 +1022,225 @@ public final class PdfReport {
         return w;
     }
 
+    // ------------------------------------------------------------------ Listing (Worksheet, PowerShell-Skript)
+
+    /** Stellen der Zeilennummern: so viele wie die größte Nummer, mindestens zwei. */
+    static int gutterDigits(Report report) {
+        int max = 1;
+        for (Report.Chapter ch : report.getChapters()) {
+            for (Report.Entry e : ch.getEntries()) {
+                max = Math.max(max, e.getLine() + Math.max(1, e.getLines()) - 1);
+            }
+        }
+        return Math.max(2, String.valueOf(max).length());
+    }
+
+    /** Linke Kante des Codes im Listing (hinter den Zeilennummern). */
+    static float codeOffset(int digits) {
+        return 8f + digits * PdfFont.MONO.charWidth('0', NUM_SIZE) + 11f;
+    }
+
+    /** Zeichen je Zeile im Listing für eine Satzbreite. */
+    static int listingChars(float width, int digits) {
+        return monoChars(width - codeOffset(digits) - 6f);
+    }
+
+    /**
+     * {@code true}, wenn hoch mehr als jede zehnte Codezeile des Listings umbrochen würde; Zeilen, die nur
+     * Kommentar sind, zählen nicht.
+     */
+    static boolean listingNeedsLandscape(Report report) {
+        int digits = gutterDigits(report);
+        int chars = listingChars(PdfDoc.A4_SHORT - 2 * MARGIN, digits);
+        int total = 0;
+        int longer = 0;
+        for (Report.Chapter ch : report.getChapters()) {
+            for (Report.Entry e : ch.getEntries()) {
+                if (e.getType() != Report.EntryType.STATEMENT && e.getType() != Report.EntryType.COMMENT
+                        && e.getType() != Report.EntryType.CODE) {
+                    continue;
+                }
+                if (e.getType() == Report.EntryType.COMMENT) {
+                    continue;
+                }
+                SqlStyle.Kind[] k = e.getKinds() != null ? e.getKinds() : SqlStyle.classify(e.getSql());
+                SqlStyle.Printed p = SqlStyle.printable(e.getSql(), k);
+                String text = p.getText();
+                int pos = 0;
+                for (String line : text.split("\n", -1)) {
+                    // Zeilen, die nur Kommentar sind, brechen ruhig um und zählen nicht
+                    boolean code = false;
+                    for (int i = 0; i < line.length() && !code; i++) {
+                        code = line.charAt(i) != ' ' && p.getKinds()[pos + i] != SqlStyle.Kind.COMMENT;
+                    }
+                    if (code) {
+                        total++;
+                        if (rtrim(line).length() > chars) {
+                            longer++;
+                        }
+                    }
+                    pos += line.length() + 1;
+                }
+            }
+        }
+        return longer > 0 && longer * WRAP_SHARE > total;
+    }
+
+    private float codeX() {
+        return left + codeOffset(digits);
+    }
+
+    private PdfDoc.Outline listingOutline(String title, PdfDoc.Target t) {
+        return captionOutline != null ? captionOutline.add(title, t) : doc.addOutline(title, t);
+    }
+
+    private CodeLines codeLines(Report.Entry e) {
+        return new CodeLines(e.getSql(), e.getKinds(), e.getLine(), listingChars(width, digits));
+    }
+
+    /** Anweisung im Listing: Plakette mit Nummer, Art und Zeile, darunter der Code mit Zeilennummern. */
+    private void listingStatement(Report.Entry e) {
+        CodeLines code = codeLines(e);
+        int firstLines = code.count() <= 8 ? code.count() : 3;
+        ensure(21f + 10f + firstLines * SQL_LEAD);
+        float headTop = y;
+        PdfDoc.Target target = new PdfDoc.Target(page, Math.max(0f, headTop - 6f));
+        targets.put(e.getId(), target);
+        String label = e.getLabel();
+        float bw = Math.max(18f, PdfFont.BOLD.width(label, 8.2f) + 10f);
+        page.fillRoundRect(left, y, bw, 15f, 3.5f, c.accent);
+        page.text(PdfFont.BOLD, 8.2f, left + (bw - PdfFont.BOLD.width(label, 8.2f)) / 2f, y + 10.7f, label, c.white);
+        float x = left + bw + 8f;
+        listingOutline(label + "  " + firstLine(e.getSql(), 70), target);
+        String verb = PdfFont.printable(e.getVerb());
+        String lines = ReportBuilder.count(e.getLines()) + (e.getLines() == 1 ? " Zeile" : " Zeilen");
+        float lw = PdfFont.REGULAR.width(lines, 8.4f);
+        String art = PdfFont.printable(e.getArt());
+        float aw = PdfFont.BOLD.width(art, 8.4f);
+        float rightBlock = lw + 10f + aw + 10f;
+        verb = ellipsize(verb, PdfFont.BOLD, 9.6f, width - (x - left) - rightBlock - 80f);
+        page.text(PdfFont.BOLD, 9.6f, x, y + 11f, verb, c.text);
+        float vx = x + PdfFont.BOLD.width(verb, 9.6f);
+        page.text(PdfFont.REGULAR, 8.6f, vx + 6f, y + 11f, "·  Zeile " + e.getLine(), c.muted);
+        page.textRight(PdfFont.REGULAR, 8.4f, right, y + 11f, lines, c.muted);
+        float ax = right - lw - 10f;
+        page.textRight(PdfFont.BOLD, 8.4f, ax, y + 11f, art, c.accentText);
+        page.fillRoundRect(ax - aw - 10f, y + 5f, 5f, 5f, 2.5f, c.accentSoft);
+        y += 21f;
+        codeBox(code);
+        y += 13f;
+    }
+
+    /** Kommentarzeilen zwischen den Anweisungen: an ihrer Stelle, mit Zeilennummern, ohne Kasten. */
+    private void listingComment(Report.Entry e, Report.Entry next) {
+        CodeLines code = codeLines(e);
+        float h = code.count() * SQL_LEAD;
+        if (e.isAttached() && next != null && next.getType() == Report.EntryType.STATEMENT) {
+            // nicht allein unten auf der Seite: mit dem Kopf und dem Anfang der Anweisung zusammen
+            int nextLines = Math.min(3, Math.max(1, next.getLines()));
+            ensure(Math.min(h, 6 * SQL_LEAD) + 4f + 21f + 10f + nextLines * SQL_LEAD);
+        } else {
+            ensure(Math.min(h, 3 * SQL_LEAD));
+        }
+        for (int i = 0; i < code.count(); i++) {
+            ensure(SQL_LEAD);
+            codeLine(code, i, false);
+            y += SQL_LEAD;
+        }
+        y += e.isAttached() ? 5f : 10f;
+    }
+
+    /** Code ohne Nummer (Abschnitt eines PowerShell-Skripts). */
+    private void listingCode(Report.Entry e) {
+        CodeLines code = codeLines(e);
+        ensure(10f + Math.min(code.count(), 4) * SQL_LEAD);
+        codeBox(code);
+        y += 14f;
+    }
+
+    /** Kasten wie in der Ausgabe, links ein graues Band mit den Zeilennummern. */
+    private void codeBox(CodeLines code) {
+        float pad = 5f;
+        float gw = codeX() - left - 5f;
+        ensure(pad + SQL_LEAD);
+        boxSlice(pad, gw);
+        y += pad;
+        for (int i = 0; i < code.count(); i++) {
+            boolean last = i == code.count() - 1;
+            if (ensure(SQL_LEAD + (last ? pad : 0f))) {
+                boxSlice(3f, gw);
+                y += 3f;
+            }
+            boxSlice(SQL_LEAD, gw);
+            codeLine(code, i, true);
+            y += SQL_LEAD;
+        }
+        boxSlice(pad, gw);
+        y += pad;
+    }
+
+    private void boxSlice(float h, float gutterWidth) {
+        page.fillRect(left, y, width, h, c.codeBg);
+        page.fillRect(left + 2.2f, y, gutterWidth - 2.2f, h, GUTTER);
+        page.fillRect(left, y, 2.2f, h, c.accentSoft);
+    }
+
+    /** Eine Zeile mit Nummer (bzw. „»“ bei der Fortsetzung) und gefärbtem Code. */
+    private void codeLine(CodeLines code, int i, boolean boxed) {
+        float cw = PdfFont.MONO.charWidth('M', SQL_SIZE);
+        float base = y + 7.7f;
+        float numRight = codeX() - 11f;
+        if (code.number(i) > 0) {
+            page.textRight(PdfFont.MONO, NUM_SIZE, numRight, base, String.valueOf(code.number(i)),
+                    boxed ? c.muted : PrintColors.blend(c.muted, Color.WHITE, 0.2f));
+        } else {
+            page.textRight(PdfFont.MONO, NUM_SIZE, numRight, base, "»", PrintColors.blend(c.muted, Color.WHITE, 0.3f));
+        }
+        float x = codeX() + (code.continued(i) ? 2 * cw : 0f);
+        for (SqlStyle.Run r : code.runs(i)) {
+            PdfFont f = r.getKind() == SqlStyle.Kind.KEYWORD ? PdfFont.MONO_BOLD : PdfFont.MONO;
+            page.text(f, SQL_SIZE, x, base, r.getText(), sqlColor(r.getKind()));
+            x += r.getText().length() * cw;
+        }
+    }
+
+    /** Übersicht am Ende des Listings: je Anweisung Nummer, Zeile, Art und erste Zeile, mit Verweis. */
+    private void overview() {
+        List<Report.Entry> list = report.statements();
+        if (limit() - y < 160f) {
+            newPage();
+        } else {
+            y += 10f;
+        }
+        PdfDoc.Target t = new PdfDoc.Target(page, Math.max(0f, y - 6f));
+        doc.addOutline(report.getOverviewTitle(), t);
+        page.fillRect(left, y, 3f, 17f, PrintColors.GOLD);
+        page.text(PdfFont.BOLD, 13f, left + 10f, y + 13f, report.getOverviewTitle(), c.accentText);
+        y += 26f;
+        for (String line : wrap(report.summaryLine(), PdfFont.REGULAR, 9.6f, width, 2)) {
+            page.text(PdfFont.REGULAR, 9.6f, left, y + 8f, line, c.text);
+            y += 12f;
+        }
+        y += 6f;
+        List<String> headers = java.util.Arrays.asList("Nr", "Zeile", "Art", "Anweisung");
+        List<String[]> rows = new ArrayList<String[]>();
+        PdfDoc.Target[] links = new PdfDoc.Target[list.size()];
+        for (int i = 0; i < list.size(); i++) {
+            Report.Entry e = list.get(i);
+            rows.add(new String[] {e.getLabel(), String.valueOf(e.getLine()), e.getArt(), firstLine(e.getSql(), 160)});
+            links[i] = targets.get(e.getId());
+        }
+        Spec s = new Spec(headers, rows);
+        s.numeric = new boolean[] {true, true, false, false};
+        s.maxLines = 2;
+        s.links = links;
+        s.stretchColumn = 3;
+        drawTable(s);
+        ensure(12f);
+        page.text(PdfFont.ITALIC, 7.4f, left, y + 9f, "Ein Klick auf eine Zeile springt zur Anweisung.", c.muted);
+        y += 14f;
+    }
+
     // ------------------------------------------------------------------ Zusammenfassung
 
     private void summary() {
@@ -1229,6 +1483,82 @@ public final class PdfReport {
             out.remove(out.size() - 1);
         }
         return out;
+    }
+
+    /**
+     * Code des Listings, umbrochen auf eine Zeichenzahl: je Zeile die echte Nummer (0 bei der Fortsetzung)
+     * und die Färbung, die der Builder aus dem ganzen Text gewonnen hat.
+     */
+    static final class CodeLines {
+        private final String text;
+        private final SqlStyle.Kind[] kinds;
+        /** je Zeile: Anfang, Ende, Fortsetzung (0/1), Nummer. */
+        private final List<int[]> lines = new ArrayList<int[]>();
+
+        CodeLines(String code, SqlStyle.Kind[] codeKinds, int firstLine, int chars) {
+            SqlStyle.Kind[] k = codeKinds != null ? codeKinds : SqlStyle.classify(code);
+            SqlStyle.Printed p = SqlStyle.printable(code, k);
+            this.text = p.getText();
+            this.kinds = p.getKinds();
+            int pos = 0;
+            int number = Math.max(1, firstLine);
+            for (String raw : text.split("\n", -1)) {
+                int start = pos;
+                int end = pos + rtrim(raw).length();
+                if (end - start <= chars) {
+                    lines.add(new int[] {start, end, 0, number});
+                } else {
+                    int i = start;
+                    boolean first = true;
+                    while (i < end) {
+                        int room = first ? chars : chars - 2;
+                        int e = Math.min(end, i + room);
+                        if (e < end) {
+                            int sp = text.lastIndexOf(' ', e);
+                            if (sp > i + room / 2) {
+                                e = sp + 1;
+                            }
+                        }
+                        lines.add(new int[] {i, e, first ? 0 : 1, first ? number : 0});
+                        i = e;
+                        first = false;
+                    }
+                }
+                pos += raw.length() + 1;
+                number++;
+            }
+            while (lines.size() > 1) {
+                int[] l = lines.get(lines.size() - 1);
+                if (text.substring(l[0], l[1]).trim().isEmpty()) {
+                    lines.remove(lines.size() - 1);
+                } else {
+                    break;
+                }
+            }
+        }
+
+        int count() {
+            return lines.size();
+        }
+
+        boolean continued(int i) {
+            return lines.get(i)[2] == 1;
+        }
+
+        /** Echte Zeilennummer, 0 bei einer Fortsetzung. */
+        int number(int i) {
+            return lines.get(i)[3];
+        }
+
+        List<SqlStyle.Run> runs(int i) {
+            int[] l = lines.get(i);
+            return SqlStyle.runs(text, kinds, l[0], l[1]);
+        }
+
+        String line(int i) {
+            int[] l = lines.get(i);
+            return text.substring(l[0], l[1]);
+        }
     }
 
     /** SQL, umbrochen auf eine Zeichenzahl, mit der Färbung je Zeichen. */

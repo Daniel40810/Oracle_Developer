@@ -21,7 +21,8 @@ import java.util.function.Function;
 import javax.swing.SwingUtilities;
 
 /**
- * Export der Ausgabe und des Ergebnis-Grids als Bericht (PDF, HTML oder Excel): fragt
+ * Export der Ausgabe, des Ergebnis-Grids (PDF, HTML oder Excel) und eines Worksheets
+ * bzw. PowerShell-Skripts (PDF oder HTML) als Bericht: fragt
  * mit dem {@link ExportDialog}, baut den {@link Report} auf dem EDT und
  * schreibt ihn auf einem eigenen Thread. Ordner, Format, Seitenformat und
  * „öffnen“ merkt er sich in den Einstellungen.
@@ -211,6 +212,50 @@ public final class ReportExport {
         }
     }
 
+    // ------------------------------------------------------------------ Worksheet, PowerShell-Skript
+
+    /** Formate für ein Worksheet: PDF und HTML (Excel hätte hier nichts zu zeigen). */
+    public static final ExportDialog.Format[] LISTING_FORMATS = {ExportDialog.Format.PDF, ExportDialog.Format.HTML};
+
+    /**
+     * Exportiert den Text eines Worksheets oder PowerShell-Skripts als Bericht (PDF oder HTML): gefärbt wie im
+     * Editor, mit Zeilennummern; im Worksheet je Anweisung Nummer und Art. Exportiert wird, was im Editor steht –
+     * die Datei des Worksheets bleibt unberührt.
+     */
+    public void exportListing(ListingBuilder.Source src) {
+        boolean ps = src != null && src.getLanguage() == ListingBuilder.Language.POWERSHELL;
+        if (src == null || src.getText().trim().isEmpty()) {
+            host.hint(ps ? "Das Skript ist leer – nichts zu exportieren." : "Das Worksheet ist leer – nichts zu exportieren.");
+            return;
+        }
+        List<String> scopes = new ArrayList<String>();
+        String whole = src.getLanguage().getWhole();
+        scopes.add(Character.toUpperCase(whole.charAt(0)) + whole.substring(1) + " · "
+                + count(src.lineCount(), "Zeile", "Zeilen"));
+        final int[] sel = src.selectionLines();
+        if (sel != null) {
+            scopes.add("Nur die Markierung · " + (sel[0] == sel[1] ? "Zeile " + sel[0] : "Zeile " + sel[0] + "–" + sel[1]));
+        }
+        String title = src.getFile() != null ? baseName(src.getFile().getName()) : src.getName();
+        String intro = (ps
+                ? "Das PowerShell-Skript als Bericht: gefärbt wie im Editor, mit Zeilennummern, #region-Abschnitte als"
+                        + " Überschriften."
+                : "Das Worksheet als Bericht: SQL gefärbt wie im Editor, mit Zeilennummern, je Anweisung Nummer und Art,"
+                        + " PROMPT als Überschrift, am Ende eine Übersicht.")
+                + " Exportiert wird, was im Editor steht; die Datei bleibt, wie sie ist."
+                + (src.isDirty() ? " Es gibt ungespeicherte Änderungen – sie kommen mit in den Bericht." : "");
+        // eigener Dateiname, damit der Bericht nicht mit dem Export der Ausgabe desselben Worksheets zusammenfällt
+        final ExportDialog.Choice choice = ask(ps ? "Skript exportieren" : "Worksheet exportieren", intro,
+                scopes.toArray(new String[0]), title, LISTING_FORMATS, (ps ? "Skript " : "Worksheet ") + title);
+        if (choice == null) {
+            return;
+        }
+        boolean selectionOnly = sel != null && choice.getScope() == 1;
+        Report r = ListingBuilder.build(choice.getTitle(), src, selectionOnly, System.currentTimeMillis(),
+                colors().accentHex());
+        write(r, choice);
+    }
+
     // ------------------------------------------------------------------ gemeinsam
 
     /** Zeilengrenze je Tabelle für das Format. */
@@ -219,6 +264,11 @@ public final class ReportExport {
     }
 
     private ExportDialog.Choice ask(String heading, String intro, String[] scopes, String title) {
+        return ask(heading, intro, scopes, title, ExportDialog.Format.values(), title);
+    }
+
+    private ExportDialog.Choice ask(String heading, String intro, String[] scopes, String title,
+            ExportDialog.Format[] formats, String fileBase) {
         ExportDialog.Format format = ExportDialog.Format.PDF;
         PdfReport.Orientation orientation = PdfReport.Orientation.AUTO;
         boolean open = true;
@@ -241,9 +291,9 @@ public final class ReportExport {
             }
         }
         String stamp = new SimpleDateFormat("yyyy-MM-dd HHmm", Locale.ROOT).format(new Date());
-        File file = new File(dir, ExportDialog.safeName(title) + " " + stamp + "." + format.getExtension());
+        File file = new File(dir, ExportDialog.safeName(fileBase) + " " + stamp + "." + format.getExtension());
         ExportDialog d = new ExportDialog(host.window(), heading, intro, scopes,
-                new ExportDialog.Choice(title, format, 0, orientation, file, open));
+                new ExportDialog.Choice(title, format, 0, orientation, file, open), formats);
         ExportDialog.Choice c = asker.apply(d);
         if (c != null && settings != null) {
             settings.put(KEY_FORMAT, c.getFormat().name());

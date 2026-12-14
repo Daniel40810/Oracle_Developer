@@ -93,6 +93,14 @@ public final class PsManager {
         return scripts.containsKey(viewId);
     }
 
+    /** Text und Angaben eines Skripts für den Export als Bericht (Text so, wie er im Editor steht). */
+    public static com.dan.oradev.report.ListingBuilder.Source listingSource(PsScript s) {
+        String cs = s.getCharset().displayName() + (s.hasBom() ? " mit BOM" : "");
+        return new com.dan.oradev.report.ListingBuilder.Source(com.dan.oradev.report.ListingBuilder.Language.POWERSHELL,
+                s.getName(), s.getEditor().getText()).file(s.getFile()).dirty(s.isDirty()).charset(cs)
+                .selection(s.getEditor().getSelectionStart(), s.getEditor().getSelectionEnd());
+    }
+
     /** Das Skript, das in der Mitte vorn liegt, oder {@code null}. */
     public PsScript getActive() {
         DockView v = dock.getSelectedView(DockZone.CENTER);

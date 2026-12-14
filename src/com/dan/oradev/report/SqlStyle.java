@@ -1,5 +1,6 @@
 package com.dan.oradev.report;
 
+import com.dan.fcodeeditor.FSyntaxTokenizer;
 import com.dan.fcodeeditor.FToken;
 import com.dan.oradev.editor.OraSqlTokenizer;
 
@@ -30,16 +31,38 @@ public final class SqlStyle {
         public Kind getKind() { return kind; }
     }
 
+    /** Druckbarer Text (WinAnsi, Tabulatoren aufgelöst) mit der Art je Zeichen. */
+    public static final class Printed {
+        private final String text;
+        private final Kind[] kinds;
+
+        Printed(String text, Kind[] kinds) {
+            this.text = text;
+            this.kinds = kinds;
+        }
+
+        public String getText() { return text; }
+        public Kind[] getKinds() { return kinds; }
+    }
+
+    /** Tabulator-Abstand im Listing (Spalten), wie im Editor. */
+    public static final int TAB = 4;
+
     private SqlStyle() { }
 
-    /** Art je Zeichen des Textes. */
+    /** Art je Zeichen des Textes (SQL, Tokenizer des Editors). */
     public static Kind[] classify(String sql) {
-        String s = sql == null ? "" : sql;
+        return classify(sql, new OraSqlTokenizer());
+    }
+
+    /** Art je Zeichen des Textes mit einem beliebigen Tokenizer des Editors (z. B. PowerShell). */
+    public static Kind[] classify(String text, FSyntaxTokenizer tokenizer) {
+        String s = text == null ? "" : text;
         Kind[] kinds = new Kind[s.length()];
         java.util.Arrays.fill(kinds, Kind.PLAIN);
         List<FToken> tokens;
         try {
-            tokens = new OraSqlTokenizer().tokenize(s);
+            tokens = tokenizer.tokenize(s);
         } catch (RuntimeException ex) {
             return kinds;
         }
@@ -88,5 +111,50 @@ public final class SqlStyle {
             i = j;
         }
         return out;
+    }
+
+    /**
+     * Macht Text druckbar und behält die Färbung: jedes Zeichen wird einzeln ersetzt
+     * ({@link PdfFont#printable(String)}), Tabulatoren springen auf die nächste Spalte
+     * im Abstand {@link #TAB}. Zeilenumbrüche bleiben als {@code \n}.
+     */
+    public static Printed printable(String text, Kind[] kinds) {
+        String s = text == null ? "" : text;
+        StringBuilder sb = new StringBuilder(s.length() + 16);
+        List<Kind> out = new ArrayList<Kind>(s.length() + 16);
+        int col = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            Kind k = kinds != null && i < kinds.length && kinds[i] != null ? kinds[i] : Kind.PLAIN;
+            if (ch == '\n') {
+                sb.append('\n');
+                out.add(Kind.PLAIN);
+                col = 0;
+                continue;
+            }
+            if (ch == '\r') {
+                continue;
+            }
+            String p;
+            if (ch == '\t') {
+                int n = TAB - (col % TAB);
+                StringBuilder sp = new StringBuilder();
+                for (int t = 0; t < n; t++) {
+                    sp.append(' ');
+                }
+                p = sp.toString();
+            } else if (Character.isHighSurrogate(ch) && i + 1 < s.length()) {
+                p = "?";
+                i++;
+            } else {
+                p = PdfFont.printable(String.valueOf(ch));
+            }
+            sb.append(p);
+            for (int t = 0; t < p.length(); t++) {
+                out.add(k);
+            }
+            col += p.length();
+        }
+        return new Printed(sb.toString(), out.toArray(new Kind[0]));
     }
 }

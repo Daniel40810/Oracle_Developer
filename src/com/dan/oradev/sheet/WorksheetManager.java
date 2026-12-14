@@ -15,6 +15,7 @@ import com.dan.oradev.dock.DockPane;
 import com.dan.oradev.dock.DockView;
 import com.dan.oradev.dock.DockZone;
 import com.dan.oradev.grid.ResultGrid;
+import com.dan.oradev.report.ListingBuilder;
 import com.dan.oradev.report.ReportExport;
 import com.dan.oradev.report.RunRecord;
 import com.dan.oradev.sql.OraError;
@@ -973,6 +974,26 @@ public final class WorksheetManager {
             return;
         }
         reports.exportOutput(ws.getOutput().getProtocol(), ws.getName(), ws.getFile());
+    }
+
+    /**
+     * Exportiert das aktive Worksheet als Bericht (PDF oder HTML, Strg+Alt+P): SQL gefärbt wie im Editor, mit
+     * Zeilennummern; ganz oder nur die markierten Zeilen. Gespeichert wird dabei nichts, die Datei bleibt unberührt.
+     */
+    public void exportWorksheet() {
+        Worksheet ws = requireSheet();
+        if (ws != null) {
+            reports.exportListing(listingSource(ws));
+        }
+    }
+
+    /** Text und Angaben eines Worksheets für den Export (Text so, wie er im Editor steht). */
+    public ListingBuilder.Source listingSource(Worksheet ws) {
+        OraSession s = ws.getProfileId() == null ? null : manager.getSession(ws.getProfileId());
+        String conn = s == null ? "nicht verbunden" : s.getProfile().getName() + " · " + s.getProfile().shortLabel();
+        return new ListingBuilder.Source(ListingBuilder.Language.SQL, ws.getName(), ws.getEditor().getText())
+                .file(ws.getFile()).dirty(ws.isDirty()).connection(conn).charset(ws.getCharset().displayName())
+                .selection(ws.getEditor().getSelectionStart(), ws.getEditor().getSelectionEnd());
     }
 
     /** Exportiert das Ergebnis im Grid als Bericht (Knopf „Exportieren …“ im Grid). */

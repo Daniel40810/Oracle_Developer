@@ -33,7 +33,7 @@ Geschrieben in Java 21 mit Swing, auf den eigenen Bibliotheken [**FStyle**](http
 
 | Bereich | Was es kann |
 |---|---|
-| **SQL** | Worksheet mit Hervorhebung, Skriptlauf, Ergebnis seitenweise mit Datenbalken, Historie, Schemabaum, Objektansichten mit Spaltenprofil, Schema-Profil mit Bojenfeld, PL/SQL mit Fehlerliste, Ausgabe und Ergebnis als Bericht (PDF, HTML oder Excel) |
+| **SQL** | Worksheet mit Hervorhebung, Skriptlauf, Ergebnis seitenweise mit Datenbalken, Historie, Schemabaum, Objektansichten mit Spaltenprofil, Schema-Profil mit Bojenfeld, PL/SQL mit Fehlerliste, Ausgabe und Ergebnis als Bericht (PDF, HTML oder Excel), das Worksheet selbst als PDF mit Zeilennummern |
 | **Spatial** | Geometrien im Ergebnis erkannt, Karte mit Ebenen über einem Kachelhintergrund von OpenStreetMap, Auswahl zwischen Tabelle und Karte gekoppelt, zehn Werkzeuge, die SQL erzeugen |
 | **Diagramm** | Jedes Ergebnis in elf Arten von Balken bis Gelände; die Art schlägt das Programm aus den Spalten vor, eine zweite Spalte teilt die Werte in Reihen auf, eine dritte in kleine Bilder mit gemeinsamem Maßstab, ein Datum je Stunde bis Jahr oder als Monat im Jahr und Wochentag; die Datenbank verdichtet und zählt, Auswahl zwischen Tabelle, Diagramm und Karte gekoppelt, das Diagramm als Bild |
 | **Raster** | Rasterdateien als GeoRaster laden, über die Sitzung oder mit GDAL; GeoRaster und Rasterdateien als Ebene auf der Karte, mit Farbverlauf und Schummerung; Katalog der GeoRaster, GDAL-Installationen des Rechners |
@@ -58,8 +58,9 @@ Datei. Die Ausgabe zeigt Rückmeldungen, `DBMS_OUTPUT` und Fehler mit Fundstelle
 - Jedes Worksheet hat seine Verbindung; eine offene Transaktion steht in seiner Kopfzeile, Commit und Rollback
   liegen auf F11 und F12.
 - Die Historie (F8) merkt sich jede Anweisung mit Dauer und Zeilenzahl.
-- **Bericht:** Strg+P schreibt die Ausgabe als PDF, HTML oder Excel, der Knopf „Exportieren …" im Grid das Ergebnis
-  ([Bericht: PDF, HTML, Excel](#bericht-pdf-html-excel)).
+- **Bericht:** Strg+P schreibt die Ausgabe als PDF, HTML oder Excel, der Knopf „Exportieren …" im Grid das Ergebnis,
+  Strg+Alt+P (Knopf „PDF") das Worksheet selbst ([Bericht: PDF, HTML, Excel](#bericht-pdf-html-excel),
+  [Worksheet als PDF](#worksheet-als-pdf)).
 - Verbindungen lassen sich aus einer `tnsnames.ora` übernehmen. Passwörter stehen nie in den Profilen
   ([Wo was liegt](#wo-was-liegt)).
 - Offene Worksheets und Skripte sind beim nächsten Start wieder da. Öffnest du eine Datei, die schon in einem
@@ -91,6 +92,28 @@ merkt sich Format, Seitenformat und ob die Datei danach geöffnet wird.
   kommen als Zahlen (mehr als 15 Stellen als Text), DATE und TIMESTAMP als Excel-Datum (vor 1900 als Text),
   Geometrie als WKT, NULL als leere Zelle; Kopf fixiert, Autofilter, Kopfzeile beim Drucken auf jeder Seite.
 - **Umfang:** Ein Blatt fasst bis 1 048 575 Zeilen, PDF und HTML nehmen 10 000.
+
+#### Worksheet als PDF
+
+<p align="center">
+  <img src="docs/bilder/worksheet_pdf.png" width="920" alt="Erste und letzte Seite eines Worksheets als PDF: Kopf mit Datei, Verbindung und Zählung der Anweisungen, SQL mit Zeilennummern, Übersicht">
+</p>
+
+Speichern (Strg+S) schreibt das Worksheet wie bisher als `.sql`. „Worksheet exportieren …" (Strg+Alt+P, Knopf „PDF"
+neben „Speichern") macht daraus einen Bericht im Aussehen der Ausgabe – als PDF oder HTML, ganz oder nur die
+markierten Zeilen. Exportiert wird, was im Editor steht, auch Ungespeichertes; die Datei bleibt unberührt.
+
+- **Kopf:** Datei, Verbindung des Worksheets, Stand („gespeichert …“ oder „ungespeicherte Änderungen“), Umfang,
+  Anweisungen nach Art („20 Anweisungen · 8 Abfragen · 8 DDL · 4 PL/SQL“), Kodierung.
+- **Text:** je Anweisung die Plakette mit Nummer, Verb, Zeile, Art und Zeilenzahl, darunter der Kasten mit dem SQL,
+  gefärbt wie im Editor, und den echten Zeilennummern. Kommentare zwischen den Anweisungen bleiben an ihrer Stelle,
+  `PROMPT` wird Zwischenüberschrift, `REM` Kommentar. Lange Zeilen brechen mit „»“ um; Tabulatoren springen auf
+  vier Spalten.
+- **Am Ende** ab vier Anweisungen die Übersicht mit Nummer, Zeile, Art und erster Zeile; ein Klick springt hin.
+  Lesezeichen je Überschrift, die Anweisungen darunter.
+- **Seitenformat:** „automatisch“ nimmt Hochformat und wechselt ins Querformat, wenn sonst mehr als jede zehnte
+  Codezeile umbrechen müsste; Zeilen, die nur Kommentar sind, zählen dabei nicht.
+- **PowerShell-Skripte** gehen auf demselben Weg: gefärbt wie im Editor, `#region`-Abschnitte werden Überschriften.
 
 ### Claude-Info für neue Projekte
 
@@ -809,7 +832,7 @@ jeden Befehl über seinen Namen.
 | Strg+Umschalt+R | Raster-Werkzeuge | | Strg+Umschalt+G | Vektor-Werkzeuge |
 | F6 | Ergebnis als Diagramm | | Strg+Umschalt+D | Diagramm-Ansicht |
 | Strg+P | Ausgabe als Bericht (PDF, HTML, Excel) | | Strg+Umschalt+F | Textsuche-Werkbank |
-| Strg+Umschalt+S | Speichern unter | | | |
+| Strg+Umschalt+S | Speichern unter | | Strg+Alt+P | Worksheet als Bericht (PDF, HTML) |
 
 In der Werkbank sucht Enter, Umschalt+Enter beginnt eine neue Zeile im Abfragefeld.
 
@@ -909,6 +932,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase31SmokeTest` | Seit der letzten Claude-Info und GRANT-Skript: Schnappschuss (Spalten, Constraints über den Inhalt, Quelltext mit Prüfsumme, Rechte, Spatial, Text; ohne Zeilenzahlen, Statistik, Sequenzstand), Datei schreiben und lesen, die letzten 20, Vergleich (neu, geändert, entfernt; neue Systemnamen keine Änderung; Spalten neuer Tabellen gezählt), Abschnitt, Marken und Kurzfassung (dieselben Hinweise), Dialog mit Vergleichsauswahl; GRANT: vorhanden / über Rolle / fehlt, Vorbelegung, Skript mit Kopf, Kontrolle und auskommentiertem „Optional zurücknehmen“, fremdes Schema, DBA-Profil, Dialog; Hauptfenster: zwei Läufe mit Vergleich, Worksheet ohne und mit DBA-Verbindung, nichts ausgeführt | 85 |
 | `SnippetSmokeTest` | Schnipsel und Programmsymbol | 36 |
 | `Phase32SmokeTest` | Schnipsel „GeoRaster einrichten“ in der Gruppe „Raster“ (Prüfung und Einschalten, Rastertabelle, RDT; vier Anweisungen als Skript; Gruppe in der Ansicht hinter „Spatial“); Hauptfenster über drei Neustarts: vorderer Reiter je Zone und Gruppe der Ansicht gemerkt, unbekannte Gruppe zurück auf „Alle Schnipsel“ | 14 |
+| `Phase33SmokeTest` | Worksheet als Bericht: Anweisungen mit Nummer, Art und Zeile (auch zwei in einer Zeile, `/` unter DDL und PL/SQL, Kommentar dahinter), Kommentare an ihrer Stelle, PROMPT als Überschrift, REM, nichts geht verloren, Windows-Zeilenenden; Markierung mit echten Nummern; PowerShell mit `#region`; PDF (Kopf, Plaketten, Zeilennummern lückenlos über Seiten, Umbruch mit „»“, Tabulator, WinAnsi, Übersicht mit Verweisen, Lesezeichen unter der Überschrift, hoch/quer/automatisch, Kommentare zählen nicht); HTML; Dialog nur mit PDF und HTML; Hauptfenster mit Strg+Alt+P, Knopf „PDF“, Datei unberührt, Markierung, PowerShell-Skript, leeres Worksheet. Legt Beispiele nach `build/phase33` | 66 |
 
 **Gegen die echte Umgebung** – das Passwort wird abgefragt, Profile mit SYSDBA-Rolle werden abgelehnt:
 
@@ -974,7 +998,7 @@ Alles liegt unter `com.dan.oradev`; Bezeichner sind englisch, Kommentare und Obe
 | `text` | Oracle Text im Schemabaum: Katalogabfragen und Skripte (`TextCatalog`), Daten der Objektansichten, Hinweise zu Abfragen, Extraktions-Policies mit Probe und Umschrift |
 | `text.bench` | Textsuche-Werkbank: Indizes und Masken, SQL und autonome Blöcke, Beispiele, Operator-Leiste, Facetten, Verweise über Fremdschlüssel, Kategorien, Gruppen aus dem Clustering |
 | `plan`, `dba` | Plan-Graph, Cockpit mit Bildern und Verlauf |
-| `report` | Protokoll der Läufe, Bericht aus Protokoll oder Ergebnis, eigener PDF-Schreiber (Standardschriften, WinAnsi, Lesezeichen), Setzen mit Umbruch und Spaltengruppen, HTML-Bericht, eigener Excel-Schreiber (.xlsx), Export-Dialog |
+| `report` | Protokoll der Läufe, Bericht aus Protokoll oder Ergebnis, Listing eines Worksheets oder PowerShell-Skripts, eigener PDF-Schreiber (Standardschriften, WinAnsi, Lesezeichen), Setzen mit Umbruch und Spaltengruppen, HTML-Bericht, eigener Excel-Schreiber (.xlsx), Export-Dialog |
 | `info` | Claude-Info: Abfragen mit Marken, Leser (fehlertolerant, abbrechbar), Modell mit erkanntem Autoinkrement, Aufbau samt Hinweisen und Namensmustern, Markdown-Schreiber, verlustfreier PDF-Setzer, Dialog mit Schätzung und Vergleichsauswahl; Schnappschuss und Vergleich (`InfoSnapshot`, `InfoDelta`); GRANT-Skript mit Dialog (`GrantScript`, `GrantDialog`) |
 | `store` | Ablageorte und Einstellungen |
 

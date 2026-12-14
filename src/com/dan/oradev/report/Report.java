@@ -35,7 +35,11 @@ public final class Report {
         /** Zwischenüberschrift (PROMPT im Skript). */
         CAPTION,
         /** Einzelne Meldung ohne Anweisung (Commit, SET SERVEROUTPUT …). */
-        NOTE
+        NOTE,
+        /** Kommentarzeilen zwischen den Anweisungen eines Worksheets (Listing). */
+        COMMENT,
+        /** Code ohne Nummer, z. B. ein Abschnitt eines PowerShell-Skripts (Listing). */
+        CODE
     }
 
     /**
@@ -126,6 +130,10 @@ public final class Report {
         int errorLine;
         final List<String> errorDetails = new ArrayList<String>();
         String text = "";
+        SqlStyle.Kind[] kinds;
+        String art = "";
+        int lines;
+        boolean attached;
 
         Entry(EntryType type) {
             this.type = type;
@@ -152,6 +160,17 @@ public final class Report {
         public List<String> getErrorDetails() { return errorDetails; }
         /** Text einer Zwischenüberschrift oder Meldung. */
         public String getText() { return text; }
+        /**
+         * Färbung je Zeichen von {@link #getSql()} (nur im Listing, dort aus dem ganzen Text gewonnen);
+         * {@code null}: beim Setzen aus dem SQL selbst bestimmen.
+         */
+        public SqlStyle.Kind[] getKinds() { return kinds; }
+        /** Art der Anweisung im Listing: „Abfrage“, „DDL“, „PL/SQL“ …; leer sonst. */
+        public String getArt() { return art; }
+        /** Zahl der Quelltextzeilen im Listing. */
+        public int getLines() { return lines; }
+        /** Kommentar, der ohne Leerzeile vor der nächsten Anweisung steht (zusammen halten). */
+        public boolean isAttached() { return attached; }
         /** Ton einer Meldung (nur {@link EntryType#NOTE}). */
         public RunListener.Tone getTone() {
             return messages.isEmpty() ? null : messages.get(0).getTone();
@@ -186,6 +205,10 @@ public final class Report {
     int cancelled;
     long millis = -1;
     String accentHex = "#1B5E6B";
+    boolean listing;
+    String subtitle;
+    String listingCounts = "";
+    String overviewTitle = "Zusammenfassung";
 
     public String getTitle() { return title; }
     /** Art des Berichts: „Skriptlauf“, „Ausgabe“, „Ergebnis“. */
@@ -205,6 +228,18 @@ public final class Report {
     public int getCancelled() { return cancelled; }
     /** Gesamtdauer der Läufe; -1, wenn nicht bekannt. */
     public long getMillis() { return millis; }
+
+    /**
+     * {@code true} für ein Listing (Worksheet oder PowerShell-Skript als Bericht): Anweisungen ohne Ausgang,
+     * mit Zeilennummern, Kommentaren und am Ende einer Übersicht statt der Zusammenfassung.
+     */
+    public boolean isListing() { return listing; }
+    /** Zeile unter dem Titel im Band. */
+    public String getSubtitle() {
+        return subtitle != null ? subtitle : kind + " · Bericht aus Oracle_Developer";
+    }
+    /** Überschrift der Tabelle am Ende: „Zusammenfassung“ bzw. „Übersicht“. */
+    public String getOverviewTitle() { return overviewTitle; }
 
     /** Alle Anweisungen über alle Kapitel. */
     public List<Entry> statements() {
@@ -245,6 +280,9 @@ public final class Report {
 
     /** Zusammenfassung in einer Zeile: „7 Anweisungen · 2 Fehler · 1,23 s“. */
     public String summaryLine() {
+        if (listing) {
+            return listingCounts;
+        }
         return millis >= 0 ? countsLine() + " · " + ReportBuilder.duration(millis) : countsLine();
     }
 }

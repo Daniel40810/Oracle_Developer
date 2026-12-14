@@ -11,6 +11,7 @@ import com.dan.ficons.custom.FIconCustomMap;
 import com.dan.ficons.custom.FIconCustomGauge;
 import com.dan.ficons.custom.FIconCustomPlan;
 import com.dan.ficons.custom.FIconCustomPlay;
+import com.dan.ficons.custom.FIconCustomPdf;
 import com.dan.ficons.custom.FIconCustomPlug;
 import com.dan.ficons.custom.FIconCustomPrompt;
 import com.dan.ficons.custom.FIconCustomRaster;
@@ -688,6 +689,9 @@ public final class MainWindow implements ConnectionsView.Actions {
                 sheets.saveAs();
             }
         });
+        neu("sheet.exportSheet", "Datei", "Worksheet exportieren …", "ctrl alt P", this::exportSheet)
+                .hilfe("Das Worksheet (oder PowerShell-Skript) als Bericht: PDF oder HTML, gefärbt wie im Editor, "
+                        + "mit Zeilennummern, je Anweisung Nummer und Art. Speichern bleibt davon unberührt");
         neu("sheet.exportOutput", "Datei", "Ausgabe exportieren …", "ctrl P", () -> {
             openView(WorksheetManager.VIEW_OUTPUT);
             sheets.exportOutput();
@@ -922,6 +926,16 @@ public final class MainWindow implements ConnectionsView.Actions {
     }
 
     // ------------------------------------------------------------------ PowerShell und Schnipsel
+
+    /** Strg+Alt+P: das Worksheet bzw. das PowerShell-Skript vorn als Bericht exportieren. */
+    private void exportSheet() {
+        PsScript ps = psManager.getActive();
+        if (ps != null) {
+            sheets.getReportExport().exportListing(PsManager.listingSource(ps));
+        } else {
+            sheets.exportWorksheet();
+        }
+    }
 
     /** Strg+O: Die Endung entscheidet, ob die Datei als Worksheet oder als PowerShell-Skript aufgeht. */
     private void addPowerShellButton(final ResultGrid grid) {
@@ -1645,6 +1659,7 @@ public final class MainWindow implements ConnectionsView.Actions {
         bar("ps.new", new FIconCustomPrompt(), "PS-Skript");
         bar("sheet.open", new FIconCustomFolder(), "Öffnen");
         bar("sheet.save", FIconType.SAVE, "Speichern");
+        bar("sheet.exportSheet", new FIconCustomPdf(), "PDF");
         commandBar.addDivider();
         bar("run.statement", new FIconCustomPlay(), "Anweisung");
         bar("run.script", new FIconCustomScript(), "Skript");

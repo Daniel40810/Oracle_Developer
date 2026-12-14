@@ -91,7 +91,7 @@ public final class ExportDialog {
 
     private final FDialog dialog;
     private final FTextfield titleField = new FTextfield();
-    private final FComboBox formatBox = new FComboBox(Format.values());
+    private final FComboBox formatBox;
     private final FComboBox scopeBox;
     private final FComboBox orientationBox = new FComboBox(PdfReport.Orientation.values());
     private final FTextfield fileField = new FTextfield();
@@ -114,6 +114,26 @@ public final class ExportDialog {
      * @param start   Vorgaben (Titel, Format, Umfang, Seitenformat, Datei, Öffnen)
      */
     public ExportDialog(Window owner, String heading, String intro, String[] scopes, Choice start) {
+        this(owner, heading, intro, scopes, start, Format.values());
+    }
+
+    /**
+     * Wie oben, mit einer Auswahl der Formate (ein Worksheet gibt es nur als PDF und HTML).
+     *
+     * @param formats die angebotenen Formate; eine Vorgabe außerhalb davon wird zum ersten
+     */
+    public ExportDialog(Window owner, String heading, String intro, String[] scopes, Choice start, Format[] formats) {
+        Format[] offered = formats == null || formats.length == 0 ? Format.values() : formats.clone();
+        formatBox = new FComboBox(offered);
+        boolean known = false;
+        for (Format f : offered) {
+            known |= f == start.getFormat();
+        }
+        if (!known) {
+            File sf = start.getFile();
+            start = new Choice(start.getTitle(), offered[0], start.getScope(), start.getOrientation(),
+                    sf == null ? null : new File(withExtension(sf.getPath(), offered[0])), start.isOpen());
+        }
         dialog = new FDialog(owner, heading, true);
         dialog.setLogoType(FIconType.SAVE);
         scopeBox = new FComboBox(scopes);

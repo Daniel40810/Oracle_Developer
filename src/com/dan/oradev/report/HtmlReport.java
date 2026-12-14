@@ -61,7 +61,7 @@ public final class HtmlReport {
         band();
         meta();
         boolean several = report.getChapters().size() > 1;
-        if (report.hasSummary() && report.getStatements() > 3) {
+        if (report.hasSummary() && report.getStatements() > 3 && !report.isListing()) {
             toc(several);
         }
         for (Report.Chapter ch : report.getChapters()) {
@@ -81,6 +81,16 @@ public final class HtmlReport {
                     case CAPTION:
                         sb.append("<h3 class=\"caption\">").append(esc(e.getText())).append("</h3>\n");
                         break;
+                    case COMMENT:
+                        sb.append("<div class=\"code com").append(e.isAttached() ? " att" : "").append("\">");
+                        code(e);
+                        sb.append("</div>\n");
+                        break;
+                    case CODE:
+                        sb.append("<div class=\"code box\">");
+                        code(e);
+                        sb.append("</div>\n");
+                        break;
                     case NOTE:
                         sb.append("<ul class=\"msgs note\">\n");
                         for (RunRecord.Message m : e.getMessages()) {
@@ -89,14 +99,22 @@ public final class HtmlReport {
                         sb.append("</ul>\n");
                         break;
                     default:
-                        statement(e);
+                        if (report.isListing()) {
+                            listingStatement(e);
+                        } else {
+                            statement(e);
+                        }
                         break;
                 }
             }
             sb.append("</section>\n");
         }
         if (report.hasSummary()) {
-            summary();
+            if (report.isListing()) {
+                overview();
+            } else {
+                summary();
+            }
         }
         sb.append("<footer>Oracle_Developer · ").append(esc(report.getTitle())).append(" · erstellt ")
                 .append(esc(ReportBuilder.timestamp(report.getExportedAt()))).append("</footer>\n");
@@ -109,7 +127,7 @@ public final class HtmlReport {
                 + PrintColors.hex(c.accentTint) + ";--soft:" + PrintColors.hex(c.accentSoft) + ";--gold:"
                 + PrintColors.hex(PrintColors.GOLD) + ";--text:#1F2933;--muted:#667381;--line:#D9DEE4;"
                 + "--zebra:#F6F8FA;--code:#F3F5F7;--ok:#1E7A4C;--warn:#9A5B00;--err:#B3261E;--errbg:#FCEDEB;"
-                + "--dbms:#2C5D8C}\n"
+                + "--dbms:#2C5D8C;--gutter:#E9ECF0;--gw:calc(" + Math.max(2, PdfReport.gutterDigits(report)) + "ch + 14px)}\n"
                 + "*{box-sizing:border-box}\n"
                 + "html{background:#EEF1F4}\n"
                 + "body{margin:0;font:13px/1.45 'Segoe UI',Helvetica,Arial,sans-serif;color:var(--text)}\n"
@@ -186,12 +204,26 @@ public final class HtmlReport {
                 + ".summary .line1{margin:0 0 10px}\n"
                 + ".summary table{width:100%}\n"
                 + ".summary td.st{font-weight:700;white-space:nowrap}\n"
+                + ".code{font:12px/1.5 Consolas,'Cascadia Mono','Courier New',monospace;tab-size:4;-moz-tab-size:4}\n"
+                + ".code.box{background:linear-gradient(90deg,var(--gutter) var(--gw),var(--code) var(--gw));"
+                + "border-left:3px solid var(--soft);padding:6px 0}\n"
+                + ".code .l{display:grid;grid-template-columns:var(--gw) 1fr}\n"
+                + ".code .ln{text-align:right;padding-right:8px;color:var(--muted);font-size:11px;"
+                + "-webkit-user-select:none;user-select:none}\n"
+                + ".code .tx{white-space:pre-wrap;overflow-wrap:anywhere;padding:0 12px 0 10px;color:var(--text)}\n"
+                + ".code.com{margin:4px 0 12px;border-left:3px solid transparent}\n"
+                + ".code.com.att{margin-bottom:6px}\n"
+                + ".code.com .ln{color:#A3ADB8}\n"
+                + ".code .c{font-style:normal}\n"
+                + ".state .art{color:var(--accent-text)}\n"
+                + ".state .art::before{background:var(--soft)}\n"
+                + "section.chapter>.code.box{margin:8px 0 22px}\n"
                 + "footer{color:var(--muted);font-size:11px;padding:22px 32px 0;border-top:1px solid var(--line);"
                 + "margin:26px 32px 0;padding-left:0}\n"
                 + "@media print{html{background:#fff}main{box-shadow:none;margin:0;max-width:none}"
-                + ".band,thead th,.nr,pre.sql,.error,tbody tr:nth-child(even){-webkit-print-color-adjust:exact;"
+                + ".band,thead th,.nr,pre.sql,.code.box,.error,tbody tr:nth-child(even){-webkit-print-color-adjust:exact;"
                 + "print-color-adjust:exact}"
-                + "thead{display:table-header-group}tr,.head{break-inside:avoid}.head{break-after:avoid}"
+                + "thead{display:table-header-group}tr,.head,.code .l{break-inside:avoid}.head,.code.att{break-after:avoid}"
                 + ".tw{overflow:visible}td{max-width:none}thead th{position:static}"
                 + "@page{size:A4;margin:14mm 12mm 16mm}}\n";
     }
@@ -199,7 +231,7 @@ public final class HtmlReport {
     private void band() {
         String date = ReportBuilder.timestamp(report.getExportedAt());
         sb.append("<header class=\"band\"><h1>").append(esc(report.getTitle())).append("</h1><div class=\"kind\">")
-                .append(esc(report.getKind())).append(" · Bericht aus Oracle_Developer</div><div class=\"date\">")
+                .append(esc(report.getSubtitle())).append("</div><div class=\"date\">")
                 .append(esc(date.substring(0, Math.min(10, date.length())))).append("</div>")
                 .append("<svg class=\"waves\" viewBox=\"0 0 46 16\" aria-hidden=\"true\">")
                 .append(wave(3, "var(--gold)")).append(wave(8.5f, "rgba(255,255,255,.7)"))
@@ -221,7 +253,8 @@ public final class HtmlReport {
         }
         sb.append("<dl class=\"meta\">\n");
         for (String[] m : report.getMeta()) {
-            sb.append("<div><dt>").append(esc(m[0])).append("</dt><dd>").append(esc(m[1])).append("</dd></div>\n");
+            sb.append("<div><dt>").append(esc(m[0])).append("</dt><dd>").append(esc(m[1]).replace("\n", "<br>"))
+                    .append("</dd></div>\n");
         }
         sb.append("</dl>\n");
     }
@@ -370,6 +403,64 @@ public final class HtmlReport {
         boolean mono = t == RunListener.Tone.DBMS || t == RunListener.Tone.ECHO || t == RunListener.Tone.TABLE;
         sb.append("<li class=\"").append(t.name()).append(mono ? " mono" : "").append("\">").append(esc(m.getText()))
                 .append("</li>\n");
+    }
+
+    // ------------------------------------------------------------------ Listing
+
+    private void listingStatement(Report.Entry e) {
+        sb.append("<article class=\"step\" id=\"").append(esc(e.getId())).append("\">\n<div class=\"head\">")
+                .append("<span class=\"nr\">").append(esc(e.getLabel())).append("</span>")
+                .append("<span class=\"verb\">").append(esc(e.getVerb())).append("</span>")
+                .append("<span class=\"line\">· Zeile ").append(e.getLine()).append("</span>")
+                .append("<span class=\"state\"><b class=\"art\">").append(esc(e.getArt())).append("</b>")
+                .append("<span class=\"dur\">").append(ReportBuilder.count(e.getLines()))
+                .append(e.getLines() == 1 ? " Zeile" : " Zeilen").append("</span></span></div>\n")
+                .append("<div class=\"code box\">");
+        code(e);
+        sb.append("</div>\n</article>\n");
+    }
+
+    /** Zeilen mit echter Nummer und Färbung; Umbruch übernimmt der Browser (Nummer bleibt vorn). */
+    private void code(Report.Entry e) {
+        String t = e.getSql() == null ? "" : e.getSql();
+        SqlStyle.Kind[] kinds = e.getKinds() != null && e.getKinds().length >= t.length() ? e.getKinds()
+                : SqlStyle.classify(t);
+        int pos = 0;
+        int number = Math.max(1, e.getLine());
+        for (String line : t.split("\n", -1)) {
+            sb.append("<div class=\"l\"><span class=\"ln\">").append(number).append("</span><span class=\"tx\">");
+            int end = pos + line.length();
+            for (SqlStyle.Run r : SqlStyle.runs(t, kinds, pos, end)) {
+                String cls = sqlClass(r.getKind());
+                if (cls == null) {
+                    sb.append(esc(r.getText()));
+                } else {
+                    sb.append("<span class=\"").append(cls).append("\">").append(esc(r.getText())).append("</span>");
+                }
+            }
+            if (line.isEmpty()) {
+                sb.append(' ');
+            }
+            sb.append("</span></div>");
+            pos = end + 1;
+            number++;
+        }
+    }
+
+    private void overview() {
+        sb.append("<section class=\"summary\" id=\"uebersicht\"><h2>").append(esc(report.getOverviewTitle()))
+                .append("</h2><p class=\"line1\">").append(esc(report.summaryLine()))
+                .append("</p>\n<div class=\"tw\"><table><thead><tr>")
+                .append("<th class=\"r\">Nr</th><th class=\"r\">Zeile</th><th>Art</th><th>Anweisung</th>")
+                .append("</tr></thead>\n<tbody>\n");
+        for (Report.Entry e : report.statements()) {
+            sb.append("<tr><td class=\"r nr\"><a href=\"#").append(esc(e.getId())).append("\">").append(esc(e.getLabel()))
+                    .append("</a></td><td class=\"r\">").append(e.getLine()).append("</td><td>").append(esc(e.getArt()))
+                    .append("</td><td><a href=\"#").append(esc(e.getId()))
+                    .append("\" style=\"color:inherit;text-decoration:none\">")
+                    .append(esc(PdfReport.firstLine(e.getSql(), 160))).append("</a></td></tr>\n");
+        }
+        sb.append("</tbody></table></div></section>\n");
     }
 
     private void summary() {
