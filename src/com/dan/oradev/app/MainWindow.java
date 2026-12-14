@@ -136,6 +136,8 @@ public final class MainWindow implements ConnectionsView.Actions {
     public static final String VIEW_SPATIAL = "spatial";
     public static final String VIEW_CONSOLE = "psconsole";
     public static final String VIEW_SNIPPETS = "snippets";
+    /** Gewählte Gruppe der Schnipsel-Ansicht, z. B. „SQL – Raster“. */
+    static final String KEY_SNIPPET_GROUP = "schnipsel.gruppe";
     public static final String VIEW_PLAN = "plan";
     public static final String VIEW_COCKPIT = "cockpit";
     public static final String VIEW_RASTER = "raster";
@@ -437,6 +439,7 @@ public final class MainWindow implements ConnectionsView.Actions {
             }
         });
         this.snippetView = new SnippetView(snippetStore);
+        snippetView.setGroup(settings.get(KEY_SNIPPET_GROUP, SnippetView.ALL));
         snippetView.setHandler(new SnippetView.Handler() {
             @Override
             public void insert(Snippet snippet) {
@@ -1682,6 +1685,7 @@ public final class MainWindow implements ConnectionsView.Actions {
         if (restored == 0) {
             dock.showView(VIEW_START);
         }
+        dock.restoreFront(settings);
 
         menu = new Menueleiste(befehle);
         JPanel north = new JPanel(new BorderLayout());
@@ -2145,6 +2149,7 @@ public final class MainWindow implements ConnectionsView.Actions {
         try {
             dock.saveState(settings);
             cockpitView.saveState(settings);
+            settings.put(KEY_SNIPPET_GROUP, snippetView.getGroup());
             settings.putInt("grid.datenbalken", DataBars.isEnabled() ? 1 : 0);
             settings.putInt("schema.bild", SchemaProfileView.isPictureDefault() ? 1 : 0);
             saveBasemap();

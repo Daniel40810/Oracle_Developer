@@ -41,7 +41,7 @@ Geschrieben in Java 21 mit Swing, auf den eigenen Bibliotheken [**FStyle**](http
 | **PowerShell** | Skripte und Konsole in einer bleibenden Sitzung; `sql '…'` fragt die offene Verbindung ab, `Out-OraGrid` füllt die Ergebnisfläche |
 | **Oracle Text** | Text-Indizes, Präferenzen, Stopplisten, Thesauri und Extraktions-Policies im Schemabaum; Textsuche-Werkbank mit Score, markierter Vorschau, Erklärbaum, Vorschlägen und Facetten; Kategorien, Gruppen und Entitäten zu jedem Treffer; Treffer mit Geometrie auf der Karte nach Score gefärbt; Übungsschema CTX_DEMO mit 152 Beispielen |
 | **Claude-Info** | Steckbrief eines Schemas für Claude als PDF und Markdown: Rechte und Kann-Liste, Tabellen mit Spalten und Schlüsseln, Beziehungen, Views und PL/SQL, Spatial, Oracle Text, im Anhang die DDL – vorn „Hinweise für Claude“ mit Fallstricken und Konventionen des Schemas; dazu, was sich seit der letzten Claude-Info geändert hat (auch als Kurzfassung), und ein GRANT-Skript für fehlende Rechte |
-| **Dazu** | 275 Schnipsel mit Standardanweisungen, Plan-Graph, DBA-Cockpit mit Bildern (Nixie-Röhren, Wartegraph, Reagenzgläser, Echolot, Eisberge), Befehlspalette, zwei Themen, Paketierung als `.exe` |
+| **Dazu** | 276 Schnipsel mit Standardanweisungen, Plan-Graph, DBA-Cockpit mit Bildern (Nixie-Röhren, Wartegraph, Reagenzgläser, Echolot, Eisberge), Befehlspalette, zwei Themen, Paketierung als `.exe` |
 
 > Die Bilder zeigen Beispieldaten aus der Test-Datenbank des Projekts.
 
@@ -702,13 +702,21 @@ läuft sonst weiter.
 **Strg+J** öffnet an der Schreibmarke die Auswahl für die Sprache des Editors, wie in der PowerShell ISE: tippen
 sucht, Enter fügt ein, daneben steht der Text. Mehrzeilige Gerüste übernehmen die Einrückung der Zeile.
 
-Die Ansicht links (Strg+Umschalt+J) zeigt alle 275 Schnipsel nach Gruppen, wie die Snippets im SQL Developer:
+Die Ansicht links (Strg+Umschalt+J) zeigt alle 276 Schnipsel nach Gruppen, wie die Snippets im SQL Developer:
 
 - **SQL:** Abfragen · Daten ändern · Tabellen und Objekte · PL/SQL · Zeichenfunktionen · Zahlenfunktionen ·
-  Datum und Zeit · Umwandlung und NULL · Aggregat und Analyse · Pseudospalten und Hinweise · Spatial · Oracle Text ·
-  Dictionary
+  Datum und Zeit · Umwandlung und NULL · Aggregat und Analyse · Pseudospalten und Hinweise · Spatial · Raster ·
+  Oracle Text · Dictionary
 - **PowerShell:** Sprache (if, switch, for, foreach, while, do, function, Cmdlet, try …) · Daten und Text ·
   Datenbank · Oracle am Rechner · Dateien und System
+
+Die Gruppe **Raster** enthält „GeoRaster einrichten (einschalten, Rastertabelle, RDT)“: die drei Schritte, bevor das
+erste Raster geladen wird, in einem Schnipsel – `SDO_GEOR_ADMIN.isGeoRasterEnabled` und `enableGeoRaster` (einmal
+je Schema, als Besitzer mit CREATE TRIGGER), die Rastertabelle mit `SDO_GEORASTER` und die Rasterdatentabelle
+`OF SDO_RASTER`. Namen anpassen, dann mit F5 als Skript ausführen.
+
+Die Ansicht merkt sich ihre Gruppe über einen Neustart, und in jeder Randzone kommt der Reiter wieder nach vorn,
+der beim Beenden vorn lag.
 
 „Auswahl als Schnipsel speichern" im Menü Bearbeiten legt eigene an. Sie liegen als `.sql`- und `.ps1`-Dateien
 im Datenordner; eine Kommentarzeile ganz oben ist ihre Beschreibung.
@@ -780,7 +788,8 @@ seiner Tabelle, ein Knoten seine Sperren –, eine Zeile im Grid hebt ihr Gegens
 </p>
 
 Zwei Themen, **Labor** und **Nautik**, wechseln mit Strg+T. Jede Ansicht ist ein Reiter, der sich in eine der vier
-Zonen links, Mitte, unten und rechts ziehen lässt; die Anordnung wird gemerkt. Die Befehlspalette (Strg+K) findet
+Zonen links, Mitte, unten und rechts ziehen lässt; die Anordnung wird gemerkt, auch welcher Reiter in einer Zone
+vorn liegt. Die Befehlspalette (Strg+K) findet
 jeden Befehl über seinen Namen.
 
 ---
@@ -851,7 +860,7 @@ Alles liegt lokal unter `%APPDATA%\OracleDeveloper`, damit das Programm auch ohn
 |---|---|
 | `connections.properties` | Verbindungsprofile, ohne Passwörter |
 | `vault.properties` | Passwörter, nur bei „Passwort merken", verschlüsselt über Windows DPAPI für den angemeldeten Benutzer |
-| `settings.properties` | Fenster, Zonen, Thema, offene Ansichten, Datenbalken an oder aus, Bild im Schema-Profil an oder aus, von Hand genannte GDAL-Ordner (`gdal.dirs`), zuletzt benutzte Ordner der Dateiauswahl je Zweck (`dateiwahl.sql`, `dateiwahl.csv` …, `dateiwahl.letzte`); Bericht: Ordner, Format, Seitenformat und Öffnen danach (`export.ordner`, `export.format`, `export.seitenformat`, `export.oeffnen`); Cockpit: Bild an oder aus, seine Höhe, Reagenzgläser oder Echolot (`cockpit.bild`, `cockpit.bild.anteil`, `cockpit.speicher`); Kachelhintergrund: Schalter, Stärke, Adresse (`karte.kacheln`, `karte.kacheln.dunkel`, `karte.kacheln.adresse`); Werkbank: Name der Erklär-Tabelle (`werkbank.erklaertabelle`) und Verlauf je Profil und Index (`werkbank.verlauf.<Profil>.<Schema>.<Index>`); Claude-Info: Ordner, Häkchen und Öffnen (`claudeinfo.ordner`, `claudeinfo.bodies`, `claudeinfo.beispiele`, `claudeinfo.oeffnen`), Projekt und Auftrag je Profil und Schema (`claudeinfo.projekt.<Profil>.<Schema>`, `claudeinfo.auftrag.<Profil>.<Schema>`) |
+| `settings.properties` | Fenster, Zonen, Thema, offene Ansichten und der vordere Reiter je Zone (`dock.front.LEFT`, `dock.front.BOTTOM`, `dock.front.RIGHT`), Gruppe der Schnipsel-Ansicht (`schnipsel.gruppe`), Datenbalken an oder aus, Bild im Schema-Profil an oder aus, von Hand genannte GDAL-Ordner (`gdal.dirs`), zuletzt benutzte Ordner der Dateiauswahl je Zweck (`dateiwahl.sql`, `dateiwahl.csv` …, `dateiwahl.letzte`); Bericht: Ordner, Format, Seitenformat und Öffnen danach (`export.ordner`, `export.format`, `export.seitenformat`, `export.oeffnen`); Cockpit: Bild an oder aus, seine Höhe, Reagenzgläser oder Echolot (`cockpit.bild`, `cockpit.bild.anteil`, `cockpit.speicher`); Kachelhintergrund: Schalter, Stärke, Adresse (`karte.kacheln`, `karte.kacheln.dunkel`, `karte.kacheln.adresse`); Werkbank: Name der Erklär-Tabelle (`werkbank.erklaertabelle`) und Verlauf je Profil und Index (`werkbank.verlauf.<Profil>.<Schema>.<Index>`); Claude-Info: Ordner, Häkchen und Öffnen (`claudeinfo.ordner`, `claudeinfo.bodies`, `claudeinfo.beispiele`, `claudeinfo.oeffnen`), Projekt und Auftrag je Profil und Schema (`claudeinfo.projekt.<Profil>.<Schema>`, `claudeinfo.auftrag.<Profil>.<Schema>`) |
 | `claudeinfo\<Profil-ID>\<Schema>` | Schnappschüsse der Claude-Info (eine Textdatei je Lauf, die letzten 20) für „Seit der letzten Claude-Info“ |
 | `history.log` | Historie der Anweisungen |
 | `sheets`, `scripts` | ungespeicherte Worksheets und Skripte der letzten Sitzung |
@@ -899,6 +908,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase30SmokeTest` | Claude-Info: Lesen mit einem Stellvertreter (nur SELECT, Marken, Sichtprüfungen, DDL mit Einstellen und Zurücksetzen von `DBMS_METADATA`), Hinweise für Claude (Rechte, Sichten, Quota, Zeichensatz, Autoinkrement, Namensmuster, Fremdschlüssel ohne Index, Spatial, Oracle Text), Kapitel und Inhalte, Markdown (UTF-8, maskierte Zellen) und PDF (gültig, Lesezeichen, nichts gekürzt, Zellen und Code über Seiten), Bodies und Beispielzeilen, fremdes Schema mit Vermerken, Abbruch, Dialog mit Schätzung, Hauptfenster mit Kontextmenü und Befehl; verwaiste Spatial-Metadaten, Hilfssequenzen räumlicher Indizes, GeoRaster-Tabellen und ihre Trigger; DDL im Massenabruf mit Rückfall, eigenes Schema über USER_-Sichten; Nachtrag 30b mit einem Schema wie ALDI: Fremdschlüssel-Paare keine gemeinsamen Spalten (außer aus drei Tabellen auf dieselbe Eltern), Systemnamen, weitreichende Rechte, Quota auf SYSTEM/SYSAUX, NLS der Sitzung | 118 |
 | `Phase31SmokeTest` | Seit der letzten Claude-Info und GRANT-Skript: Schnappschuss (Spalten, Constraints über den Inhalt, Quelltext mit Prüfsumme, Rechte, Spatial, Text; ohne Zeilenzahlen, Statistik, Sequenzstand), Datei schreiben und lesen, die letzten 20, Vergleich (neu, geändert, entfernt; neue Systemnamen keine Änderung; Spalten neuer Tabellen gezählt), Abschnitt, Marken und Kurzfassung (dieselben Hinweise), Dialog mit Vergleichsauswahl; GRANT: vorhanden / über Rolle / fehlt, Vorbelegung, Skript mit Kopf, Kontrolle und auskommentiertem „Optional zurücknehmen“, fremdes Schema, DBA-Profil, Dialog; Hauptfenster: zwei Läufe mit Vergleich, Worksheet ohne und mit DBA-Verbindung, nichts ausgeführt | 85 |
 | `SnippetSmokeTest` | Schnipsel und Programmsymbol | 36 |
+| `Phase32SmokeTest` | Schnipsel „GeoRaster einrichten“ in der Gruppe „Raster“ (Prüfung und Einschalten, Rastertabelle, RDT; vier Anweisungen als Skript; Gruppe in der Ansicht hinter „Spatial“); Hauptfenster über drei Neustarts: vorderer Reiter je Zone und Gruppe der Ansicht gemerkt, unbekannte Gruppe zurück auf „Alle Schnipsel“ | 14 |
 
 **Gegen die echte Umgebung** – das Passwort wird abgefragt, Profile mit SYSDBA-Rolle werden abgelehnt:
 

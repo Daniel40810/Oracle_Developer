@@ -23,6 +23,7 @@ final class SqlSnippets {
     static final String ANALYTIC = "Aggregat und Analyse";
     static final String PSEUDO = "Pseudospalten und Hinweise";
     static final String SPATIAL = "Spatial";
+    static final String RASTER = "Raster";
     static final String TEXT = "Oracle Text";
     static final String DICT = "Dictionary";
 
@@ -571,6 +572,26 @@ final class SqlSnippets {
         st(SPATIAL, "Spatial-Index", "Nach dem Eintragen der Metadaten",
             "CREATE INDEX tabelle_geometrie_sx ON tabelle (geometrie)",
             "    INDEXTYPE IS MDSYS.SPATIAL_INDEX_V2;");
+
+        // ------------------------------------------------------------ Raster (GeoRaster)
+        st(RASTER, "GeoRaster einrichten (einschalten, Rastertabelle, RDT)",
+            "Einmal je Schema einschalten, dann Rastertabelle und Rasterdatentabelle anlegen",
+            "-- 1. GeoRaster für dieses Schema einschalten (einmal je Schema; als Besitzer, braucht CREATE TRIGGER)",
+            "SELECT SDO_GEOR_ADMIN.isGeoRasterEnabled FROM dual;",
+            "EXECUTE SDO_GEOR_ADMIN.enableGeoRaster;",
+            "",
+            "-- 2. Rastertabelle",
+            "CREATE TABLE rastertabelle (",
+            "    id      NUMBER(10)     NOT NULL,",
+            "    name    VARCHAR2(200),",
+            "    raster  SDO_GEORASTER,",
+            "    CONSTRAINT rastertabelle_pk PRIMARY KEY (id)",
+            ");",
+            "",
+            "-- 3. Rasterdatentabelle (RDT): hier legt Oracle die Zellblöcke ab",
+            "CREATE TABLE rastertabelle_rdt OF SDO_RASTER (",
+            "    PRIMARY KEY (rasterID, pyramidLevel, bandBlockNumber, rowBlockNumber, columnBlockNumber)",
+            ") LOB (rasterBlock) STORE AS SECUREFILE (NOCACHE NOLOGGING);");
 
         // ------------------------------------------------------------ Oracle Text
         st(TEXT, "Volltextsuche mit SCORE", "Treffer nach Relevanz; braucht einen CONTEXT- oder SEARCH-Index",

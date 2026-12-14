@@ -455,6 +455,26 @@ public class DockPane extends JPanel {
             }
             s.put("dock.zone." + e.getKey(), e.getValue().name());
         }
+        for (DockZone zone : DockZone.values()) {
+            DockView front = getSelectedView(zone);
+            s.put(FRONT + zone.name(), front == null || front.getId().indexOf(':') >= 0 ? "" : front.getId());
+        }
+    }
+
+    /** Schlüssel des vorderen Reiters einer Zone in den Einstellungen, z. B. {@code dock.front.LEFT}. */
+    public static final String FRONT = "dock.front.";
+
+    /**
+     * Holt in jeder Randzone (links, unten, rechts) wieder den Reiter nach vorn, der beim Beenden vorn lag – sofern die
+     * Ansicht offen ist und noch in derselben Zone steht. Die Mitte mit den Worksheets bleibt, wie der Start sie setzt.
+     */
+    public void restoreFront(Settings s) {
+        for (DockZone zone : new DockZone[] {DockZone.LEFT, DockZone.BOTTOM, DockZone.RIGHT}) {
+            String id = s.get(FRONT + zone.name(), null);
+            if (id != null && !id.isEmpty() && isOpen(id) && zoneOf.get(id) == zone) {
+                showView(id);
+            }
+        }
     }
 
     /** Liest die Teilerpositionen; die Zonen fragt der Aufrufer über {@link #storedZone} ab. */
