@@ -13,6 +13,7 @@ import com.dan.oradev.snip.Snippet;
 import com.dan.oradev.snip.SnippetStore;
 import com.dan.oradev.snip.SnippetView;
 import com.dan.oradev.sql.SqlScriptSplitter;
+import com.dan.oradev.sql.SqlStatement;
 import com.dan.oradev.store.AppPaths;
 import com.dan.oradev.store.Settings;
 import com.dan.steuerhaus.thema.Thema;
@@ -28,7 +29,8 @@ import javax.swing.SwingUtilities;
 
 /**
  * Phase 32: Der Schnipsel „GeoRaster einrichten“ in der neuen Gruppe „Raster“; das Hauptfenster merkt sich über einen
- * Neustart, welcher Reiter in den Randzonen vorn lag und welche Gruppe die Schnipsel-Ansicht zeigte.
+ * Neustart, welcher Reiter in den Randzonen vorn lag und welche Gruppe die Schnipsel-Ansicht zeigte. Nachtrag 32b: Daniels
+ * Schnipsel „manage_user (Schema anlegen)“ in der Gruppe „Verwaltung“.
  */
 public final class Phase32SmokeTest {
 
@@ -85,6 +87,51 @@ public final class Phase32SmokeTest {
         System.exit(failed == 0 ? 0 : 1);
     }
 
+    // ------------------------------------------------------------------ Nachtrag 32b: manage_user
+
+    /** Daniels Schnipsel, wörtlich (Tabulatoren und Leerzeichen wie geschickt), dazu das „/“. */
+    static final String MANAGE_USER = "BEGIN\n"
+            + "    -- Oracle21C\n"
+            + "\t-- Servicename: \"PDBORCL\"\n"
+            + "    -- ROLE: \"DB_CONNECT\"\n"
+            + "\t-- Schema anlegen (Schemaname, Password)\n"
+            + "\t\tmanage_user('', '');\n"
+            + "END;\n"
+            + "/\n";
+
+    private static void testManageUser(final SnippetStore store) throws Exception {
+        System.out.println("Nachtrag 32b: manage_user");
+        Snippet mu = null;
+        int inGroup = 0;
+        for (Snippet s : store.list()) {
+            if ("Verwaltung".equals(s.getCategory())) {
+                inGroup++;
+                if ("manage_user (Schema anlegen)".equals(s.getName())) {
+                    mu = s;
+                }
+            }
+        }
+        check("Gruppe „Verwaltung“ mit „manage_user (Schema anlegen)“", mu != null && inGroup == 1
+                && mu.getLanguage() == Snippet.Language.SQL && !mu.isOwn() && !mu.isInline());
+        check("Text wörtlich wie geschickt, mit „/“ am Ende", mu != null && MANAGE_USER.equals(mu.getText()));
+        List<SqlStatement> parts = SqlScriptSplitter.split(mu == null ? "" : mu.getText() + "SELECT 1 FROM dual;\n");
+        check("Als Skript ein PL/SQL-Block, der am „/“ endet (eine Abfrage dahinter bleibt eigene Anweisung)",
+                parts.size() == 2 && parts.get(0).getKind() == SqlStatement.Kind.PLSQL
+                && parts.get(0).getText().contains("manage_user('', '');")
+                && parts.get(1).getKind() == SqlStatement.Kind.QUERY);
+        final List<String>[] groups = new List[1];
+        final int[] shown = new int[1];
+        ui(() -> {
+            SnippetView v = new SnippetView(store);
+            groups[0] = v.getGroups();
+            v.setGroup("SQL – Verwaltung");
+            shown[0] = v.getShownCount();
+        });
+        check("Gruppenauswahl: „SQL – Verwaltung“ als letzte SQL-Gruppe hinter „SQL – Dictionary“, zeigt einen Schnipsel",
+                groups[0].indexOf("SQL – Verwaltung") == groups[0].indexOf("SQL – Dictionary") + 1
+                && groups[0].indexOf("SQL – Verwaltung") + 1 == groups[0].indexOf("PowerShell – alle") && shown[0] == 1);
+    }
+
     // ------------------------------------------------------------------ Schnipsel
 
     private static final String NAME = "GeoRaster einrichten (einschalten, Rastertabelle, RDT)";
@@ -128,6 +175,7 @@ public final class Phase32SmokeTest {
         check("Gruppenauswahl: „SQL – Raster“ direkt hinter „SQL – Spatial“", groups[0].indexOf("SQL – Raster")
                 == groups[0].indexOf("SQL – Spatial") + 1 && groups[0].contains("SQL – Raster"));
         check("Gruppe „SQL – Raster“ zeigt genau den einen Schnipsel", shown[0] == 1);
+        testManageUser(store);
     }
 
     // ------------------------------------------------------------------ Neustart

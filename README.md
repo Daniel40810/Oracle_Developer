@@ -41,7 +41,7 @@ Geschrieben in Java 21 mit Swing, auf den eigenen Bibliotheken [**FStyle**](http
 | **PowerShell** | Skripte und Konsole in einer bleibenden Sitzung; `sql '…'` fragt die offene Verbindung ab, `Out-OraGrid` füllt die Ergebnisfläche |
 | **Oracle Text** | Text-Indizes, Präferenzen, Stopplisten, Thesauri und Extraktions-Policies im Schemabaum; Textsuche-Werkbank mit Score, markierter Vorschau, Erklärbaum, Vorschlägen und Facetten; Kategorien, Gruppen und Entitäten zu jedem Treffer; Treffer mit Geometrie auf der Karte nach Score gefärbt; Übungsschema CTX_DEMO mit 152 Beispielen |
 | **Claude-Info** | Steckbrief eines Schemas für Claude als PDF und Markdown: Rechte und Kann-Liste, Tabellen mit Spalten und Schlüsseln, Beziehungen, Views und PL/SQL, Spatial, Oracle Text, im Anhang die DDL – vorn „Hinweise für Claude“ mit Fallstricken und Konventionen des Schemas; dazu, was sich seit der letzten Claude-Info geändert hat (auch als Kurzfassung), und ein GRANT-Skript für fehlende Rechte |
-| **Dazu** | 276 Schnipsel mit Standardanweisungen, Plan-Graph, DBA-Cockpit mit Bildern (Nixie-Röhren, Wartegraph, Reagenzgläser, Echolot, Eisberge), Befehlspalette, zwei Themen, Paketierung als `.exe` |
+| **Dazu** | 277 Schnipsel mit Standardanweisungen, Plan-Graph, DBA-Cockpit mit Bildern (Nixie-Röhren, Wartegraph, Reagenzgläser, Echolot, Eisberge), Befehlspalette, zwei Themen, Paketierung als `.exe` |
 
 > Die Bilder zeigen Beispieldaten aus der Test-Datenbank des Projekts.
 
@@ -725,11 +725,11 @@ läuft sonst weiter.
 **Strg+J** öffnet an der Schreibmarke die Auswahl für die Sprache des Editors, wie in der PowerShell ISE: tippen
 sucht, Enter fügt ein, daneben steht der Text. Mehrzeilige Gerüste übernehmen die Einrückung der Zeile.
 
-Die Ansicht links (Strg+Umschalt+J) zeigt alle 276 Schnipsel nach Gruppen, wie die Snippets im SQL Developer:
+Die Ansicht links (Strg+Umschalt+J) zeigt alle 277 Schnipsel nach Gruppen, wie die Snippets im SQL Developer:
 
 - **SQL:** Abfragen · Daten ändern · Tabellen und Objekte · PL/SQL · Zeichenfunktionen · Zahlenfunktionen ·
   Datum und Zeit · Umwandlung und NULL · Aggregat und Analyse · Pseudospalten und Hinweise · Spatial · Raster ·
-  Oracle Text · Dictionary
+  Oracle Text · Dictionary · Verwaltung
 - **PowerShell:** Sprache (if, switch, for, foreach, while, do, function, Cmdlet, try …) · Daten und Text ·
   Datenbank · Oracle am Rechner · Dateien und System
 
@@ -737,6 +737,9 @@ Die Gruppe **Raster** enthält „GeoRaster einrichten (einschalten, Rastertabel
 erste Raster geladen wird, in einem Schnipsel – `SDO_GEOR_ADMIN.isGeoRasterEnabled` und `enableGeoRaster` (einmal
 je Schema, als Besitzer mit CREATE TRIGGER), die Rastertabelle mit `SDO_GEORASTER` und die Rasterdatentabelle
 `OF SDO_RASTER`. Namen anpassen, dann mit F5 als Skript ausführen.
+
+Die Gruppe **Verwaltung** enthält „manage_user (Schema anlegen)“: den Aufruf der eigenen Prozedur `manage_user`
+(Oracle 21c, Dienst PDBORCL, Rolle DB_CONNECT) mit Schemaname und Passwort als leeren Zeichenketten zum Ausfüllen.
 
 Die Ansicht merkt sich ihre Gruppe über einen Neustart, und in jeder Randzone kommt der Reiter wieder nach vorn,
 der beim Beenden vorn lag.
@@ -931,7 +934,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase30SmokeTest` | Claude-Info: Lesen mit einem Stellvertreter (nur SELECT, Marken, Sichtprüfungen, DDL mit Einstellen und Zurücksetzen von `DBMS_METADATA`), Hinweise für Claude (Rechte, Sichten, Quota, Zeichensatz, Autoinkrement, Namensmuster, Fremdschlüssel ohne Index, Spatial, Oracle Text), Kapitel und Inhalte, Markdown (UTF-8, maskierte Zellen) und PDF (gültig, Lesezeichen, nichts gekürzt, Zellen und Code über Seiten), Bodies und Beispielzeilen, fremdes Schema mit Vermerken, Abbruch, Dialog mit Schätzung, Hauptfenster mit Kontextmenü und Befehl; verwaiste Spatial-Metadaten, Hilfssequenzen räumlicher Indizes, GeoRaster-Tabellen und ihre Trigger; DDL im Massenabruf mit Rückfall, eigenes Schema über USER_-Sichten; Nachtrag 30b mit einem Schema wie ALDI: Fremdschlüssel-Paare keine gemeinsamen Spalten (außer aus drei Tabellen auf dieselbe Eltern), Systemnamen, weitreichende Rechte, Quota auf SYSTEM/SYSAUX, NLS der Sitzung | 118 |
 | `Phase31SmokeTest` | Seit der letzten Claude-Info und GRANT-Skript: Schnappschuss (Spalten, Constraints über den Inhalt, Quelltext mit Prüfsumme, Rechte, Spatial, Text; ohne Zeilenzahlen, Statistik, Sequenzstand), Datei schreiben und lesen, die letzten 20, Vergleich (neu, geändert, entfernt; neue Systemnamen keine Änderung; Spalten neuer Tabellen gezählt), Abschnitt, Marken und Kurzfassung (dieselben Hinweise), Dialog mit Vergleichsauswahl; GRANT: vorhanden / über Rolle / fehlt, Vorbelegung, Skript mit Kopf, Kontrolle und auskommentiertem „Optional zurücknehmen“, fremdes Schema, DBA-Profil, Dialog; Hauptfenster: zwei Läufe mit Vergleich, Worksheet ohne und mit DBA-Verbindung, nichts ausgeführt | 85 |
 | `SnippetSmokeTest` | Schnipsel und Programmsymbol | 36 |
-| `Phase32SmokeTest` | Schnipsel „GeoRaster einrichten“ in der Gruppe „Raster“ (Prüfung und Einschalten, Rastertabelle, RDT; vier Anweisungen als Skript; Gruppe in der Ansicht hinter „Spatial“); Hauptfenster über drei Neustarts: vorderer Reiter je Zone und Gruppe der Ansicht gemerkt, unbekannte Gruppe zurück auf „Alle Schnipsel“ | 14 |
+| `Phase32SmokeTest` | Schnipsel „GeoRaster einrichten“ in der Gruppe „Raster“ (Prüfung und Einschalten, Rastertabelle, RDT; vier Anweisungen als Skript; Gruppe in der Ansicht hinter „Spatial“); Hauptfenster über drei Neustarts: vorderer Reiter je Zone und Gruppe der Ansicht gemerkt, unbekannte Gruppe zurück auf „Alle Schnipsel“; Nachtrag 32b: „manage_user (Schema anlegen)“ in der Gruppe „Verwaltung“ (Text wörtlich, ein PL/SQL-Block bis zum „/“, letzte SQL-Gruppe) | 18 |
 | `Phase33SmokeTest` | Worksheet als Bericht: Anweisungen mit Nummer, Art und Zeile (auch zwei in einer Zeile, `/` unter DDL und PL/SQL, Kommentar dahinter), Kommentare an ihrer Stelle, PROMPT als Überschrift, REM, nichts geht verloren, Windows-Zeilenenden; Markierung mit echten Nummern; PowerShell mit `#region`; PDF (Kopf, Plaketten, Zeilennummern lückenlos über Seiten, Umbruch mit „»“, Tabulator, WinAnsi, Übersicht mit Verweisen, Lesezeichen unter der Überschrift, hoch/quer/automatisch, Kommentare zählen nicht); HTML; Dialog nur mit PDF und HTML; Hauptfenster mit Strg+Alt+P, Knopf „PDF“, Datei unberührt, Markierung, PowerShell-Skript, leeres Worksheet. Legt Beispiele nach `build/phase33` | 66 |
 
 **Gegen die echte Umgebung** – das Passwort wird abgefragt, Profile mit SYSDBA-Rolle werden abgelehnt:

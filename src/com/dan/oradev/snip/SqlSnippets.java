@@ -26,6 +26,7 @@ final class SqlSnippets {
     static final String RASTER = "Raster";
     static final String TEXT = "Oracle Text";
     static final String DICT = "Dictionary";
+    static final String ADMIN = "Verwaltung";
 
     private SqlSnippets() { }
 
@@ -954,5 +955,18 @@ final class SqlSnippets {
             "  FROM v$session",
             " WHERE type = 'USER'",
             " ORDER BY logon_time;");
+
+        // ------------------------------------------------------------ Verwaltung (Daniels eigene Prozeduren)
+        // Text wie von Daniel geschickt (auch die Einrückung); nur das „/“ dahinter, damit der Block im Skript endet
+        st(ADMIN, "manage_user (Schema anlegen)",
+            "Eigene Prozedur: Schema mit Passwort anlegen – Oracle 21c, Dienst PDBORCL, Rolle DB_CONNECT",
+            "BEGIN",
+            "    -- Oracle21C",
+            "\t-- Servicename: \"PDBORCL\"",
+            "    -- ROLE: \"DB_CONNECT\"",
+            "\t-- Schema anlegen (Schemaname, Password)",
+            "\t\tmanage_user('', '');",
+            "END;",
+            "/");
     }
 }
