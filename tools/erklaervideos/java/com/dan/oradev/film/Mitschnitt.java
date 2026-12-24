@@ -1,0 +1,481 @@
+package com.dan.oradev.film;
+
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.Rectangle;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.io.File;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Properties;
+import java.util.concurrent.Callable;
+import java.util.stream.Stream;
+
+import javax.swing.BorderFactory;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JProgressBar;
+import javax.swing.SwingUtilities;
+import javax.swing.plaf.basic.BasicProgressBarUI;
+
+import com.dan.oradev.app.MainWindow;
+import com.dan.oradev.conn.ConnectionFactory;
+import com.dan.oradev.conn.ConnectionListener;
+import com.dan.oradev.conn.ConnectionManager;
+import com.dan.oradev.conn.ConnectionProfile;
+import com.dan.oradev.conn.ConnectionsView;
+import com.dan.oradev.conn.DpapiPasswordVault;
+import com.dan.oradev.conn.OraSession;
+import com.dan.oradev.conn.PasswordVault;
+import com.dan.oradev.conn.ProfileStore;
+import com.dan.oradev.meta.Catalog;
+import com.dan.oradev.meta.CatalogNode;
+import com.dan.oradev.meta.ObjectView;
+import com.dan.oradev.profile.ProfileView;
+import com.dan.oradev.profile.SchemaProfileView;
+import com.dan.oradev.sheet.Worksheet;
+import com.dan.oradev.sql.SqlRunner;
+import com.dan.oradev.store.AppPaths;
+import com.dan.oradev.store.Settings;
+import com.dan.oradev.tiles.Basemap;
+import com.dan.oradev.tiles.TileCache;
+import com.dan.oradev.tiles.TileKey;
+import com.dan.oradev.tiles.TileSource;
+
+/**
+ * Startet Oracle_Developer unverändert, verbindet sich mit CTX_DEMO und geht von selbst die Wege, die in den Folgen
+ * E01 bis E03 vorkommen; dabei zeichnet er auf, was die Datenbank antwortet. Er liest nur ({@link Aufnahme} weist alles
+ * andere ab), zeichnet kein Passwort auf und lässt die Einstellungen des Programms in Ruhe: Es läuft mit einem eigenen,
+ * leeren Datenordner. Zum Schluss holt er die Kartenkacheln aus {@code daten/kacheln.txt}, so wie die Karte sie holt.
+ * Aufruf: tools\erklaervideos\mitschnitt.cmd
+ */
+public final class Mitschnitt {
+
+    static final String BENUTZER = "CTX_DEMO";
+    /** Öffnet die Verbindung; im Probelauf ein Stellvertreter. */
+    static ConnectionFactory treiber = DriverManager::getConnection;
+
+    private final Aufnahme aufnahme;
+    private final MainWindow programm;
+    private final ConnectionManager verbindungen;
+    private final File daten;
+    private final JLabel zeile = new JLabel(" ");
+    private final JLabel zaehler = new JLabel(" ");
+    private final JProgressBar balken = new JProgressBar();
+    private final JFrame anzeige = new JFrame("Mitschnitt für die Erklärvideos");
+    private boolean gelaufen;
+    private String profil;
+
+    private Mitschnitt(File daten, Aufnahme aufnahme, MainWindow programm, ConnectionManager verbindungen) {
+        this.daten = daten;
+        this.aufnahme = aufnahme;
+        this.programm = programm;
+        this.verbindungen = verbindungen;
+        anzeigen();
+        verbindungen.addConnectionListener(new ConnectionListener() {
+            @Override
+            public void sessionOpened(OraSession s) {
+                verbunden(s);
+            }
+
+            @Override
+            public void sessionClosed(OraSession s) {
+            }
+
+            @Override
+            public void activeSessionChanged(OraSession s) {
+            }
+        });
+    }
+
+    public static void main(String[] args) throws Exception {
+        System.setProperty("awt.useSystemAAFontSettings", "on");
+        System.setProperty("swing.aatext", "true");
+        File daten = new File(args.length > 0 ? args[0] : "tools/erklaervideos/daten").getAbsoluteFile();
+        File echt = AppPaths.dataDir(); // hier liegen die Verbindungen; ab jetzt schreibt das Programm in einen leeren Ordner
+        Path eigen = Files.createTempDirectory("oradev-mitschnitt");
+        System.setProperty(AppPaths.PROP_HOME, eigen.toString());
+        if (new File(echt, "connections.properties").isFile()) {
+            Files.copy(new File(echt, "connections.properties").toPath(), eigen.resolve("connections.properties"));
+        }
+        PasswordVault tresor = nurLesend(DpapiPasswordVault.isSupported() ? new DpapiPasswordVault(new File(echt, "vault.properties")) : null);
+        Aufnahme a = new Aufnahme(new File(daten, "mitschnitt.jsonl"));
+        ConnectionManager cm = new ConnectionManager((url, props) -> {
+            Connection c = treiber.open(url, props);
+            return BENUTZER.equalsIgnoreCase(benutzer(props)) ? a.verbindung(c) : c;
+        });
+        SwingUtilities.invokeLater(() -> {
+            ProfileStore ablage = new ProfileStore();
+            MainWindow w = new MainWindow(new Settings(), ablage, tresor, cm);
+            w.getFrame().setPreferredFrameSize(new Dimension(1536, 864));
+            w.show();
+            aufraeumen(w, eigen);
+            new Mitschnitt(daten, a, w, cm).los(ablage);
+        });
+    }
+
+    /** Mit dem Programmfenster endet auch der Mitschnitt, und sein eigener Datenordner verschwindet. */
+    private static void aufraeumen(MainWindow w, Path eigen) {
+        w.getFrame().addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosed(WindowEvent e) {
+                new Thread(() -> System.exit(0), "mitschnitt-ende").start();
+            }
+        });
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            w.shutdown();
+            try (Stream<Path> alles = Files.walk(eigen)) {
+                alles.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            } catch (IOException | UncheckedIOException x) {
+                System.err.println("Der Ordner " + eigen + " blieb stehen: " + x.getMessage());
+            }
+        }, "mitschnitt-aufraeumen"));
+    }
+
+    private static String benutzer(Properties p) {
+        String u = p.getProperty("user", "").trim();
+        return u.startsWith("\"") && u.endsWith("\"") && u.length() > 1 ? u.substring(1, u.length() - 1) : u;
+    }
+
+    /** Gemerkte Passwörter darf das Programm lesen wie sonst auch, aber der Mitschnitt speichert und löscht keine. */
+    private static PasswordVault nurLesend(PasswordVault echt) {
+        return new PasswordVault() {
+            @Override
+            public boolean isPersistent() {
+                return false;
+            }
+
+            @Override
+            public void store(String id, char[] passwort) {
+            }
+
+            @Override
+            public char[] load(String id) throws Exception {
+                return echt == null ? null : echt.load(id);
+            }
+
+            @Override
+            public void remove(String id) {
+            }
+        };
+    }
+
+    private void anzeigen() {
+        zeile.setFont(zeile.getFont().deriveFont(Font.BOLD, 15f));
+        zeile.setForeground(new Color(0xF4EBD6));
+        zaehler.setForeground(new Color(0xB7C4CE));
+        JPanel p = new JPanel(new BorderLayout(0, 8));
+        p.setBackground(new Color(0x0B1A28));
+        p.setBorder(BorderFactory.createEmptyBorder(16, 20, 16, 20));
+        balken.setUI(new BasicProgressBarUI());
+        balken.setBorderPainted(false);
+        balken.setBackground(new Color(0x1D3346));
+        balken.setForeground(new Color(0xE3B34C));
+        balken.setPreferredSize(new Dimension(100, 10));
+        JPanel mitte = new JPanel(new BorderLayout());
+        mitte.setOpaque(false);
+        mitte.add(balken, BorderLayout.NORTH);
+        p.add(zeile, BorderLayout.NORTH);
+        p.add(mitte, BorderLayout.CENTER);
+        p.add(zaehler, BorderLayout.SOUTH);
+        anzeige.setContentPane(p);
+        anzeige.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
+        anzeige.setAlwaysOnTop(true);
+        anzeige.setFocusableWindowState(false);
+        anzeige.setSize(new Dimension(600, 140));
+        Rectangle r = programm.getFrame().getGraphicsConfiguration().getBounds();
+        anzeige.setLocation(r.x + r.width - 640, r.y + r.height - 240);
+        anzeige.setVisible(true);
+    }
+
+    // ------------------------------------------------------------------ Ablauf
+
+    /** Verbindet von selbst, wenn es ein Profil für CTX_DEMO gibt; sonst sagt die Anzeige, was fehlt. */
+    private void los(ProfileStore ablage) {
+        for (ConnectionProfile p : ablage.list()) {
+            if (BENUTZER.equalsIgnoreCase(p.getUser().replace("\"", ""))) {
+                sage("Verbinde mit „" + p.getName() + "“ …", "Ist kein Passwort gemerkt, fragt das Programm danach.");
+                SwingUtilities.invokeLater(() -> programm.connect(p));
+                return;
+            }
+        }
+        sage("Bitte oben links eine Verbindung für " + BENUTZER + " anlegen.", "Der Mitschnitt beginnt, sobald sie steht.");
+    }
+
+    private void sage(String oben, String unten) {
+        SwingUtilities.invokeLater(() -> {
+            zeile.setText(oben);
+            if (unten != null) {
+                zaehler.setText(unten);
+            }
+        });
+    }
+
+    private void verbunden(OraSession s) {
+        if (gelaufen) {
+            return;
+        }
+        if (!BENUTZER.equalsIgnoreCase(s.getProfile().getUser().replace("\"", ""))) {
+            sage("Das ist " + s.getProfile().getUser() + ". Bitte mit " + BENUTZER + " verbinden.", null);
+            return;
+        }
+        gelaufen = true;
+        profil = s.getProfile().getId();
+        Thread t = new Thread(() -> aufnehmen(s), "mitschnitt");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void aufnehmen(OraSession s) {
+        long t0 = System.currentTimeMillis();
+        aufnahme.notiz("schema", s.getCurrentSchema() + " · Oracle " + s.getDatabaseVersion());
+        Object[][] abschnitte = {
+            {"Schemabaum", (Teil) this::baum}, {"Tabellen und Views", (Teil) this::tabellen},
+            {"Quelltexte", (Teil) this::quelltexte}, {"Schema-Profil", (Teil) () -> schemaProfil(s.getCurrentSchema())},
+            {"Abfragen", (Teil) this::abfragen}, {"Kartenkacheln", (Teil) this::kacheln}};
+        SwingUtilities.invokeLater(() -> balken.setMaximum(abschnitte.length));
+        for (int i = 0; i < abschnitte.length; i++) {
+            int fertig = i;
+            String name = (String) abschnitte[i][0];
+            aufnahme.notiz("abschnitt", name);
+            sage("Mitschnitt läuft: " + name, null);
+            SwingUtilities.invokeLater(() -> balken.setValue(fertig));
+            versuch(name, (Teil) abschnitte[i][1]);
+        }
+        long sekunden = (System.currentTimeMillis() - t0) / 1000;
+        aufnahme.notiz("ende", aufnahme.anzahl() + " Antworten in " + sekunden + " s");
+        boolean gut = aufnahme.schreibt();
+        aufnahme.schluss();
+        System.out.println("Fertig: " + aufnahme.anzahl() + " Antworten, " + aufnahme.fehler() + " davon Fehlermeldungen, " + geholt + " Kacheln, " + sekunden + " s");
+        SwingUtilities.invokeLater(() -> balken.setValue(balken.getMaximum()));
+        sage(gut ? "Fertig. Du kannst das Programm jetzt schließen." : "Die Datei ließ sich nicht schreiben: " + aufnahme.datei(),
+                String.format(Locale.GERMANY, "%,d Antworten, %.1f MB, %d von %d Kacheln", aufnahme.anzahl(), aufnahme.datei().length() / 1048576.0, geholt, gebraucht));
+    }
+
+    private interface Teil {
+        void los() throws Exception;
+    }
+
+    /** Ein Fehler in einem Teil hält die übrigen nicht auf; er steht ohnehin im Mitschnitt. */
+    private void versuch(String was, Teil teil) {
+        try {
+            teil.los();
+        } catch (Exception | LinkageError t) {
+            System.err.println(was + ": " + String.valueOf(t.getMessage()).lines().findFirst().orElse(t.toString()));
+        }
+        sage(zeile.getText(), String.format(Locale.GERMANY, "%,d Antworten, zuletzt: %s", aufnahme.anzahl(), was));
+    }
+
+    // ------------------------------------------------------------------ Teile
+
+    /** Jede Objektart im Baum aufklappen; „Andere Benutzer“ bleibt zu. */
+    private void baum() throws Exception {
+        ConnectionsView v = programm.getConnectionsView();
+        for (String[] art : Catalog.CATEGORIES) {
+            versuch(art[1], () -> {
+                edt(() -> v.expand(profil, art[1]));
+                ruhe();
+            });
+        }
+        String text = "Oracle Text";
+        if (holen(() -> v.expand(profil, text))) {
+            ruhe();
+            for (String mitZahl : holen(() -> v.childLabels(profil, text))) {
+                String art = mitZahl.replaceFirst(" \\(\\d+\\)$", "");
+                versuch(art, () -> {
+                    edt(() -> v.expand(profil, text, art));
+                    ruhe();
+                });
+            }
+        }
+    }
+
+    private List<CatalogNode> objekte(String art) throws Exception {
+        ConnectionsView v = programm.getConnectionsView();
+        List<CatalogNode> l = new ArrayList<>();
+        for (String name : holen(() -> v.childLabels(profil, art))) {
+            CatalogNode n = holen(() -> v.find(profil, art, name));
+            if (n != null && n.getKind() == CatalogNode.Kind.OBJECT) {
+                l.add(n);
+            }
+        }
+        return l;
+    }
+
+    /** Alle Abschnitte jeder Tabelle: Spalten, Daten, Profil mit jeder Spalte (geschätzt und gezählt), Constraints, Indizes, DDL. */
+    private void tabellen() throws Exception {
+        for (String art : new String[] {"Tabellen", "Views", "Materialized Views"}) {
+            for (CatalogNode n : objekte(art)) {
+                versuch(n.getName(), () -> oeffne(n));
+            }
+        }
+    }
+
+    private void quelltexte() throws Exception {
+        for (String art : new String[] {"Packages", "Prozeduren", "Funktionen", "Trigger", "Typen"}) {
+            for (CatalogNode n : objekte(art)) {
+                versuch(n.getName(), () -> oeffne(n));
+            }
+        }
+    }
+
+    private void oeffne(CatalogNode n) throws Exception {
+        edt(() -> programm.openObject(n));
+        ruhe();
+        ObjectView v = holen(() -> programm.getObjects().get(n));
+        if (v == null) {
+            return;
+        }
+        int anzahl = holen(() -> v.getPills().getPillCount());
+        for (int i = 0; i < anzahl; i++) {
+            int nr = i;
+            edt(() -> v.getPills().select(nr));
+            ruhe();
+        }
+        ProfileView p = holen(v::getProfileView);
+        if (p != null) {
+            spalten(p);
+            edt(p::count);
+            ruhe();
+            spalten(p);
+        }
+        edt(() -> programm.getDock().removeView(v.getId()));
+        ruhe();
+    }
+
+    private void spalten(ProfileView p) throws Exception {
+        int n = holen(() -> p.getProfile() == null ? 0 : p.getProfile().getColumns().size());
+        for (int i = 0; i < n; i++) {
+            int nr = i;
+            edt(() -> p.selectColumn(nr));
+            ruhe();
+        }
+    }
+
+    private void schemaProfil(String schema) throws Exception {
+        edt(() -> programm.schemaProfile(profil, schema));
+        ruhe();
+        SchemaProfileView v = holen(() -> programm.getSchemaProfiles().getActive());
+        System.out.println("Schema-Profil: " + (v == null ? "nicht geöffnet" : v.getProblem() == null ? "gelesen" : v.getProblem()));
+    }
+
+    /** Die Abfragen der Folgen in einem Worksheet, so wie sie dort stehen. */
+    private void abfragen() throws Exception {
+        for (Map.Entry<String, String> a : Abfragen.alle().entrySet()) {
+            versuch(a.getKey(), () -> {
+                Worksheet w = holen(() -> programm.getSheets().newWorksheet(profil));
+                edt(() -> {
+                    w.getEditor().setText(a.getValue());
+                    programm.getSheets().run(w);
+                });
+                ruhe();
+                int zeilen = holen(() -> w.getResult() == null ? -1 : w.getResult().getRowCount());
+                System.out.println(a.getKey() + ": " + (zeilen < 0 ? "kein Ergebnis" : zeilen + " Zeilen"));
+                if (zeilen < 0) {
+                    System.out.println(holen(() -> w.getOutput().getText()));
+                }
+            });
+        }
+    }
+
+    // ------------------------------------------------------------------ Karte
+
+    private int geholt;
+    private int gebraucht;
+
+    /** Holt die Kacheln der gezeigten Ausschnitte über den Kachelhintergrund des Programms, mit seinem Takt und seiner Kennung. */
+    private void kacheln() throws Exception {
+        List<TileKey> alle = new ArrayList<>();
+        for (String z : Files.readAllLines(new File(daten, "kacheln.txt").toPath(), StandardCharsets.UTF_8)) {
+            if (!z.isBlank()) {
+                String[] t = z.trim().split("/");
+                alle.add(new TileKey(Integer.parseInt(t[0]), Integer.parseInt(t[1]), Integer.parseInt(t[2])));
+            }
+        }
+        gebraucht = alle.size();
+        Basemap b = new Basemap();
+        b.setSource(TileSource.of(System.getProperty("film.kachelquelle", ""))); // leer heißt OpenStreetMap
+        b.setEnabled(true);
+        List<TileKey> offen = alle;
+        long zuletzt = System.currentTimeMillis();
+        for (long takt = 0; !offen.isEmpty() && System.currentTimeMillis() - zuletzt < 60_000; takt++) {
+            if (takt % 20 == 0) {
+                b.want(offen, offen.get(0).getZ(), offen.size());
+            }
+            Thread.sleep(250);
+            int vorher = offen.size();
+            offen = alle.stream().filter(k -> b.image(k) == null && !b.isMissing(k)).toList();
+            if (offen.size() < vorher) {
+                zuletzt = System.currentTimeMillis();
+            }
+            int fertig = alle.size() - offen.size();
+            sage(zeile.getText(), fertig + " von " + alle.size() + " Kacheln");
+        }
+        b.setEnabled(false);
+        File von = new File(TileCache.defaultRoot(), b.getSource().getCacheId());
+        for (TileKey k : alle) {
+            Path p = von.toPath().resolve(k.getZ() + "/" + k.getX() + "/" + k.getY() + ".png");
+            if (Files.isRegularFile(p)) {
+                Path nach = daten.toPath().resolve("kacheln/" + k.getZ() + "/" + k.getX() + "/" + k.getY() + ".png");
+                Files.createDirectories(nach.getParent());
+                Files.copy(p, nach, StandardCopyOption.REPLACE_EXISTING);
+                geholt++;
+            }
+        }
+        System.out.println("Kacheln: " + geholt + " von " + gebraucht);
+    }
+
+    // ------------------------------------------------------------------ Warten
+
+    /** Wartet, bis das Programm nichts mehr nachlädt. */
+    private void ruhe() throws Exception {
+        for (int ruhig = 0, vorher = -1; ruhig < 3;) {
+            Thread.sleep(40);
+            boolean frei = holen(() -> {
+                SqlRunner r = programm.getSheets().runner(profil);
+                return r == null || !r.isBusy();
+            });
+            int jetzt = aufnahme.anzahl();
+            ruhig = frei && jetzt == vorher ? ruhig + 1 : 0;
+            vorher = jetzt;
+        }
+    }
+
+    private static void edt(Runnable r) throws Exception {
+        SwingUtilities.invokeAndWait(r);
+    }
+
+    private static <T> T holen(Callable<T> c) throws Exception {
+        Object[] o = new Object[1];
+        Exception[] f = new Exception[1];
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                o[0] = c.call();
+            } catch (Exception x) {
+                f[0] = x;
+            }
+        });
+        if (f[0] != null) {
+            throw f[0];
+        }
+        @SuppressWarnings("unchecked")
+        T t = (T) o[0];
+        return t;
+    }
+}
