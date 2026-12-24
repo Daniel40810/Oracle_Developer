@@ -5,7 +5,6 @@ import com.dan.fbutton.FButton;
 import com.dan.fbutton.FButtonVariant;
 import com.dan.fcheckbox.FCheckBox;
 import com.dan.fcombobox.FComboBox;
-import com.dan.ffilechooser.FFileChooser;
 import com.dan.ffilechooser.FFileChooserMode;
 import com.dan.ficons.FIconType;
 import com.dan.flabel.FLabel;
@@ -14,6 +13,7 @@ import com.dan.fstyle.FFontRole;
 import com.dan.fstyle.FTheme;
 import com.dan.ftextarea.FScrollPane;
 import com.dan.ftextfield.FTextfield;
+import com.dan.oradev.app.FileChoice;
 import com.dan.oradev.raster.NoteLabel;
 import com.dan.oradev.report.ExportDialog;
 import com.dan.oradev.report.ReportBuilder;
@@ -352,13 +352,9 @@ public final class ClaudeInfoDialog {
     }
 
     private void browse() {
-        FFileChooser fc = new FFileChooser(dialog);
-        fc.setMode(FFileChooserMode.SELECT_DIRECTORY);
         File current = new File(dirField.getText() == null ? "" : dirField.getText().trim());
-        if (current.isDirectory()) {
-            fc.setCurrentDirectory(current);
-        }
-        File f = fc.showDialog();
+        File f = FileChoice.show(FileChoice.dialog(dialog, FFileChooserMode.SELECT_DIRECTORY, "Zielordner wählen",
+                current.isDirectory() ? current : null));
         if (f != null) {
             dirField.setText((f.isDirectory() ? f : f.getParentFile()).getPath());
             message.setText(" ");

@@ -982,7 +982,7 @@ public final class MainWindow implements ConnectionsView.Actions {
     }
 
     private void openAny() {
-        File f = FileChoice.open(frame, FileChoice.SQL, "Datei öffnen");
+        File f = FileChoice.open(frame, FileChoice.SQL, "Datei öffnen", FileChoice.SCRIPTS);
         if (f == null) {
             return;
         }

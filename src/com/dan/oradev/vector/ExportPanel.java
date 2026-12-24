@@ -4,6 +4,7 @@ import com.dan.fbutton.FButton;
 import com.dan.fbutton.FButtonVariant;
 import com.dan.fcheckbox.FCheckBox;
 import com.dan.fcombobox.FComboBox;
+import com.dan.ffilechooser.FFileFilter;
 import com.dan.fprogressbar.FProgressBar;
 import com.dan.fscrollpane.FScrollPane;
 import com.dan.fstyle.FTheme;
@@ -204,7 +205,8 @@ public final class ExportPanel extends JPanel {
             String current = fileField.getText().trim();
             String suggestion = current.isEmpty() ? suggestName() : new File(current).getName();
             File f = FileChoice.save(host.window(), FileChoice.VECTOR_EXPORT, "Exportieren nach", suggestion,
-                    current.isEmpty() ? null : new File(current));
+                    current.isEmpty() ? null : new File(current),
+                    new FFileFilter(getFormat().getLabel(), getFormat().getExtension()));
             if (f != null) {
                 setFile(f);
             }

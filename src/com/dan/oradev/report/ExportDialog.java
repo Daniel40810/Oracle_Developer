@@ -14,6 +14,7 @@ import com.dan.foptionpane.FOptionPane;
 import com.dan.fstyle.FFontRole;
 import com.dan.fstyle.FTheme;
 import com.dan.ftextfield.FTextfield;
+import com.dan.oradev.app.FileChoice;
 import com.dan.steuerhaus.thema.Faerber;
 
 import java.awt.BorderLayout;
@@ -307,16 +308,15 @@ public final class ExportDialog {
     }
 
     private void browse() {
-        FFileChooser fc = new FFileChooser(dialog);
-        fc.setMode(FFileChooserMode.SAVE_FILE);
-        fc.addFilter(new FFileFilter(format().getDescription(), format().getExtension()));
         File current = currentFile();
-        if (current != null && current.getParentFile() != null && current.getParentFile().isDirectory()) {
-            fc.setCurrentDirectory(current.getParentFile());
-        }
+        FFileChooser fc = FileChoice.dialog(dialog, FFileChooserMode.SAVE_FILE, "Bericht speichern unter",
+                current != null && current.getParentFile() != null && current.getParentFile().isDirectory()
+                        ? current.getParentFile() : null,
+                new FFileFilter(format().getDescription(), format().getExtension()));
+        fc.setConfirmOverwrite(false); // hier entsteht nur der Pfad; gefragt wird beim Exportieren
         fc.setFileName(current != null ? current.getName()
                 : safeName(titleField.getText()) + "." + format().getExtension());
-        File f = fc.showDialog();
+        File f = FileChoice.show(fc);
         if (f != null) {
             fileField.setText(withExtension(f.getPath(), format()));
             message.setText(" ");

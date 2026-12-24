@@ -3,6 +3,7 @@ package com.dan.oradev;
 import com.dan.ffilechooser.FFileChooser;
 import com.dan.ffilechooser.FFileChooserMode;
 import com.dan.oradev.app.FileChoice;
+import com.dan.oradev.app.OraLook;
 import com.dan.oradev.app.MainWindow;
 import com.dan.oradev.conn.ConnectionManager;
 import com.dan.oradev.conn.MemoryPasswordVault;
@@ -295,6 +296,8 @@ public final class Phase27SmokeTest {
             FileChoice.setShower(null);
         }
 
+        testDialog(again);
+
         FileChoice.setShower(fc -> null);
         try {
             final File[] got = new File[1];
@@ -306,13 +309,49 @@ public final class Phase27SmokeTest {
         }
     }
 
+    /** Der Dialog aus FStyle: Filter des Zwecks gewählt, Farben des Themas, Speicher in den Einstellungen. */
+    private static void testDialog(Settings settings) throws Exception {
+        final List<FFileChooser> seen = new ArrayList<>();
+        FileChoice.setShower(fc -> {
+            seen.add(fc);
+            return null;
+        });
+        try {
+            ui(() -> {
+                FileChoice.open(null, FileChoice.SQL, "SQL-Datei öffnen");
+                FileChoice.save(null, FileChoice.CSV, "Ergebnis als CSV speichern", "ergebnis.csv");
+                FileChoice.open(null, FileChoice.SQL, "Datei öffnen", FileChoice.SCRIPTS);
+                FileChoice.directory(null, FileChoice.GDAL, "Ordner mit GDAL wählen");
+            });
+            FFileChooser open = seen.get(0);
+            check("Öffnen: Filter des Zwecks ist gewählt, nimmt PL/SQL-Quellen und lässt Bilder weg",
+                    open.getFilter().acceptName("paket.pkb") && open.getFilter().acceptName("A.SQL")
+                    && !open.getFilter().acceptName("bild.png"));
+            check("Speichern: Filter CSV gewählt, Endung und Rückfrage übernimmt der Dialog",
+                    "csv".equals(seen.get(1).getFilter().getDefaultExtension()) && seen.get(1).isAutoExtension()
+                    && seen.get(1).isConfirmOverwrite());
+            check("Strg+O zeigt auch PowerShell-Skripte", seen.get(2).getFilter().acceptName("pflege.ps1"));
+            check("der Grund des Dialogs folgt dem Thema", OraLook.bg().equals(open.getComponentPaneColor()));
+            FFileChooser.getMemory().put("ffilechooser.preview", "true");
+            check("der Dialog merkt sich Schalter und Größe in den Einstellungen",
+                    "true".equals(settings.get("ffilechooser.preview", null)));
+            FFileChooser.getMemory().put("ffilechooser.preview", null);
+            check("und kann Gemerktes wieder löschen", settings.get("ffilechooser.preview", null) == null);
+        } finally {
+            FileChoice.setShower(null);
+            for (FFileChooser fc : seen) {
+                ui(fc::dispose);
+            }
+        }
+    }
+
     private static File mkdir(File parent, String name) {
         File d = new File(parent, name);
         d.mkdirs();
         return d.getAbsoluteFile();
     }
 
-    /** Alle Dateiwahlen im Programm laufen über FileChoice (außer dem Export-Dialog, der sich selbst merkt). */
+    /** Alle Dateiwahlen im Programm laufen über FileChoice; Bericht und Claude-Info merken sich nur den Ordner selbst. */
     private static void testCallSites() throws Exception {
         System.out.println("Aufrufstellen");
         List<String> direct = new ArrayList<>();
@@ -320,11 +359,12 @@ public final class Phase27SmokeTest {
         collect(new File("src"), files);
         for (File f : files) {
             String src = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
-            if (src.contains("FFileChooser.show") && !f.getName().equals("FileChoice.java")) {
+            if ((src.contains("FFileChooser.show") || src.contains("new FFileChooser(") || src.contains("JFileChooser"))
+                    && !f.getName().equals("FileChoice.java")) {
                 direct.add(f.getName());
             }
         }
-        check("keine direkten FFileChooser.show…-Aufrufe mehr " + direct, direct.isEmpty() && !files.isEmpty());
+        check("jede Dateiauswahl entsteht in FileChoice, kein JFileChooser " + direct, direct.isEmpty() && !files.isEmpty());
         String main = read("src/com/dan/oradev/app/MainWindow.java");
         check("Hauptfenster reicht die Einstellungen an FileChoice", main.contains("FileChoice.setSettings(settings);"));
         String sheets = read("src/com/dan/oradev/sheet/WorksheetManager.java");
