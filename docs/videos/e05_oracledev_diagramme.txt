@@ -1,0 +1,63 @@
+KENNUNG: E05
+TITEL: Diagramme
+REIHE: Oracle_Developer - Erklärvideos
+STAFFEL: 2 - Arbeiten
+DATEI: e05_oracledev_diagramme.mp4
+DATEI_OHNE_STIMME: e05_oracledev_diagramme_ohne_stimme.mp4
+DAUER: 1:12
+DAUER_S: 71.6
+FORMAT: MP4, H.264 und AAC, 1920 x 1080, 30 Bilder/s
+SPRACHE: de
+STAND: Oracle_Developer, Dezember 2026
+ERSTELLT: 2026-12-24
+SCHLAGWORTE: Diagramm, Balken, Kreis, Eisberg, Kurve, Streuung, Kategorie, Zeitstufe, Verdichtung, Maximum, Trendlinie, Vorschlag
+
+== KURZBESCHREIBUNG ==
+Das Video macht aus drei Abfragen Diagramme: Balken aus gezählten Zeilen, eine Kurve über die Zeit und eine Streuung aus zwei Zahlen.
+Es zeigt, wann der Vorschlag des Programms passt und wie du ihn änderst.
+
+== KAPITEL ==
+0:00  Vorspann
+0:07  Vorschlag
+0:19  Arten
+0:28  Zeit
+0:45  Streuung
+1:02  Kurz gemerkt
+
+== SCHRITTE ==
+1. Eine Abfrage ausführen und F6 drücken. Das Programm schlägt Art, Kategorie und Verdichtung vor; ohne Zahlenspalte zählt es die Zeilen.
+2. Oben die Art wechseln: Balken, Kurve, Prisma, Kreis, Eisberg, Streuung, Histogramm, Radar, Blasen, Gelände oder Raum.
+3. Für Werte über die Zeit „Kurve“ wählen und als Kategorie die Datumsspalte nehmen, hier AUSGABE.
+4. Daneben die Zeitstufe wählen, hier „je Tag“, und die Verdichtung, hier „Maximum“.
+5. Bei zwei Zahlenspalten „Streuung“ wählen. „Gruppe“ färbt die Punkte; bis vier Gruppen bekommt jede ihre Trendlinie.
+6. Einen Punkt oder Balken anklicken: Die Tabelle wählt die Zeilen, die dazugehören.
+7. „Vorschlag“ stellt den ersten Entwurf wieder her, „Bild“ speichert das Diagramm.
+
+== TASTEN ==
+F6               Ergebnis als Diagramm
+Strg+Umschalt+D  Diagramm-Ansicht öffnen
+
+== GESPROCHENER TEXT ==
+0:01  Aus Zeilen werden Bilder: Oracle_Developer macht aus jedem Ergebnis ein Diagramm.
+0:07  Diese Abfrage liefert Orte mit ihrer Art und Region, aber keine einzige Zahl.
+0:12  F6 macht trotzdem ein Diagramm daraus: Das Programm zählt die Zeilen. Häfen liegen vorn, knapp vor den Leuchttürmen.
+0:19  Oben wechselst du die Art. Dieselben Zahlen gibt es als Kreis, oder als Eisberge auf dem Meer.
+0:28  Was sich mit der Zeit ändert, gehört auf eine Kurve. Hier ist es der Wind aus dem Seewetterbericht.
+0:35  Für jeden Tag genügt ein Wert, und zwar der stärkste.
+0:40  So fällt der Orkan am 26. November sofort auf.
+0:45  Der Vorschlag ist nur ein Anfang. Eine Summe aus Jahreszahlen hat wenig Sinn.
+0:49  Die Streuung stellt Baujahr und Höhe gegenüber, gefärbt nach dem Meer. Gestrichelte Linien zeigen den Trend.
+0:56  Und ein Klick auf den ältesten Turm wählt seine Zeile in der Tabelle.
+1:03  Viel Freude beim Zeichnen! Im nächsten Video kommen die Orte auf die Karte.
+
+== SIEHE AUCH ==
+E02 Eine Abfrage, drei Ansichten
+E04 Das Worksheet
+E06 Karte und Spatial
+
+== NACHWEISE ==
+Bilder: Oracle_Developer, Stand Dezember 2026; die Antworten der Datenbank sind ein Mitschnitt aus dem Schema CTX_DEMO
+(Oracle Database 21c). Die Angaben zu Orten, Leuchttürmen und Seewetter sind Beispieldaten.
+Musik: G. Verdi, La Traviata, „Amami, Alfredo“ (1853). Noten: Mutopia Project (Mutopia-2008/04/21-1401, Satz Alberto
+Corella), CC0 1.0; für diese Videos neu besetzt und mit FluidSynth und MuseScore_General eingespielt.
+Stimme: Piper, deutsche Stimme „Thorsten“ (CC0). Computerstimme.

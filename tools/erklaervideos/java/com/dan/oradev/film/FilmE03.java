@@ -130,17 +130,6 @@ final class FilmE03 extends Regie {
         bild("nah");
     }
 
-    private void pille(String name, PillBar pillen, String titel) throws Exception {
-        anklicken(name, holen(() -> {
-            for (int i = 0; i < pillen.getPillCount(); i++) {
-                if (titel.equals(pillen.getLabel(i))) {
-                    return flaeche(pillen, pillen.getPillBounds(i));
-                }
-            }
-            throw new IllegalArgumentException(titel);
-        }));
-    }
-
     /** Die Wellen laufen im Takt des Films, nicht im Takt des Rechners. */
     private void wellen(String name, FBuoyField feld, double sekunden) throws Exception {
         float ab = holen(feld::getWaveTime);

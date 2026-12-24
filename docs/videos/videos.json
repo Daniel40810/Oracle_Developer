@@ -212,6 +212,285 @@
         "bytes": 16183252,
         "sha256": "f9617bcb137e554e35b8a6aaad0852cf8d8f6ff5ffb918c140da8d08e30df96f"
       }
+    },
+    {
+      "id": "E04",
+      "titel": "Das Worksheet",
+      "staffel": "2 - Arbeiten",
+      "dauer_ms": 81200,
+      "breite": 1920,
+      "hoehe": 1080,
+      "bildrate": 30,
+      "sprache": "de",
+      "stand": "Oracle_Developer, Dezember 2026",
+      "erstellt": "2026-12-24",
+      "schlagworte": [
+        "Worksheet",
+        "SQL",
+        "Skript",
+        "PROMPT",
+        "Ausgabe",
+        "Fehlerstelle",
+        "ORA-00904",
+        "UPDATE",
+        "Transaktion",
+        "Commit",
+        "Rollback",
+        "Historie",
+        "Schnipsel"
+      ],
+      "kapitel": [
+        {
+          "ab_ms": 0,
+          "titel": "Vorspann"
+        },
+        {
+          "ab_ms": 8874,
+          "titel": "Skript"
+        },
+        {
+          "ab_ms": 21367,
+          "titel": "Fehler"
+        },
+        {
+          "ab_ms": 36451,
+          "titel": "Rollback"
+        },
+        {
+          "ab_ms": 57789,
+          "titel": "Helfer"
+        },
+        {
+          "ab_ms": 71472,
+          "titel": "Kurz gemerkt"
+        }
+      ],
+      "video": {
+        "datei": "e04_oracledev_worksheet.mp4",
+        "mime": "video/mp4",
+        "bytes": 12936931,
+        "sha256": "3ddeea35f55cd77bc5abf62ff51e9e511d9f201d1c75658fe95e2d8906cfcf96"
+      },
+      "beschreibung": {
+        "datei": "e04_oracledev_worksheet.txt",
+        "mime": "text/plain",
+        "zeichensatz": "UTF-8",
+        "bytes": 3972,
+        "sha256": "eafab48cfb8a885d5af79c27d28ebfa78a3ea780718e8df1360c81a0be7bf762"
+      },
+      "ohne_stimme": {
+        "datei": "e04_oracledev_worksheet_ohne_stimme.mp4",
+        "mime": "video/mp4",
+        "bytes": 12837598,
+        "sha256": "7aae84235acff36926a46ba9d449f8f512483fdc86c0d5657f4c623c0e4a4402"
+      }
+    },
+    {
+      "id": "E05",
+      "titel": "Diagramme",
+      "staffel": "2 - Arbeiten",
+      "dauer_ms": 71633,
+      "breite": 1920,
+      "hoehe": 1080,
+      "bildrate": 30,
+      "sprache": "de",
+      "stand": "Oracle_Developer, Dezember 2026",
+      "erstellt": "2026-12-24",
+      "schlagworte": [
+        "Diagramm",
+        "Balken",
+        "Kreis",
+        "Eisberg",
+        "Kurve",
+        "Streuung",
+        "Kategorie",
+        "Zeitstufe",
+        "Verdichtung",
+        "Maximum",
+        "Trendlinie",
+        "Vorschlag"
+      ],
+      "kapitel": [
+        {
+          "ab_ms": 0,
+          "titel": "Vorspann"
+        },
+        {
+          "ab_ms": 7757,
+          "titel": "Vorschlag"
+        },
+        {
+          "ab_ms": 19936,
+          "titel": "Arten"
+        },
+        {
+          "ab_ms": 28436,
+          "titel": "Zeit"
+        },
+        {
+          "ab_ms": 45121,
+          "titel": "Streuung"
+        },
+        {
+          "ab_ms": 62292,
+          "titel": "Kurz gemerkt"
+        }
+      ],
+      "video": {
+        "datei": "e05_oracledev_diagramme.mp4",
+        "mime": "video/mp4",
+        "bytes": 13754745,
+        "sha256": "82782db62314eb712a39a8fd5e0e1210cdfc757d7026605bf4f7adfaf94a9afa"
+      },
+      "beschreibung": {
+        "datei": "e05_oracledev_diagramme.txt",
+        "mime": "text/plain",
+        "zeichensatz": "UTF-8",
+        "bytes": 3312,
+        "sha256": "c0151369f54c9568f7e8a489582e0cd5bddf9fe36f0b327a2a6e3238711d19eb"
+      },
+      "ohne_stimme": {
+        "datei": "e05_oracledev_diagramme_ohne_stimme.mp4",
+        "mime": "video/mp4",
+        "bytes": 13661480,
+        "sha256": "4abfc1dc4e87c3f1024d570825086e095274d2a36f90d183df2a6cae5567c0b3"
+      }
+    },
+    {
+      "id": "E06",
+      "titel": "Karte und Spatial",
+      "staffel": "2 - Arbeiten",
+      "dauer_ms": 71600,
+      "breite": 1920,
+      "hoehe": 1080,
+      "bildrate": 30,
+      "sprache": "de",
+      "stand": "Oracle_Developer, Dezember 2026",
+      "erstellt": "2026-12-24",
+      "schlagworte": [
+        "Karte",
+        "Spatial",
+        "SDO_GEOMETRY",
+        "OpenStreetMap",
+        "Im Umkreis",
+        "SDO_WITHIN_DISTANCE",
+        "SDO_DISTANCE",
+        "Puffer",
+        "SDO_BUFFER",
+        "SRID 8307",
+        "Kiel"
+      ],
+      "kapitel": [
+        {
+          "ab_ms": 0,
+          "titel": "Vorspann"
+        },
+        {
+          "ab_ms": 8058,
+          "titel": "Auf die Karte"
+        },
+        {
+          "ab_ms": 23901,
+          "titel": "Im Umkreis"
+        },
+        {
+          "ab_ms": 47978,
+          "titel": "Puffer"
+        },
+        {
+          "ab_ms": 62474,
+          "titel": "Kurz gemerkt"
+        }
+      ],
+      "video": {
+        "datei": "e06_oracledev_spatial.mp4",
+        "mime": "video/mp4",
+        "bytes": 21170407,
+        "sha256": "c1a16c17b8d9fee97672b61baee9dc455158b68f616ce47170f3633eb5eabeec"
+      },
+      "beschreibung": {
+        "datei": "e06_oracledev_spatial.txt",
+        "mime": "text/plain",
+        "zeichensatz": "UTF-8",
+        "bytes": 3576,
+        "sha256": "a9e56e1589111a38232e7d232026a76398329ee4c52c1999e5d64c09c6492e7e"
+      },
+      "ohne_stimme": {
+        "datei": "e06_oracledev_spatial_ohne_stimme.mp4",
+        "mime": "video/mp4",
+        "bytes": 21077705,
+        "sha256": "bdb534d5a00b628631bb75040137112697a29ce7b95e7207e99a80150452a0b3"
+      }
+    },
+    {
+      "id": "E07",
+      "titel": "PowerShell",
+      "staffel": "2 - Arbeiten",
+      "dauer_ms": 70967,
+      "breite": 1920,
+      "hoehe": 1080,
+      "bildrate": 30,
+      "sprache": "de",
+      "stand": "Oracle_Developer, Dezember 2026",
+      "erstellt": "2026-12-24",
+      "schlagworte": [
+        "PowerShell",
+        "sql",
+        "Invoke-OraSql",
+        "Out-OraGrid",
+        "Bindevariable",
+        "Group-Object",
+        "Measure-Object",
+        "Konsole",
+        "try",
+        "catch",
+        "ORA-00904"
+      ],
+      "kapitel": [
+        {
+          "ab_ms": 0,
+          "titel": "Vorspann"
+        },
+        {
+          "ab_ms": 8835,
+          "titel": "Abfragen"
+        },
+        {
+          "ab_ms": 19296,
+          "titel": "Auswerten"
+        },
+        {
+          "ab_ms": 36174,
+          "titel": "Werte übergeben"
+        },
+        {
+          "ab_ms": 47921,
+          "titel": "Konsole"
+        },
+        {
+          "ab_ms": 61637,
+          "titel": "Kurz gemerkt"
+        }
+      ],
+      "video": {
+        "datei": "e07_oracledev_powershell.mp4",
+        "mime": "video/mp4",
+        "bytes": 10286813,
+        "sha256": "4e63cae3b112362e149485c855abe8a63385d2180fefa954c2ab5a9f0dcc4ed2"
+      },
+      "beschreibung": {
+        "datei": "e07_oracledev_powershell.txt",
+        "mime": "text/plain",
+        "zeichensatz": "UTF-8",
+        "bytes": 3550,
+        "sha256": "9ac5b2ba9573745a605878f945bf8695c909ed7c0789effbc53f63f8d2eac658"
+      },
+      "ohne_stimme": {
+        "datei": "e07_oracledev_powershell_ohne_stimme.mp4",
+        "mime": "video/mp4",
+        "bytes": 10194176,
+        "sha256": "b80a9e26dca878760dd652c368597bfadfca63b84b213db6c215f048fdde0a10"
+      }
     }
   ]
 }

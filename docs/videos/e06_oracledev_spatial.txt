@@ -1,0 +1,65 @@
+KENNUNG: E06
+TITEL: Karte und Spatial
+REIHE: Oracle_Developer - Erklärvideos
+STAFFEL: 2 - Arbeiten
+DATEI: e06_oracledev_spatial.mp4
+DATEI_OHNE_STIMME: e06_oracledev_spatial_ohne_stimme.mp4
+DAUER: 1:12
+DAUER_S: 71.6
+FORMAT: MP4, H.264 und AAC, 1920 x 1080, 30 Bilder/s
+SPRACHE: de
+STAND: Oracle_Developer, Dezember 2026
+ERSTELLT: 2026-12-24
+SCHLAGWORTE: Karte, Spatial, SDO_GEOMETRY, OpenStreetMap, Im Umkreis, SDO_WITHIN_DISTANCE, SDO_DISTANCE, Puffer, SDO_BUFFER, SRID 8307, Kiel
+
+== KURZBESCHREIBUNG ==
+Das Video legt eine Tabelle mit Koordinaten auf die Karte und sucht alle Orte im Umkreis von 40 Kilometern um Kiel.
+Danach zeichnet es um jeden Ort einen Kreis von fünf Kilometern und holt die Karte näher.
+
+== KAPITEL ==
+0:00  Vorspann
+0:08  Auf die Karte
+0:23  Im Umkreis
+0:47  Puffer
+1:02  Kurz gemerkt
+
+== SCHRITTE ==
+1. Im Baum eine Tabelle mit dem Zusatz „Geo“ mit der rechten Maustaste anklicken und „Auf Karte zeigen“ wählen.
+2. Den Rand der Karte breiter ziehen und unter der Karte das Kästchen vor „Hintergrund: OpenStreetMap“ anklicken. Die Kacheln kommen aus dem Internet.
+3. Einen Punkt auf der Karte anklicken, hier Kiel. Er ist jetzt der Bezug für die Werkzeuge.
+4. Im Menü Spatial „Im Umkreis“ wählen und den Abstand in Metern eintragen, hier 40000.
+5. Die Vorschau zeigt das SQL. „Ausführen“ startet es in einem neuen Worksheet, „Ins Worksheet“ legt es dort nur ab.
+6. Das Ergebnis steht nach Abstand sortiert in der Tabelle und als eigene Ebene auf der Karte.
+7. Im selben Kasten „Puffer“ wählen, 5000 eintragen und ausführen: Jeder Ort bekommt einen Kreis von fünf Kilometern.
+8. Mit dem Mausrad die Karte vergrößern. Zwei Kreise schneiden sich, wenn die Orte weniger als zehn Kilometer auseinanderliegen.
+
+== TASTEN ==
+F7      Ergebnis auf der Karte
+Alt+6   Spatial-Werkzeuge
+Strg+M  Strecke oder Fläche messen
+
+== GESPROCHENER TEXT ==
+0:01  Wo liegt was, und was liegt in der Nähe? Oracle_Developer beantwortet das auf der Karte.
+0:07  Diese Tabelle enthält 42 Orte an Nordsee und Ostsee, jeder mit seinen Koordinaten.
+0:13  Ein Klick mit der rechten Taste genügt, und alle liegen auf der Karte.
+0:18  Den Rand ziehen wir breiter, und das Kästchen holt den Hintergrund dazu.
+0:23  Welche Orte liegen höchstens 40 Kilometer von Kiel entfernt? Dazu wählen wir Kiel aus.
+0:29  Das Werkzeug dafür steht oben in der Menüzeile. Es braucht nur noch den Abstand in Metern.
+0:35  Das SQL dazu schreibt das Programm selbst. Du siehst es, bevor es läuft.
+0:41  Mit Kiel sind es sechs Orte, sortiert nach ihrem Abstand. Auf der Karte haben sie eine eigene Farbe.
+0:47  Das zweite Werkzeug heißt Puffer. Es zieht um jeden Ort einen Kreis von 5 Kilometern.
+0:54  Mit dem Mausrad kommen wir näher. Wo sich zwei Kreise schneiden, liegen die Orte keine zehn Kilometer auseinander.
+1:03  Viel Freude auf der Karte! Im nächsten Video kommt PowerShell dazu.
+
+== SIEHE AUCH ==
+E02 Eine Abfrage, drei Ansichten
+E05 Diagramme
+E10 Raster und Vektor
+
+== NACHWEISE ==
+Bilder: Oracle_Developer, Stand Dezember 2026; die Antworten der Datenbank sind ein Mitschnitt aus dem Schema CTX_DEMO
+(Oracle Database 21c). Die Angaben zu den Orten sind Beispieldaten.
+Karte: © OpenStreetMap contributors, ODbL (openstreetmap.org/copyright).
+Musik: G. Verdi, La Traviata, „Amami, Alfredo“ (1853). Noten: Mutopia Project (Mutopia-2008/04/21-1401, Satz Alberto
+Corella), CC0 1.0; für diese Videos neu besetzt und mit FluidSynth und MuseScore_General eingespielt.
+Stimme: Piper, deutsche Stimme „Thorsten“ (CC0). Computerstimme.

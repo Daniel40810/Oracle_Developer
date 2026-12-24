@@ -1,0 +1,72 @@
+KENNUNG: E04
+TITEL: Das Worksheet
+REIHE: Oracle_Developer - Erklärvideos
+STAFFEL: 2 - Arbeiten
+DATEI: e04_oracledev_worksheet.mp4
+DATEI_OHNE_STIMME: e04_oracledev_worksheet_ohne_stimme.mp4
+DAUER: 1:21
+DAUER_S: 81.2
+FORMAT: MP4, H.264 und AAC, 1920 x 1080, 30 Bilder/s
+SPRACHE: de
+STAND: Oracle_Developer, Dezember 2026
+ERSTELLT: 2026-12-24
+SCHLAGWORTE: Worksheet, SQL, Skript, PROMPT, Ausgabe, Fehlerstelle, ORA-00904, UPDATE, Transaktion, Commit, Rollback, Historie, Schnipsel
+
+== KURZBESCHREIBUNG ==
+Das Video führt im Worksheet ein Skript aus, findet einen Tippfehler, ändert einen Wert und nimmt die Änderung zurück.
+Zum Schluss holt es eine Abfrage aus der Historie und fügt einen fertigen Baustein ein.
+
+== KAPITEL ==
+0:00  Vorspann
+0:08  Skript
+0:21  Fehler
+0:36  Rollback
+0:57  Helfer
+1:11  Kurz gemerkt
+
+== SCHRITTE ==
+1. Mehrere Anweisungen in ein Worksheet schreiben, jede mit Semikolon am Ende. Eine Zeile mit PROMPT davor wird zur Überschrift in der Ausgabe.
+2. F5 führt das ganze Skript aus. Die Ausgabe zeigt jedes Ergebnis als Text und am Ende die Zahl der Anweisungen und Fehler.
+3. Strg+Eingabe führt nur die Anweisung an der Schreibmarke aus. Bei einem Fehler färbt sich die Zeile rot, die Ausgabe nennt Zeile und Meldung der Datenbank.
+4. Den Fehler berichtigen und noch einmal ausführen.
+5. Nach einer Änderung steht rechts über dem Editor „offene Transaktion“. Bis zum Commit sieht nur die eigene Sitzung die Änderung.
+6. F11 schreibt die Änderung fest (Commit), F12 nimmt sie zurück (Rollback).
+7. F8 öffnet die Historie mit Dauer, Zeilenzahl und Erfolg. Ein Doppelklick fügt die Anweisung an der Schreibmarke ein.
+8. Strg+J öffnet die Schnipsel: ein Suchwort tippen, mit den Pfeiltasten wählen, mit der Eingabetaste einfügen und die Platzhalter ersetzen.
+
+== TASTEN ==
+F5            Skript ausführen
+Strg+Eingabe  Anweisung an der Schreibmarke ausführen
+F11           Commit
+F12           Rollback
+F8            Historie
+Strg+J        Schnipsel an der Schreibmarke
+
+== GESPROCHENER TEXT ==
+0:01  Das Worksheet ist dein Arbeitsplatz für SQL: ausführen, Fehler finden, ändern und zurücknehmen.
+0:08  Dieses Skript enthält drei Abfragen, jede mit einer eigenen Überschrift.
+0:13  F5 führt alles nacheinander aus.
+0:15  Die Ausgabe zeigt jedes Ergebnis als Text und am Ende, ob alles geklappt hat.
+0:21  In dieser Abfrage fehlt ein Buchstabe. Beim Ausführen färbt sich die Zeile rot.
+0:26  Die Ausgabe nennt den Grund: Eine Spalte namens HOHE kennt die Datenbank nicht.
+0:31  Den Buchstaben ergänzen, noch einmal ausführen, und das Ergebnis ist da.
+0:36  Auch ändern kannst du hier. Diese Anweisung setzt die Höhe eines Turms auf 14 Meter.
+0:42  Oben rechts steht nun „offene Transaktion“. Solange sie offen ist, sieht nur deine Sitzung die Änderung.
+0:50  F11 schreibt sie fest, F12 nimmt sie zurück. Nach dem Rollback sind es wieder 13 Meter.
+0:57  Was du ausgeführt hast, merkt sich die Historie. Ein Doppelklick holt es zurück in den Editor.
+1:03  Fertige Bausteine öffnet Strg+J. Ein Suchwort genügt, die Eingabetaste fügt den Baustein ein.
+1:12  Viel Freude beim Schreiben! Im nächsten Video werden aus Ergebnissen Diagramme.
+
+== SIEHE AUCH ==
+E02 Eine Abfrage, drei Ansichten
+E05 Diagramme
+E08 Berichte und Claude-Info
+
+== NACHWEISE ==
+Bilder: Oracle_Developer, Stand Dezember 2026; die Antworten der Datenbank sind ein Mitschnitt aus dem Schema CTX_DEMO
+(Oracle Database 21c). Die Angaben zu den Leuchttürmen sind Beispieldaten.
+Der Mitschnitt liest nur. Die Änderung am Leuchtturm List-West, der Wert 14 und das Rollback sind deshalb nachgestellt;
+an der Datenbank wurde dafür nichts geändert.
+Musik: G. Verdi, La Traviata, „Amami, Alfredo“ (1853). Noten: Mutopia Project (Mutopia-2008/04/21-1401, Satz Alberto
+Corella), CC0 1.0; für diese Videos neu besetzt und mit FluidSynth und MuseScore_General eingespielt.
+Stimme: Piper, deutsche Stimme „Thorsten“ (CC0). Computerstimme.

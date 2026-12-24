@@ -455,8 +455,21 @@ public final class Phase31SmokeTest {
             check("Ohne Schnappschuss: Auswahl gesperrt mit Hinweis, Kurzfassung nicht wählbar",
                     !empty.getCompareBox().isEnabled() && ClaudeInfoDialog.NONE.equals(empty.getCompareBox().getSelectedItem())
                     && !empty.getChangesBox().isEnabled());
+            int line = empty.getTaskArea().getFontMetrics(empty.getTaskArea().getFont()).getHeight();
+            int full = taskHeight(empty, empty.getDialog().getHeight());
+            int low = taskHeight(empty, 700);
+            check("„Auftrag / Ziel“ zeigt vier Zeilen, auf einem niedrigen Bildschirm noch zwei (" + full + " und " + low + " Punkte)",
+                    full >= 4 * line && low >= 2 * line);
             empty.getDialog().dispose();
         });
+    }
+
+    /** Sichtbare Höhe des Textfelds „Auftrag / Ziel“ in einem so hohen Dialog. */
+    private static int taskHeight(ClaudeInfoDialog dlg, int height) {
+        dlg.getDialog().addNotify();
+        dlg.getDialog().setSize(dlg.getDialog().getWidth(), height);
+        dlg.getDialog().validate();
+        return dlg.getTaskArea().getParent().getHeight();
     }
 
     // ------------------------------------------------------------------ GRANT-Skript

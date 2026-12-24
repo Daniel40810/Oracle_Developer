@@ -16,6 +16,10 @@ Baut die Videos in `docs/videos/`. Nichts davon gehört zum Programm; `build.xml
 | E01 Rundgang | `e01_oracledev_rundgang` | 1:03 |
 | E02 Eine Abfrage, drei Ansichten | `e02_oracledev_ansichten` | 1:14 |
 | E03 Tabellen verstehen | `e03_oracledev_tabellen` | 1:15 |
+| E04 Das Worksheet | `e04_oracledev_worksheet` | 1:21 |
+| E05 Diagramme | `e05_oracledev_diagramme` | 1:12 |
+| E06 Karte und Spatial | `e06_oracledev_spatial` | 1:12 |
+| E07 PowerShell | `e07_oracledev_powershell` | 1:11 |
 
 `stand.py e02 12.5` malt ein einzelnes Bild. Einen Abschnitt neu: `bauen.py e02 NAME 4`. Was die Drehbücher teilen, steht in `helfer.py`.
 
@@ -42,7 +46,12 @@ Beim Filmen antwortet `Abspieler.java` aus diesen Dateien. Fehlt dort eine Antwo
 
 **Die Regie** (`Regie.java`) startet das Programm mit leeren Einstellungen und bedient es mit Maus und Tastatur. Ein Dreh dauert
 ein bis zwei Minuten und schreibt nebenbei `kacheln.txt`: die Liste der Kacheln, die dabei zu sehen waren.
-In E03 beginnt das Programm mit einem höheren mittleren Bereich, und die Wellen des Bojenfelds laufen im Takt des Films.
+In E03 beginnt das Programm mit einem höheren mittleren Bereich, und die Wellen des Bojenfelds laufen im Takt des Films; in E05 ist der
+rechte Bereich von Anfang an breiter. Zwei Dinge sind nachgestellt, und die Beschreibungen sagen es:
+- **E04:** `UPDATE`, der Wert danach und das Rollback. Der Mitschnitt liest nur, die Antworten setzt `FilmE04` mit `Abspieler.setze`.
+- **E07:** der Pfad `C:\Users\Daniel` in der Eingabezeile. Gedreht wird unter Linux mit echter PowerShell 7
+  (`FILM_JAVA=-Doradev.powershell=/pfad/zu/pwsh bash drehen.sh E07`); die Abfragen beantwortet auch hier der Mitschnitt.
+Mit `FILM_JAVA=-Dfilm.probe=true` wartet der Dreh nicht auf fehlende Kacheln, sondern schreibt nur ihre Liste.
 
 **Umgebung:** `einrichten.sh` holt alles Nötige unter Ubuntu: JDK 21, Xvfb (`-screen 0 3072x1728x24`, Oberfläche mit
 `uiScale=2`), ffmpeg, fluidsynth, die Schriften Inter und Selawik, die Python-Bibliotheken und im Ordner `FILM_MODELLE` die Stimme

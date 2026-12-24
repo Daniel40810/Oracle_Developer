@@ -40,11 +40,15 @@ import javax.imageio.stream.ImageOutputStream;
 import javax.swing.AbstractButton;
 import javax.swing.JComboBox;
 import javax.swing.JList;
+import javax.swing.JMenu;
+import javax.swing.JMenuItem;
+import javax.swing.JPopupMenu;
 import javax.swing.JRootPane;
 import javax.swing.JScrollBar;
 import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTree;
+import javax.swing.MenuSelectionManager;
 import javax.swing.RootPaneContainer;
 import javax.swing.SwingUtilities;
 import javax.swing.ToolTipManager;
@@ -270,7 +274,7 @@ abstract class Regie {
     /** Wartet, bis die Karte alle Kacheln hat, die sie für dieses Bild braucht, und merkt sich, welche das sind. */
     protected void karteFertig() throws Exception {
         com.dan.oradev.tiles.Basemap b = programm.getMapView().getModel().getBasemap();
-        for (int i = 0; i < (mitKacheln ? 60 : 1); i++) {
+        for (int i = 0; i < (mitKacheln && !Boolean.getBoolean("film.probe") ? 60 : 1); i++) { // im Probedreh zählt nur die Liste
             foto();
             List<TileKey> braucht = teil(b, "lastKeys");
             for (TileKey k : braucht) {
@@ -535,6 +539,51 @@ abstract class Regie {
         bild(name);
     }
 
+    /** Klickt eine Pille an, zum Beispiel die Diagrammart. */
+    protected void pille(String name, com.dan.oradev.meta.PillBar pillen, String titel) throws Exception {
+        anklicken(name, holen(() -> {
+            for (int i = 0; i < pillen.getPillCount(); i++) {
+                if (titel.equals(pillen.getLabel(i))) {
+                    return flaeche(pillen, pillen.getPillBounds(i));
+                }
+            }
+            throw new IllegalArgumentException(titel);
+        }));
+    }
+
+    /** Öffnet ein Menü der Menüzeile (NAME) und wählt einen Eintrag (EINTRAG). */
+    protected void menuezeile(String name, String menue, String eintrag, String text) throws Exception {
+        JMenu m = holen(() -> alle(fenster, JMenu.class).stream().filter(x -> menue.equals(x.getText())).findFirst().orElseThrow());
+        anklicken(name, m);
+        anklicken(eintrag, holen(() -> java.util.Arrays.stream(m.getMenuComponents()).filter(JMenuItem.class::isInstance).map(JMenuItem.class::cast)
+                .filter(x -> text.equals(x.getText())).findFirst().orElseThrow()));
+    }
+
+    /** Rechtsklick (vor_NAME, NAME mit offenem Menü), dann den Eintrag wählen (EINTRAG_zeig, EINTRAG). */
+    protected void menue(String name, Rectangle r, String eintrag, String text) throws Exception {
+        ort(name, r);
+        robot.mouseMove(r.x + r.width / 2, r.y + r.height / 2);
+        ruhe(450);
+        bild("vor_" + name);
+        robot.mousePress(InputEvent.BUTTON3_DOWN_MASK);
+        robot.mouseRelease(InputEvent.BUTTON3_DOWN_MASK);
+        ruhe(500);
+        bild(name);
+        JMenuItem p = holen(() -> {
+            for (Object o : MenuSelectionManager.defaultManager().getSelectedPath()) {
+                if (o instanceof JPopupMenu m) {
+                    for (Component c : m.getComponents()) {
+                        if (c instanceof JMenuItem i && text.equals(i.getText())) {
+                            return i;
+                        }
+                    }
+                }
+            }
+            throw new IllegalArgumentException("Nicht im Menü: " + text);
+        });
+        anklicken(eintrag, p);
+    }
+
     /** Rollt weich um so viele Bildpunkte; der Zeiger steht dabei an der Stelle NAME_hier. */
     protected void rollbalken(String name, Component ueber, JScrollBar balken, int weg, double sekunden) throws Exception {
         Rectangle r = holen(() -> flaeche(ueber, null));
@@ -610,6 +659,21 @@ abstract class Regie {
             aufnehmen(name);
         }
         System.out.println("Geschrieben " + name + ": " + reihen.get(name) + " Bilder");
+    }
+
+    protected interface Stueck {
+        void tu(int nr) throws Exception;
+    }
+
+    /** So viele Bilder der Reihe NAME, vor jedem ein Schritt. */
+    protected void reihe(String name, int anzahl, Stueck je) throws Exception {
+        reihen.put(name, 0);
+        for (int i = 0; i < anzahl; i++) {
+            je.tu(i);
+            ruhe(60);
+            aufnehmen(name);
+        }
+        System.out.println("Reihe " + name + ": " + anzahl + " Bilder");
     }
 
     /** Drückt Strg und diese Taste in diesem Feld. */

@@ -1,0 +1,13 @@
+[
+ ["s00", "Wo liegt was, und was liegt in der Nähe? Orrakel Developper beantwortet das auf der Karte.", "Wo liegt was, und was liegt in der Nähe? Oracle_Developer beantwortet das auf der Karte."],
+ ["s10", "Diese Tabelle enthält zweiundvierzig Orte an Nordsee und Ostsee, jeder mit seinen Koordinaten.", "Diese Tabelle enthält 42 Orte an Nordsee und Ostsee, jeder mit seinen Koordinaten."],
+ ["s11", "Ein Klick mit der rechten Taste genügt, und alle liegen auf der Karte.", "Ein Klick mit der rechten Taste genügt, und alle liegen auf der Karte."],
+ ["s12", "Den Rand ziehen wir breiter, und das Kästchen holt den Hintergrund dazu.", "Den Rand ziehen wir breiter, und das Kästchen holt den Hintergrund dazu."],
+ ["s20", "Welche Orte liegen höchstens vierzig Kilometer von Kiel entfernt? Dazu wählen wir Kiel aus.", "Welche Orte liegen höchstens 40 Kilometer von Kiel entfernt? Dazu wählen wir Kiel aus."],
+ ["s21", "Das Werkzeug dafür steht oben in der Menüzeile. Es braucht nur noch den Abstand in Metern.", "Das Werkzeug dafür steht oben in der Menüzeile. Es braucht nur noch den Abstand in Metern."],
+ ["s22", "Das S Q L dazu schreibt das Programm selbst. Du siehst es, bevor es läuft.", "Das SQL dazu schreibt das Programm selbst. Du siehst es, bevor es läuft."],
+ ["s23", "Mit Kiel sind es sechs Orte, sortiert nach ihrem Abstand. Auf der Karte haben sie eine eigene Farbe.", "Mit Kiel sind es sechs Orte, sortiert nach ihrem Abstand. Auf der Karte haben sie eine eigene Farbe."],
+ ["s30", "Das zweite Werkzeug heißt Puffer. Es zieht um jeden Ort einen Kreis von fünf Kilometern.", "Das zweite Werkzeug heißt Puffer. Es zieht um jeden Ort einen Kreis von 5 Kilometern."],
+ ["s31", "Mit dem Mausrad kommen wir näher. Wo sich zwei Kreise schneiden, liegen die Orte keine zehn Kilometer auseinander.", "Mit dem Mausrad kommen wir näher. Wo sich zwei Kreise schneiden, liegen die Orte keine zehn Kilometer auseinander."],
+ ["s90", "Viel Freude auf der Karte! Im nächsten Video kommt PowerShell dazu.", "Viel Freude auf der Karte! Im nächsten Video kommt PowerShell dazu."]
+]

@@ -22,9 +22,12 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.GraphicsConfiguration;
+import java.awt.GraphicsEnvironment;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.awt.Toolkit;
 import java.awt.Window;
 import java.io.File;
 import java.util.Collections;
@@ -100,6 +103,8 @@ public final class ClaudeInfoDialog {
     private final FComboBox compareBox = new FComboBox();
     private final FCheckBox changesBox = new FCheckBox("Nur Änderungen (Kurzfassung für ein laufendes Projekt)");
     private final String schema;
+    /** Höhe, in der alle Felder Platz haben und „Auftrag / Ziel“ mehrere Zeilen zeigt. */
+    private static final int HEIGHT = 780;
     /** Eintrag „ohne Vergleich“. */
     public static final String WITHOUT = "ohne Vergleich";
     /** Eintrag, wenn es keinen früheren Schnappschuss gibt. */
@@ -225,7 +230,11 @@ public final class ClaudeInfoDialog {
         g.fill = GridBagConstraints.BOTH;
         FScrollPane taskScroll = new FScrollPane(taskArea);
         taskScroll.setPreferredSize(new Dimension(560, 86));
+        // Fehlt Höhe, gibt das Layout allen nur ihr Mindestmaß: drei Zeilen bleiben, was übrig ist, bekommt dieses Feld
+        taskScroll.setMinimumSize(new Dimension(200, 62));
+        g.weighty = 1;
         form.add(taskScroll, g);
+        g.weighty = 0;
         g.fill = GridBagConstraints.HORIZONTAL;
         g.gridy++;
         g.insets = new Insets(0, 0, 2, 0);
@@ -271,11 +280,19 @@ public final class ClaudeInfoDialog {
         content.add(form, BorderLayout.CENTER);
         content.add(buttons, BorderLayout.SOUTH);
         dialog.setComponentPaneColor(th.getBackground());
-        dialog.setPreferredDialogSize(new Dimension(720, 690));
+        dialog.setPreferredDialogSize(new Dimension(720, Math.min(HEIGHT, usableHeight(owner))));
         dialog.getRootPane().setDefaultButton(create);
         Faerber.faerbe(dialog.getRootPane());
         dialog.setLocationRelativeTo(owner);
         updateEstimate();
+    }
+
+    /** So viel Höhe hat der Bildschirm über der Taskleiste. */
+    private static int usableHeight(Window owner) {
+        GraphicsConfiguration gc = owner != null ? owner.getGraphicsConfiguration()
+                : GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration();
+        Insets i = Toolkit.getDefaultToolkit().getScreenInsets(gc);
+        return gc.getBounds().height - i.top - i.bottom;
     }
 
     private static JLabel label(String text) {

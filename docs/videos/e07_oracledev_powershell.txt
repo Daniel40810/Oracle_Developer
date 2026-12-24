@@ -1,0 +1,67 @@
+KENNUNG: E07
+TITEL: PowerShell
+REIHE: Oracle_Developer - Erklärvideos
+STAFFEL: 2 - Arbeiten
+DATEI: e07_oracledev_powershell.mp4
+DATEI_OHNE_STIMME: e07_oracledev_powershell_ohne_stimme.mp4
+DAUER: 1:11
+DAUER_S: 71.0
+FORMAT: MP4, H.264 und AAC, 1920 x 1080, 30 Bilder/s
+SPRACHE: de
+STAND: Oracle_Developer, Dezember 2026
+ERSTELLT: 2026-12-24
+SCHLAGWORTE: PowerShell, sql, Invoke-OraSql, Out-OraGrid, Bindevariable, Group-Object, Measure-Object, Konsole, try, catch, ORA-00904
+
+== KURZBESCHREIBUNG ==
+Das Video holt Zeilen aus der Datenbank in ein PowerShell-Skript, wertet sie dort aus und legt das Ergebnis zurück in die Tabelle.
+Danach übergibt es Werte über Bindevariablen und fängt in der Konsole einen SQL-Fehler auf.
+
+== KAPITEL ==
+0:00  Vorspann
+0:08  Abfragen
+0:19  Auswerten
+0:36  Werte übergeben
+0:47  Konsole
+1:01  Kurz gemerkt
+
+== SCHRITTE ==
+1. Mit dem Knopf „PS-Skript“ ein neues Skript öffnen.
+2. Mit sql 'SELECT …' eine Abfrage ausführen und einer Variablen zuweisen. Jede Zeile ist ein Objekt mit einer Eigenschaft je Spalte.
+3. Die Objekte mit den üblichen Befehlen auswerten, hier Group-Object und Measure-Object.
+4. Das Ergebnis mit | Out-OraGrid 'Titel' in die Ergebnisfläche legen. F5 führt das Skript aus, F6 macht daraus ein Diagramm.
+5. Werte mit -Bind übergeben: im SQL :meer und :hoehe schreiben und dahinter @{ meer = 'Ostsee'; hoehe = 35 }.
+6. In der Konsole unten weiterarbeiten: Sie teilt sich die Sitzung und damit die Variablen mit dem Skript.
+7. Einen SQL-Fehler mit try { … } catch { … } abfangen; $_ enthält die Meldung der Datenbank.
+
+== TASTEN ==
+F5               Skript oder Auswahl ausführen
+Strg+Eingabe     Zeile ausführen
+Strg+Umschalt+P  neues PowerShell-Skript
+Strg+Umschalt+E  Ergebnis als $ergebnis nach PowerShell
+Alt+7            Konsole
+
+== GESPROCHENER TEXT ==
+0:01  PowerShell und Datenbank arbeiten zusammen: Zeilen werden zu Objekten und kommen als Tabelle zurück.
+0:08  Ein neues PowerShell-Skript öffnet der Knopf in der Leiste.
+0:12  Der Befehl „sql“ führt eine Abfrage aus. Jede Zeile kommt als Objekt zurück, jede Spalte als Eigenschaft.
+0:19  Den Rest erledigt PowerShell: Für jedes Meer zählt es die Leuchttürme und berechnet ihre mittlere Höhe.
+0:25  F5 startet das Skript. Sein letzter Befehl legt die Objekte unten in die Tabelle.
+0:30  Dort sind sie ein Ergebnis wie jedes andere, auch für das Diagramm.
+0:36  Werte gehören nicht in den Text der Abfrage. Dort steht nur ein Name mit Doppelpunkt, der Wert kommt extra.
+0:43  Vier Türme an der Ostsee sind mindestens 35 Meter hoch.
+0:47  Die Konsole teilt sich die Sitzung mit dem Skript. Die 21 Leuchttürme von vorhin sind noch da.
+0:53  Und wenn eine Abfrage scheitert? Den Fehler kannst du auffangen, und es geht weiter.
+1:03  Viel Freude beim Skripten! Das nächste Video handelt von Berichten.
+
+== SIEHE AUCH ==
+E04 Das Worksheet
+E05 Diagramme
+E08 Berichte und Claude-Info
+
+== NACHWEISE ==
+Bilder: Oracle_Developer, Stand Dezember 2026; die Antworten der Datenbank sind ein Mitschnitt aus dem Schema CTX_DEMO
+(Oracle Database 21c). Die Angaben zu den Leuchttürmen sind Beispieldaten.
+PowerShell 7.4 lief beim Dreh in einer Testumgebung; der Pfad C:\Users\Daniel in der Eingabezeile ist ein Beispiel.
+Musik: G. Verdi, La Traviata, „Amami, Alfredo“ (1853). Noten: Mutopia Project (Mutopia-2008/04/21-1401, Satz Alberto
+Corella), CC0 1.0; für diese Videos neu besetzt und mit FluidSynth und MuseScore_General eingespielt.
+Stimme: Piper, deutsche Stimme „Thorsten“ (CC0). Computerstimme.

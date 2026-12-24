@@ -1,0 +1,13 @@
+[
+ ["s00", "PowerShell und Datenbank arbeiten zusammen: Zeilen werden zu Objekten und kommen als Tabelle zurück.", "PowerShell und Datenbank arbeiten zusammen: Zeilen werden zu Objekten und kommen als Tabelle zurück."],
+ ["s10", "Ein neues PowerShell-Skript öffnet der Knopf in der Leiste.", "Ein neues PowerShell-Skript öffnet der Knopf in der Leiste."],
+ ["s11", "Der Befehl S Q L führt eine Abfrage aus. Jede Zeile kommt als Objekt zurück, jede Spalte als Eigenschaft.", "Der Befehl „sql“ führt eine Abfrage aus. Jede Zeile kommt als Objekt zurück, jede Spalte als Eigenschaft."],
+ ["s20", "Den Rest erledigt PowerShell: Für jedes Meer zählt es die Leucht-Türme und berechnet ihre mittlere Höhe.", "Den Rest erledigt PowerShell: Für jedes Meer zählt es die Leuchttürme und berechnet ihre mittlere Höhe."],
+ ["s21", "Eff fünf startet das Skript. Sein letzter Befehl legt die Objekte unten in die Tabelle.", "F5 startet das Skript. Sein letzter Befehl legt die Objekte unten in die Tabelle."],
+ ["s22", "Dort sind sie ein Ergebnis wie jedes andere, auch für das Diagramm.", "Dort sind sie ein Ergebnis wie jedes andere, auch für das Diagramm."],
+ ["s30", "Werte gehören nicht in den Text der Abfrage. Dort steht nur ein Name mit Doppelpunkt, der Wert kommt extra.", "Werte gehören nicht in den Text der Abfrage. Dort steht nur ein Name mit Doppelpunkt, der Wert kommt extra."],
+ ["s31", "Vier Türme an der Ostsee sind mindestens fünfunddreißig Meter hoch.", "Vier Türme an der Ostsee sind mindestens 35 Meter hoch."],
+ ["s40", "Die Konsole teilt sich die Sitzung mit dem Skript. Die einundzwanzig Leucht-Türme von vorhin sind noch da.", "Die Konsole teilt sich die Sitzung mit dem Skript. Die 21 Leuchttürme von vorhin sind noch da."],
+ ["s41", "Und wenn eine Abfrage scheitert? Den Fehler kannst du auffangen, und es geht weiter.", "Und wenn eine Abfrage scheitert? Den Fehler kannst du auffangen, und es geht weiter."],
+ ["s90", "Viel Freude beim Skripten! Das nächste Video handelt von Berichten.", "Viel Freude beim Skripten! Das nächste Video handelt von Berichten."]
+]

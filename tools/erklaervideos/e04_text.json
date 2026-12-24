@@ -1,0 +1,15 @@
+[
+ ["s00", "Das Worksheet ist dein Arbeitsplatz für S Q L: ausführen, Fehler finden, ändern und zurücknehmen.", "Das Worksheet ist dein Arbeitsplatz für SQL: ausführen, Fehler finden, ändern und zurücknehmen."],
+ ["s10", "Dieses Skript enthält drei Abfragen, jede mit einer eigenen Überschrift.", "Dieses Skript enthält drei Abfragen, jede mit einer eigenen Überschrift."],
+ ["s11", "Eff fünf führt alles nacheinander aus.", "F5 führt alles nacheinander aus."],
+ ["s12", "Die Ausgabe zeigt jedes Ergebnis als Text und am Ende, ob alles geklappt hat.", "Die Ausgabe zeigt jedes Ergebnis als Text und am Ende, ob alles geklappt hat."],
+ ["s20", "In dieser Abfrage fehlt ein Buchstabe. Beim Ausführen färbt sich die Zeile rot.", "In dieser Abfrage fehlt ein Buchstabe. Beim Ausführen färbt sich die Zeile rot."],
+ ["s21", "Die Ausgabe nennt den Grund: Eine Spalte namens Hohe kennt die Datenbank nicht.", "Die Ausgabe nennt den Grund: Eine Spalte namens HOHE kennt die Datenbank nicht."],
+ ["s22", "Den Buchstaben ergänzen, noch einmal ausführen, und das Ergebnis ist da.", "Den Buchstaben ergänzen, noch einmal ausführen, und das Ergebnis ist da."],
+ ["s30", "Auch ändern kannst du hier. Diese Anweisung setzt die Höhe eines Turms auf vierzehn Meter.", "Auch ändern kannst du hier. Diese Anweisung setzt die Höhe eines Turms auf 14 Meter."],
+ ["s31", "Oben rechts steht nun: offene Transaktion. Solange sie offen ist, sieht nur deine Sitzung die Änderung.", "Oben rechts steht nun „offene Transaktion“. Solange sie offen ist, sieht nur deine Sitzung die Änderung."],
+ ["s32", "Eff elf schreibt sie fest, Eff zwölf nimmt sie zurück. Nach dem Rollback sind es wieder dreizehn Meter.", "F11 schreibt sie fest, F12 nimmt sie zurück. Nach dem Rollback sind es wieder 13 Meter."],
+ ["s40", "Was du ausgeführt hast, merkt sich die Historie. Ein Doppelklick holt es zurück in den Editor.", "Was du ausgeführt hast, merkt sich die Historie. Ein Doppelklick holt es zurück in den Editor."],
+ ["s41", "Fertige Bausteine öffnet Steuerung und J. Ein Suchwort genügt, die Eingabetaste fügt den Baustein ein.", "Fertige Bausteine öffnet Strg+J. Ein Suchwort genügt, die Eingabetaste fügt den Baustein ein."],
+ ["s90", "Viel Freude beim Schreiben! Im nächsten Video werden aus Ergebnissen Diagramme.", "Viel Freude beim Schreiben! Im nächsten Video werden aus Ergebnissen Diagramme."]
+]
