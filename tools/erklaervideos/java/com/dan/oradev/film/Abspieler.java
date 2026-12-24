@@ -24,6 +24,8 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
+import oracle.jdbc.OracleDatabaseException;
+
 /** Antwortet dem Programm aus dem Mitschnitt statt aus der Datenbank. Was dort fehlt, steht am Ende in {@link #fehlt()}. */
 final class Abspieler {
 
@@ -124,7 +126,11 @@ final class Abspieler {
                 Map<String, Object> r = finde(vorbereitet == null ? (String) a[0] : vorbereitet, Aufnahme.werte(ein));
                 antwort[0] = r;
                 if (r.get("fehler") instanceof Map<?, ?> f) {
-                    throw new SQLException((String) f.get("text"), (String) f.get("status"), Ergebnis.zahl(f.get("nummer")).intValue());
+                    int nummer = Ergebnis.zahl(f.get("nummer")).intValue();
+                    // an der Ursache liest das Programm ab, wo der Fehler steckt, wie beim echten Treiber
+                    Throwable grund = f.get("stelle") == null ? null : new OracleDatabaseException(Ergebnis.zahl(f.get("stelle")).intValue(), nummer,
+                            (String) f.get("text"), null, null);
+                    throw new SQLException((String) f.get("text"), (String) f.get("status"), nummer, grund);
                 }
                 boolean abfrage = r.containsKey("spalten");
                 return switch (n) {

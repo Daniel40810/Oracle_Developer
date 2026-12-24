@@ -45,13 +45,21 @@ import com.dan.oradev.conn.DpapiPasswordVault;
 import com.dan.oradev.conn.OraSession;
 import com.dan.oradev.conn.PasswordVault;
 import com.dan.oradev.conn.ProfileStore;
+import com.dan.oradev.geo.Geometry;
 import com.dan.oradev.meta.Catalog;
 import com.dan.oradev.meta.CatalogNode;
 import com.dan.oradev.meta.ObjectView;
 import com.dan.oradev.profile.ProfileView;
 import com.dan.oradev.profile.SchemaProfileView;
 import com.dan.oradev.sheet.Worksheet;
+import com.dan.oradev.spatial.SpatialRequest;
+import com.dan.oradev.spatial.SpatialSource;
+import com.dan.oradev.spatial.SpatialSql;
+import com.dan.oradev.spatial.SpatialTool;
+import com.dan.oradev.sql.OraError;
+import com.dan.oradev.sql.ResultCursor;
 import com.dan.oradev.sql.SqlRunner;
+import com.dan.oradev.sql.SqlScriptSplitter;
 import com.dan.oradev.store.AppPaths;
 import com.dan.oradev.store.Settings;
 import com.dan.oradev.tiles.Basemap;
@@ -61,10 +69,10 @@ import com.dan.oradev.tiles.TileSource;
 
 /**
  * Startet Oracle_Developer unverändert, verbindet sich mit CTX_DEMO und geht von selbst die Wege, die in den Folgen
- * E01 bis E03 vorkommen; dabei zeichnet er auf, was die Datenbank antwortet. Er liest nur ({@link Aufnahme} weist alles
+ * vorkommen; dabei zeichnet er auf, was die Datenbank antwortet. Er liest nur ({@link Aufnahme} weist alles
  * andere ab), zeichnet kein Passwort auf und lässt die Einstellungen des Programms in Ruhe: Es läuft mit einem eigenen,
  * leeren Datenordner. Zum Schluss holt er die Kartenkacheln aus {@code daten/kacheln.txt}, so wie die Karte sie holt.
- * Aufruf: tools\erklaervideos\mitschnitt.cmd
+ * Aufruf: tools\erklaervideos\mitschnitt.cmd für E01 bis E03, mitschnitt_staffel2.cmd für das, was E04 bis E07 dazu brauchen.
  */
 public final class Mitschnitt {
 
@@ -72,6 +80,10 @@ public final class Mitschnitt {
     /** Öffnet die Verbindung; im Probelauf ein Stellvertreter. */
     static ConnectionFactory treiber = DriverManager::getConnection;
 
+    /** Als zweites Argument: nur die Fragen der Folgen E04 bis E07, in eine eigene Datei. */
+    static final String STAFFEL2 = "staffel2";
+
+    private final boolean staffel2;
     private final Aufnahme aufnahme;
     private final MainWindow programm;
     private final ConnectionManager verbindungen;
@@ -83,7 +95,8 @@ public final class Mitschnitt {
     private boolean gelaufen;
     private String profil;
 
-    private Mitschnitt(File daten, Aufnahme aufnahme, MainWindow programm, ConnectionManager verbindungen) {
+    private Mitschnitt(boolean staffel2, File daten, Aufnahme aufnahme, MainWindow programm, ConnectionManager verbindungen) {
+        this.staffel2 = staffel2;
         this.daten = daten;
         this.aufnahme = aufnahme;
         this.programm = programm;
@@ -109,6 +122,7 @@ public final class Mitschnitt {
         System.setProperty("awt.useSystemAAFontSettings", "on");
         System.setProperty("swing.aatext", "true");
         File daten = new File(args.length > 0 ? args[0] : "tools/erklaervideos/daten").getAbsoluteFile();
+        boolean staffel2 = args.length > 1 && STAFFEL2.equals(args[1]);
         File echt = AppPaths.dataDir(); // hier liegen die Verbindungen; ab jetzt schreibt das Programm in einen leeren Ordner
         Path eigen = Files.createTempDirectory("oradev-mitschnitt");
         System.setProperty(AppPaths.PROP_HOME, eigen.toString());
@@ -116,7 +130,7 @@ public final class Mitschnitt {
             Files.copy(new File(echt, "connections.properties").toPath(), eigen.resolve("connections.properties"));
         }
         PasswordVault tresor = nurLesend(DpapiPasswordVault.isSupported() ? new DpapiPasswordVault(new File(echt, "vault.properties")) : null);
-        Aufnahme a = new Aufnahme(new File(daten, "mitschnitt.jsonl"));
+        Aufnahme a = new Aufnahme(new File(daten, staffel2 ? "mitschnitt_staffel2.jsonl" : "mitschnitt.jsonl"));
         ConnectionManager cm = new ConnectionManager((url, props) -> {
             Connection c = treiber.open(url, props);
             return BENUTZER.equalsIgnoreCase(benutzer(props)) ? a.verbindung(c) : c;
@@ -127,7 +141,7 @@ public final class Mitschnitt {
             w.getFrame().setPreferredFrameSize(new Dimension(1536, 864));
             w.show();
             aufraeumen(w, eigen);
-            new Mitschnitt(daten, a, w, cm).los(ablage);
+            new Mitschnitt(staffel2, daten, a, w, cm).los(ablage);
         });
     }
 
@@ -246,7 +260,9 @@ public final class Mitschnitt {
     private void aufnehmen(OraSession s) {
         long t0 = System.currentTimeMillis();
         aufnahme.notiz("schema", s.getCurrentSchema() + " · Oracle " + s.getDatabaseVersion());
-        Object[][] abschnitte = {
+        Object[][] abschnitte = staffel2 ? new Object[][] {
+            {"Worksheet", (Teil) this::worksheet}, {"Umkreis und Puffer", (Teil) this::umkreis},
+            {"PowerShell", (Teil) this::powershell}, {"Kartenkacheln", (Teil) this::kacheln}} : new Object[][] {
             {"Schemabaum", (Teil) this::baum}, {"Tabellen und Views", (Teil) this::tabellen},
             {"Quelltexte", (Teil) this::quelltexte}, {"Schema-Profil", (Teil) () -> schemaProfil(s.getCurrentSchema())},
             {"Abfragen", (Teil) this::abfragen}, {"Kartenkacheln", (Teil) this::kacheln}};
@@ -385,20 +401,108 @@ public final class Mitschnitt {
     /** Die Abfragen der Folgen in einem Worksheet, so wie sie dort stehen. */
     private void abfragen() throws Exception {
         for (Map.Entry<String, String> a : Abfragen.alle().entrySet()) {
-            versuch(a.getKey(), () -> {
-                Worksheet w = holen(() -> programm.getSheets().newWorksheet(profil));
-                edt(() -> {
-                    w.getEditor().setText(a.getValue());
-                    programm.getSheets().run(w);
-                });
-                ruhe();
-                int zeilen = holen(() -> w.getResult() == null ? -1 : w.getResult().getRowCount());
-                System.out.println(a.getKey() + ": " + (zeilen < 0 ? "kein Ergebnis" : zeilen + " Zeilen"));
-                if (zeilen < 0) {
-                    System.out.println(holen(() -> w.getOutput().getText()));
-                }
-            });
+            versuch(a.getKey(), () -> fuehreAus(a.getKey(), a.getValue(), false));
         }
+    }
+
+    /** Führt den Text in einem neuen Worksheet aus, als einzelne Anweisung oder als Skript. */
+    private ResultCursor fuehreAus(String name, String sql, boolean skript) throws Exception {
+        Worksheet w = holen(() -> programm.getSheets().newWorksheet(profil));
+        edt(() -> {
+            w.getEditor().setText(sql);
+            if (skript) {
+                programm.getSheets().runScript();
+            } else {
+                programm.getSheets().run(w);
+            }
+        });
+        ruhe();
+        ResultCursor r = holen(w::getResult);
+        System.out.println(name + ": " + (r == null ? "kein Ergebnis" : holen(r::getRowCount) + " Zeilen"));
+        if (r == null) {
+            System.out.println(holen(() -> w.getOutput().getText()));
+        }
+        return r;
+    }
+
+    // ------------------------------------------------------------------ Staffel 2
+
+    /** E04: ein Skript, eine Abfrage mit Tippfehler und dieselbe berichtigt. */
+    private void worksheet() throws Exception {
+        for (Map.Entry<String, String> a : Abfragen.worksheet().entrySet()) {
+            versuch(a.getKey(), () -> fuehreAus(a.getKey(), a.getValue(), a.getValue().startsWith("PROMPT")));
+        }
+    }
+
+    /** E06: was die Spatial-Werkzeuge rund um einen Ort fragen; das SQL baut das Programm selbst. */
+    private void umkreis() throws Exception {
+        String tabelle = "\"" + BENUTZER + "\".\"ORT\"";
+        ResultCursor orte = fuehreAus("Orte für die Karte", "SELECT * FROM " + tabelle, false);
+        Geometry mitte = holen(() -> {
+            for (int i = 0; i < orte.getRowCount(); i++) {
+                if (Abfragen.MITTE.equals(orte.getRow(i)[orte.columnNamed("NAME")].getText())) {
+                    return orte.getRow(i)[orte.geometryColumn()].getGeometry();
+                }
+            }
+            throw new IllegalStateException(Abfragen.MITTE + " steht nicht in " + tabelle);
+        });
+        SpatialSource quelle = SpatialSource.table("ORT", tabelle, "GEOMETRIE", mitte.getSrid(), true);
+        for (String m : Abfragen.UMKREISE) {
+            spatial(SpatialTool.WITHIN, new SpatialRequest().source(quelle).tolerance("0.05").reference(mitte).distance(m), m + " m");
+        }
+        for (String m : Abfragen.PUFFER) {
+            spatial(SpatialTool.BUFFER, new SpatialRequest().source(quelle).tolerance("0.05").distance(m), m + " m");
+        }
+        spatial(SpatialTool.NEAREST, new SpatialRequest().source(quelle).tolerance("0.05").reference(mitte).count("6"), "6 Orte");
+    }
+
+    private void spatial(SpatialTool werkzeug, SpatialRequest frage, String was) {
+        String name = werkzeug.getTitle() + ", " + was;
+        versuch(name, () -> {
+            SpatialSql.Result r = SpatialSql.build(werkzeug, frage);
+            if (!r.isOk()) {
+                throw new IllegalStateException(r.getProblem());
+            }
+            fuehreAus(name, r.getSql(), false);
+        });
+    }
+
+    /** E07: die Abfragen aus PowerShell über dieselbe Brücke; PowerShell selbst braucht der Mitschnitt nicht. */
+    private void powershell() throws Exception {
+        bruecke(Abfragen.TUERME, List.of());
+        bruecke(Abfragen.TUERME_BIND, List.of(new SqlRunner.Bind("meer", 'S', "Ostsee"), new SqlRunner.Bind("hoehe", 'N', "35")));
+        bruecke(Abfragen.TUERME_BIND, List.of(new SqlRunner.Bind("meer", 'S', "Nordsee"), new SqlRunner.Bind("hoehe", 'N', "35")));
+        bruecke(Abfragen.WIND_BIND, List.of(new SqlRunner.Bind("stark", 'N', "8")));
+        bruecke(Abfragen.FALSCH, List.of());
+    }
+
+    private void bruecke(String sql, List<SqlRunner.Bind> werte) throws Exception {
+        SqlRunner r = holen(() -> programm.getSheets().runner(profil));
+        r.bridge(SqlScriptSplitter.split(sql).get(0), werte, 0, new SqlRunner.BridgeSink() {
+            @Override
+            public void columns(List<ResultCursor.Column> spalten) {
+            }
+
+            @Override
+            public boolean rows(List<String[]> zeilen) {
+                return true;
+            }
+
+            @Override
+            public void info(String text) {
+            }
+
+            @Override
+            public void failed(OraError fehler) {
+                System.out.println("Brücke: " + fehler.firstLine());
+            }
+
+            @Override
+            public void done(int zeilen, long millis) {
+                System.out.println("Brücke: " + zeilen + " Zeilen");
+            }
+        });
+        ruhe();
     }
 
     // ------------------------------------------------------------------ Karte
@@ -409,7 +513,7 @@ public final class Mitschnitt {
     /** Holt die Kacheln der gezeigten Ausschnitte über den Kachelhintergrund des Programms, mit seinem Takt und seiner Kennung. */
     private void kacheln() throws Exception {
         List<TileKey> alle = new ArrayList<>();
-        for (String z : Files.readAllLines(new File(daten, "kacheln.txt").toPath(), StandardCharsets.UTF_8)) {
+        for (String z : Files.readAllLines(new File(daten, staffel2 ? "kacheln_staffel2.txt" : "kacheln.txt").toPath(), StandardCharsets.UTF_8)) {
             if (!z.isBlank()) {
                 String[] t = z.trim().split("/");
                 alle.add(new TileKey(Integer.parseInt(t[0]), Integer.parseInt(t[1]), Integer.parseInt(t[2])));

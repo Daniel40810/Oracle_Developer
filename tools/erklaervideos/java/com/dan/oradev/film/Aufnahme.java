@@ -27,6 +27,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 
+import com.dan.oradev.sql.OraError;
+
 /**
  * Sitzt zwischen Programm und JDBC-Treiber und schreibt mit, was gefragt und geantwortet wird: SQL, Parameter,
  * Ergebnis. Sie bekommt die Verbindung erst, wenn sie steht; Anmeldedaten sieht sie nicht. Durch lässt sie nur, was
@@ -186,6 +188,10 @@ final class Aufnahme {
                     f.put("text", e.getMessage());
                     f.put("status", e.getSQLState());
                     f.put("nummer", e.getErrorCode());
+                    OraError lesbar = OraError.of(e);
+                    if (lesbar.getPosition() >= 0) {
+                        f.put("stelle", lesbar.getPosition());
+                    }
                     merke(art(k), sql[0], werte(ein), Map.of("fehler", f), System.currentTimeMillis() - t0);
                     throw e;
                 }

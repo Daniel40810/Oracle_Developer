@@ -1,5 +1,5 @@
 @echo off
-rem Oracle_Developer: Mitschnitt fuer die Erklaervideos E01 bis E03.
+rem Oracle_Developer: Mitschnitt fuer die Erklaervideos E01 bis E03. Fuer E04 bis E07 gibt es mitschnitt_staffel2.cmd.
 rem Aufruf: tools\erklaervideos\mitschnitt.cmd      (Doppelklick genuegt)
 rem Ablauf: 1 Programm und Mitschnitt nach %TEMP%\oradev-mitschnitt-klassen uebersetzen (src und build bleiben, wie sie sind)
 rem         2 Oracle_Developer startet mit einem eigenen, leeren Datenordner und verbindet sich mit dem Profil fuer CTX_DEMO;
@@ -13,6 +13,9 @@ for %%i in ("%~dp0..\..") do set "PROJ=%%~fi"
 set "KL=%TEMP%\oradev-mitschnitt-klassen"
 set "DATEN=%PROJ%\tools\erklaervideos\daten"
 set "ZIEL=%DATEN%\mitschnitt.jsonl"
+set "DAUER=etwa fuenf Minuten"
+if "%~1"=="staffel2" set "ZIEL=%DATEN%\mitschnitt_staffel2.jsonl"
+if "%~1"=="staffel2" set "DAUER=wenige Minuten, die meiste Zeit fuer die Kartenkacheln"
 cd /d "%PROJ%"
 
 call :jdk
@@ -33,9 +36,9 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo Oracle_Developer startet und verbindet sich mit CTX_DEMO. Der Rest laeuft von selbst, etwa fuenf Minuten.
+echo Oracle_Developer startet und verbindet sich mit CTX_DEMO. Der Rest laeuft von selbst. Dauer: %DAUER%.
 echo Bitte warten, bis unten rechts "Fertig" steht. Dann das Programm schliessen.
-"%JDKDIR%\bin\java.exe" -cp "%KL%;%PROJ%\lib\*" com.dan.oradev.film.Mitschnitt "%DATEN%"
+"%JDKDIR%\bin\java.exe" -cp "%KL%;%PROJ%\lib\*" com.dan.oradev.film.Mitschnitt "%DATEN%" %~1
 rmdir /s /q "%KL%"
 
 echo.

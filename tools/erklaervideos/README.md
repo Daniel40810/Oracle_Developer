@@ -4,7 +4,7 @@ Baut die Videos in `docs/videos/`. Nichts davon gehört zum Programm; `build.xml
 
 | Schritt | Datei | Ergebnis |
 |---|---|---|
-| 0 Mitschneiden | `mitschnitt.cmd` (Windows, Doppelklick) | `daten/mitschnitt.jsonl`, `daten/kacheln/` |
+| 0 Mitschneiden | `mitschnitt.cmd` (Windows, Doppelklick), für E04 bis E07 `mitschnitt_staffel2.cmd` | `daten/mitschnitt.jsonl`, `daten/mitschnitt_staffel2.jsonl`, `daten/kacheln/` |
 | 1 Sprechen | `stimme.py e02` liest `e02_text.json` | `e02/ton/*.wav` (liegen bei) |
 | 2 Filmen | `drehen.sh E02` startet `java/com/dan/oradev/film/FilmE02.java` | `e02/platten/*.jpg`, `e02/aufnahme.json` |
 | 3 Drehbuch | `e02.py` | wann welches Bild, Zeiger, Zoom, Untertitel; dazu der Text der Beschreibung |
@@ -31,7 +31,14 @@ Programm und JDBC-Treiber (`Aufnahme.java`): Jede Frage und jede Antwort steht d
 - **Karte:** Zum Schluss holt er die Kacheln aus `daten/kacheln.txt`, also die im Film gezeigten Ausschnitte, mit dem Kachelabruf des
   Programms.
 
-Beim Filmen antwortet `Abspieler.java` aus dieser Datei. Fehlt dort eine Antwort, meldet der Dreh „NICHT IM MITSCHNITT“.
+**Der zweite Mitschnitt** (`mitschnitt_staffel2.cmd`) ergänzt, was E04 bis E07 dazu fragen, in einer eigenen Datei; der erste bleibt unberührt:
+- **Worksheet:** ein Skript mit drei Abfragen, eine Abfrage mit Tippfehler samt Fehlerstelle, dieselbe berichtigt, ein einzelner Turm.
+- **Karte:** „Im Umkreis“, „Puffer“ und „Nächste Nachbarn“ rund um Kiel; das SQL baut `SpatialSql` des Programms.
+- **PowerShell:** vier Abfragen mit und ohne Bindevariablen und ein SQL-Fehler, über dieselbe Brücke wie `Invoke-OraSql`, aber ohne PowerShell zu starten.
+- **Kacheln:** die 190 aus `daten/kacheln_staffel2.txt`, die der erste Lauf noch nicht geholt hat.
+- Zwei Fehlermeldungen (ORA-00904) gehören dazu.
+
+Beim Filmen antwortet `Abspieler.java` aus diesen Dateien. Fehlt dort eine Antwort, meldet der Dreh „NICHT IM MITSCHNITT“.
 
 **Die Regie** (`Regie.java`) startet das Programm mit leeren Einstellungen und bedient es mit Maus und Tastatur. Ein Dreh dauert
 ein bis zwei Minuten und schreibt nebenbei `kacheln.txt`: die Liste der Kacheln, die dabei zu sehen waren.

@@ -619,6 +619,42 @@ public final class Phase1SmokeTest {
         check("Das Schließen-Kreuz rollt mit seinem Reiter mit: " + bright, bright > 8);
     }
 
+    /** Bauteile mit festen Labor-Farben folgen dem Thema; eigene Farben bleiben, und Labor ist danach wieder wie vorher. */
+    private static void tintParts() {
+        com.dan.ftextfield.FTextfield field = new com.dan.ftextfield.FTextfield();
+        com.dan.ftable.FTable table = new com.dan.ftable.FTable();
+        com.dan.fscrollpane.FScrollPane scroll = new com.dan.fscrollpane.FScrollPane(table);
+        com.dan.fcheckbox.FCheckBox box = new com.dan.fcheckbox.FCheckBox();
+        com.dan.fbutton.FButton button = new com.dan.fbutton.FButton();
+        java.awt.Color own = new java.awt.Color(0xE5566B);
+        box.setLiquidColorTop(own);
+        JPanel all = new JPanel();
+        for (Component c : new Component[] {field, scroll, box, button}) {
+            all.add(c);
+        }
+        String before = "" + field.getGlassRim() + field.getTextColor() + field.getPlaceholderColor() + table.getAccentColor()
+                + table.getHeaderTopColor() + table.getRowColorB() + scroll.getAccentColor() + scroll.getRimColor() + button.getLiquidColorTop();
+        com.dan.oradev.app.ThemeTint.tint(all);
+        java.awt.Color gold = Thema.NAUTIK.primaer;
+        check("Textfeld, Tabelle, Rollfläche und Knopf tragen in Nautik Gold", field.getLiquidColorTop().equals(gold)
+                && table.getAccentColor().equals(gold) && scroll.getAccentColor().equals(gold) && button.getLiquidColorTop().equals(gold)
+                && field.getGlassRim().getRed() == Thema.NAUTIK.glasRand.getRed());
+        check("Eine Farbe mit eigener Bedeutung bleibt", box.getLiquidColorTop().equals(own));
+        Thema.LABOR.anwenden();
+        com.dan.oradev.app.ThemeTint.tint(all);
+        check("Zurück in Labor sind alle Farben wie vorher", before.equals("" + field.getGlassRim() + field.getTextColor()
+                + field.getPlaceholderColor() + table.getAccentColor() + table.getHeaderTopColor() + table.getRowColorB()
+                + scroll.getAccentColor() + scroll.getRimColor() + button.getLiquidColorTop()));
+        Thema.NAUTIK.anwenden();
+        com.dan.ftextfield.FTextfield late = new com.dan.ftextfield.FTextfield();
+        javax.swing.JWindow window = new javax.swing.JWindow();
+        window.add(late);
+        window.setSize(120, 40);
+        window.setVisible(true);
+        check("Was später erscheint, ist beim ersten Bild schon gefärbt", late.getLiquidColorTop().equals(gold));
+        window.dispose();
+    }
+
     /** Swing malt Rollbalken hell; die der Befehlspalette folgen dem Thema. */
     private static boolean darkPaletteBars() {
         int dark = 0;
@@ -782,6 +818,7 @@ public final class Phase1SmokeTest {
         w.getBefehle().finde("view.theme").ausfuehren();
         check("Themen-Befehl schaltet auf Nautik", Thema.aktuell() == Thema.NAUTIK);
         check("Die Rollbalken der Befehlspalette sind dunkel wie das Thema", darkPaletteBars());
+        tintParts();
         w.getDock().removeView(MainWindow.VIEW_LOG);
         w.getBefehle().finde("view.log").ausfuehren();
         check("Ansicht-Befehl öffnet das Protokoll wieder", w.getDock().isOpen(MainWindow.VIEW_LOG));

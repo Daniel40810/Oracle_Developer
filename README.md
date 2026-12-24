@@ -815,8 +815,8 @@ seiner Tabelle, ein Knoten seine Sperren –, eine Zeile im Grid hebt ihr Gegens
 
 Zwei Themen, **Labor** und **Nautik**, wechseln mit Strg+T. Jede Ansicht ist ein Reiter, der sich in eine der vier
 Zonen links, Mitte, unten und rechts ziehen lässt; die Anordnung wird gemerkt, auch welcher Reiter in einer Zone
-vorn liegt. Die Befehlspalette (Strg+K) findet
-jeden Befehl über seinen Namen.
+vorn liegt. Strg+T färbt alles um, auch Eingabefelder, Tabellen, Rollbalken und offene Dialoge. Die Befehlspalette
+(Strg+K) findet jeden Befehl über seinen Namen.
 
 ---
 
@@ -904,7 +904,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 
 | Klasse | Prüft | Prüfungen |
 |---|---|---|
-| `Phase1SmokeTest` | Fenster, Dock (auch schmale Zonen: Rollpfeile im Thema, Schließen-Kreuz beim gerollten Reiter), Rollbalken der Befehlspalette, Verbindungen | 79 |
+| `Phase1SmokeTest` | Fenster, Dock (auch schmale Zonen: Rollpfeile im Thema, Schließen-Kreuz beim gerollten Reiter), Rollbalken der Befehlspalette, Farben der Bauteile je Thema, Verbindungen | 83 |
 | `Phase2SmokeTest` | Worksheet, Ausführen, Ergebnis, Historie | 88 |
 | `Phase3SmokeTest` | Schemabaum, Objektansichten, Kompilieren | 73 |
 | `Phase4SmokeTest` | Geometrien, Karte, gekoppelte Auswahl | 82 |

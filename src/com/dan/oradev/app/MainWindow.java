@@ -1749,6 +1749,7 @@ public final class MainWindow implements ConnectionsView.Actions {
         int w = Math.max(900, settings.getInt("window.width", 1320));
         int h = Math.max(600, settings.getInt("window.height", 820));
         frame.setPreferredFrameSize(new Dimension(w, h));
+        ThemeTint.install();
         Thema.beiWechsel(this::afterTheme);
         afterTheme();
     }
@@ -1910,6 +1911,8 @@ public final class MainWindow implements ConnectionsView.Actions {
             menu.bauen();
         }
         Faerber.faerbe(frame.getRootPane());
+        ThemeTint.tint(frame.getRootPane());
+        ThemeTint.tintOtherWindows(frame);
         if (palette != null) {
             tintScrollBars(palette);
         }

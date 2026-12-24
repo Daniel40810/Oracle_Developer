@@ -57,7 +57,77 @@ final class Abfragen {
              ORDER BY meldungen DESC, k.name;
             """;
 
-    /** Alle Abfragen mit ihrem Namen, in dieser Reihenfolge. */
+    // ------------------------------------------------------------------ Staffel 2
+
+    /** E04: ein Skript für F5, mit Zwischenüberschriften. */
+    static final String SKRIPT = """
+            PROMPT Leuchttürme je Meer
+            SELECT meer, COUNT(*) AS tuerme, MAX(hoehe) AS hoechster
+              FROM leuchtturm
+             GROUP BY meer
+             ORDER BY meer;
+
+            PROMPT Orte je Art
+            SELECT art, COUNT(*) AS orte
+              FROM ort
+             GROUP BY art
+             ORDER BY orte DESC, art;
+
+            PROMPT Wind ab Stärke 8
+            SELECT ausgabe, gebiet, windstaerke
+              FROM seewetter
+             WHERE windstaerke >= 8
+             ORDER BY windstaerke DESC, ausgabe, gebiet;
+            """;
+
+    /** E04: in der zweiten Zeile fehlt ein Buchstabe. */
+    static final String VERTIPPT = """
+            SELECT name, meer,
+                   hohe
+              FROM leuchtturm
+             ORDER BY hoehe DESC, name;
+            """;
+
+    /** E04: dieselbe Abfrage, richtig geschrieben. */
+    static final String BERICHTIGT = VERTIPPT.replace(" hohe", " hoehe");
+
+    /** E04: ein einzelner Turm; ihn ändert die Folge und nimmt es mit Rollback zurück. */
+    static final String TURM = """
+            SELECT name, hoehe
+              FROM leuchtturm
+             WHERE name = 'Leuchtturm List-West';
+            """;
+
+    /** E07: diese Abfrage stellt das PowerShell-Skript. */
+    static final String TUERME = "SELECT name, meer, baujahr, hoehe FROM leuchtturm ORDER BY name";
+
+    /** E07: dieselbe Tabelle mit Bindevariablen. */
+    static final String TUERME_BIND = "SELECT name, hoehe FROM leuchtturm WHERE meer = :meer AND hoehe >= :hoehe ORDER BY hoehe DESC, name";
+
+    /** E07: Wind ab einer Stärke, über eine Bindevariable. */
+    static final String WIND_BIND = "SELECT ausgabe, gebiet, windstaerke FROM seewetter WHERE windstaerke >= :stark ORDER BY ausgabe, gebiet";
+
+    /** E07: ein SQL-Fehler, den PowerShell fängt. */
+    static final String FALSCH = "SELECT hohe FROM leuchtturm";
+
+    /** E06: der Ort in der Mitte, die Umkreise und die Breiten der Puffer in Metern. Der jeweils erste Wert steht im Film, die übrigen sind Vorrat. */
+    static final String MITTE = "Kiel";
+    static final String[] UMKREISE = {"40000", "25000", "50000"};
+    static final String[] PUFFER = {"5000", "10000", "20000"};
+
+    /** Was E04 in Worksheets ausführt; {@link #SKRIPT} läuft als Skript, das Übrige als einzelne Anweisung. */
+    static Map<String, String> worksheet() {
+        Map<String, String> m = new LinkedHashMap<>();
+        m.put("Skript mit drei Abfragen", SKRIPT);
+        m.put("Abfrage mit Tippfehler", VERTIPPT);
+        m.put("Abfrage ohne Tippfehler", BERICHTIGT);
+        m.put("Ein Turm", TURM);
+        return m;
+    }
+
+    // ------------------------------------------------------------------
+
+    /** Alle Abfragen der ersten Staffel mit ihrem Namen, in dieser Reihenfolge. */
     static Map<String, String> alle() {
         Map<String, String> m = new LinkedHashMap<>();
         m.put("Die zwölf höchsten Leuchttürme", HOECHSTE);
