@@ -32,6 +32,20 @@ class Buch:
         F=self.F; F.maus(t-.15,n+'_hier',.7); z=F.reihe(t,n,danach=danach,fade=0)
         if sprung: self.sanft.append((t,sprung,n))
         return z
+    def seiten(self,dateien,stand,ende,dunkel=.72):
+        """Fertige Seiten aus einem PDF über dem Programm. stand: [(Zeit, Dauer, [(x, y, Breite, Mitte x, Mitte y) je Seite])];
+        x, y nennen die Stelle der Seite (0..1), die in der Mitte liegt."""
+        F=self.F; blatt=[Blatt(F.ord+'/'+d) for d in dateien]; davor=F.ansicht; a0=stand[0][0]
+        def ansicht(t):
+            b=davor(t)
+            if a0<=t<ende+.5:
+                a=min(weich((t-a0)/.6),1-weich((t-ende)/.5)); i=max(j for j,z in enumerate(stand) if z[0]<=t); b=cv2.convertScaleAbs(b,alpha=1-dunkel*a)
+                for n,k in enumerate(blatt):
+                    p=stand[i][2][n]
+                    if i: v=weich((t-stand[i][0])/stand[i][1]); p=[u+(w-u)*v for u,w in zip(stand[i-1][2][n],p)]
+                    x,y,w,mx,my=p; k.auf(b,mx-x*w,my-y*w*k.h/k.w+(1-a)*50,w,a)
+            return b
+        F.ansicht=ansicht
     def anfang(self,nr,titel,zeile,luft=.5):
         """Vorspann mit dem ersten Satz; liefert den Beginn der Handlung."""
         F=self.F; e=F.sprich(1.5,'s00'); te=e+luft; b=1.15; vor=vorspann(nr,titel,zeile)

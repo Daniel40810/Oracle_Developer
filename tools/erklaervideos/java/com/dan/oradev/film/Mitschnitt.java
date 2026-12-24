@@ -2,14 +2,18 @@ package com.dan.oradev.film;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Dialog;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Rectangle;
+import java.awt.Window;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -45,12 +49,19 @@ import com.dan.oradev.conn.DpapiPasswordVault;
 import com.dan.oradev.conn.OraSession;
 import com.dan.oradev.conn.PasswordVault;
 import com.dan.oradev.conn.ProfileStore;
+import com.dan.oradev.dba.CockpitSection;
+import com.dan.oradev.dba.CockpitView;
 import com.dan.oradev.geo.Geometry;
+import com.dan.oradev.info.ClaudeInfo;
+import com.dan.oradev.info.ClaudeInfoDialog;
 import com.dan.oradev.meta.Catalog;
 import com.dan.oradev.meta.CatalogNode;
 import com.dan.oradev.meta.ObjectView;
+import com.dan.oradev.plan.PlanModel;
 import com.dan.oradev.profile.ProfileView;
 import com.dan.oradev.profile.SchemaProfileView;
+import com.dan.oradev.raster.RasterSql;
+import com.dan.oradev.raster.RasterView;
 import com.dan.oradev.sheet.Worksheet;
 import com.dan.oradev.spatial.SpatialRequest;
 import com.dan.oradev.spatial.SpatialSource;
@@ -66,13 +77,19 @@ import com.dan.oradev.tiles.Basemap;
 import com.dan.oradev.tiles.TileCache;
 import com.dan.oradev.tiles.TileKey;
 import com.dan.oradev.tiles.TileSource;
+import com.dan.oradev.vector.ExportFormat;
+import com.dan.oradev.vector.ExportPanel;
+import com.dan.oradev.vector.ExportSource;
+import com.dan.oradev.vector.VectorSql;
 
 /**
  * Startet Oracle_Developer unverändert, verbindet sich mit CTX_DEMO und geht von selbst die Wege, die in den Folgen
  * vorkommen; dabei zeichnet er auf, was die Datenbank antwortet. Er liest nur ({@link Aufnahme} weist alles
  * andere ab), zeichnet kein Passwort auf und lässt die Einstellungen des Programms in Ruhe: Es läuft mit einem eigenen,
  * leeren Datenordner. Zum Schluss holt er die Kartenkacheln aus {@code daten/kacheln.txt}, so wie die Karte sie holt.
- * Aufruf: tools\erklaervideos\mitschnitt.cmd für E01 bis E03, mitschnitt_staffel2.cmd für das, was E04 bis E07 dazu brauchen.
+ * Aufruf: tools\erklaervideos\mitschnitt.cmd für E01 bis E03, mitschnitt_staffel2.cmd für das, was E04 bis E07 dazu brauchen,
+ * mitschnitt_staffel3.cmd für E08 bis E10. Der dritte Lauf verbindet sich danach auch mit ORADEV_MON (Cockpit) und holt
+ * als einzige Ausnahme vom Lesen Ausführungspläne; Rechnername und Windows-Benutzer stehen nicht in seinen Dateien.
  */
 public final class Mitschnitt {
 
@@ -80,11 +97,17 @@ public final class Mitschnitt {
     /** Öffnet die Verbindung; im Probelauf ein Stellvertreter. */
     static ConnectionFactory treiber = DriverManager::getConnection;
 
-    /** Als zweites Argument: nur die Fragen der Folgen E04 bis E07, in eine eigene Datei. */
-    static final String STAFFEL2 = "staffel2";
+    /** Der Lese-Benutzer für das Cockpit; seine Antworten kommen in eine eigene Datei. */
+    static final String MONITOR = "ORADEV_MON";
+    /** So steht der Rechner in den Dateien, und so der Windows-Benutzer. */
+    static final String RECHNER = "RECHNER";
+    static final String NUTZER = "Daniel";
 
-    private final boolean staffel2;
+    /** 1 bis 3: welche Folgen dieser Lauf bedient; jede Staffel hat ihre eigene Datei. */
+    private final int staffel;
     private final Aufnahme aufnahme;
+    /** Nur in Staffel 3, sonst {@code null}. */
+    private final Aufnahme monitor;
     private final MainWindow programm;
     private final ConnectionManager verbindungen;
     private final File daten;
@@ -93,12 +116,17 @@ public final class Mitschnitt {
     private final JProgressBar balken = new JProgressBar();
     private final JFrame anzeige = new JFrame("Mitschnitt für die Erklärvideos");
     private boolean gelaufen;
+    private ProfileStore ablage;
     private String profil;
+    private volatile String monitorProfil;
+    /** Warum das Cockpit fehlt; leer, wenn es dabei ist. */
+    private String ohne = "";
 
-    private Mitschnitt(boolean staffel2, File daten, Aufnahme aufnahme, MainWindow programm, ConnectionManager verbindungen) {
-        this.staffel2 = staffel2;
+    private Mitschnitt(int staffel, File daten, Aufnahme aufnahme, Aufnahme monitor, MainWindow programm, ConnectionManager verbindungen) {
+        this.staffel = staffel;
         this.daten = daten;
         this.aufnahme = aufnahme;
+        this.monitor = monitor;
         this.programm = programm;
         this.verbindungen = verbindungen;
         anzeigen();
@@ -122,7 +150,8 @@ public final class Mitschnitt {
         System.setProperty("awt.useSystemAAFontSettings", "on");
         System.setProperty("swing.aatext", "true");
         File daten = new File(args.length > 0 ? args[0] : "tools/erklaervideos/daten").getAbsoluteFile();
-        boolean staffel2 = args.length > 1 && STAFFEL2.equals(args[1]);
+        // zweites Argument „staffel2“ oder „staffel3“; ohne ist es die erste
+        int staffel = args.length > 1 && args[1].matches("staffel[23]") ? args[1].charAt(7) - '0' : 1;
         File echt = AppPaths.dataDir(); // hier liegen die Verbindungen; ab jetzt schreibt das Programm in einen leeren Ordner
         Path eigen = Files.createTempDirectory("oradev-mitschnitt");
         System.setProperty(AppPaths.PROP_HOME, eigen.toString());
@@ -130,10 +159,16 @@ public final class Mitschnitt {
             Files.copy(new File(echt, "connections.properties").toPath(), eigen.resolve("connections.properties"));
         }
         PasswordVault tresor = nurLesend(DpapiPasswordVault.isSupported() ? new DpapiPasswordVault(new File(echt, "vault.properties")) : null);
-        Aufnahme a = new Aufnahme(new File(daten, staffel2 ? "mitschnitt_staffel2.jsonl" : "mitschnitt.jsonl"));
+        Aufnahme a = new Aufnahme(new File(daten, staffel == 1 ? "mitschnitt.jsonl" : "mitschnitt_staffel" + staffel + ".jsonl"));
+        Aufnahme b = staffel == 3 ? schonend(new Aufnahme(new File(daten, "mitschnitt_staffel3_mon.jsonl"))) : null;
+        if (staffel == 3) {
+            schonend(a).erlaubePlan();
+            b.bearbeite(Mitschnitt::fremdeAnweisungen);
+        }
         ConnectionManager cm = new ConnectionManager((url, props) -> {
             Connection c = treiber.open(url, props);
-            return BENUTZER.equalsIgnoreCase(benutzer(props)) ? a.verbindung(c) : c;
+            String wer = benutzer(props);
+            return BENUTZER.equalsIgnoreCase(wer) ? a.verbindung(c) : b != null && MONITOR.equalsIgnoreCase(wer) ? b.verbindung(c) : c;
         });
         SwingUtilities.invokeLater(() -> {
             ProfileStore ablage = new ProfileStore();
@@ -141,7 +176,7 @@ public final class Mitschnitt {
             w.getFrame().setPreferredFrameSize(new Dimension(1536, 864));
             w.show();
             aufraeumen(w, eigen);
-            new Mitschnitt(staffel2, daten, a, w, cm).los(ablage);
+            new Mitschnitt(staffel, daten, a, b, w, cm).los(ablage);
         });
     }
 
@@ -161,6 +196,33 @@ public final class Mitschnitt {
                 System.err.println("Der Ordner " + eigen + " blieb stehen: " + x.getMessage());
             }
         }, "mitschnitt-aufraeumen"));
+    }
+
+    /** Das Cockpit und die Rechte nennen Rechner und Windows-Benutzer; in die Datei kommen dafür neutrale Namen. */
+    private static Aufnahme schonend(Aufnahme a) {
+        a.schone(System.getenv("COMPUTERNAME"), RECHNER).schone(System.getenv("USERDOMAIN"), RECHNER);
+        try {
+            String name = InetAddress.getLocalHost().getHostName();
+            a.schone(name, RECHNER).schone(name.replaceFirst("\\..*", ""), RECHNER);
+        } catch (UnknownHostException e) {
+            System.err.println("Rechnername nicht zu ermitteln: " + e.getMessage());
+        }
+        return a.schone(System.getProperty("user.name"), NUTZER);
+    }
+
+    /** Von den teuren Anweisungen anderer Schemata bleiben die Zahlen, ihr Text nicht. */
+    private static void fremdeAnweisungen(String sql, List<List<Object>> zeilen) {
+        CockpitSection teuer = CockpitSection.of(CockpitSection.Kind.TOP_SQL);
+        if (!sql.equals(teuer.getDbaSql())) {
+            return;
+        }
+        int schema = teuer.column("SCHEMA");
+        int text = teuer.column("SQL_TEXT");
+        for (List<Object> z : zeilen) {
+            if (!BENUTZER.equals(z.get(schema)) && !MONITOR.equals(z.get(schema))) {
+                z.set(text, "(Anweisung eines anderen Schemas)");
+            }
+        }
     }
 
     private static String benutzer(Properties p) {
@@ -222,7 +284,8 @@ public final class Mitschnitt {
     // ------------------------------------------------------------------ Ablauf
 
     /** Verbindet von selbst, wenn es ein Profil für CTX_DEMO gibt; sonst sagt die Anzeige, was fehlt. */
-    private void los(ProfileStore ablage) {
+    private void los(ProfileStore verzeichnis) {
+        ablage = verzeichnis;
         for (ConnectionProfile p : ablage.list()) {
             if (BENUTZER.equalsIgnoreCase(p.getUser().replace("\"", ""))) {
                 sage("Verbinde mit „" + p.getName() + "“ …", "Ist kein Passwort gemerkt, fragt das Programm danach.");
@@ -244,6 +307,9 @@ public final class Mitschnitt {
 
     private void verbunden(OraSession s) {
         if (gelaufen) {
+            if (monitor != null && MONITOR.equalsIgnoreCase(s.getProfile().getUser().replace("\"", ""))) {
+                monitorProfil = s.getProfile().getId();
+            }
             return;
         }
         if (!BENUTZER.equalsIgnoreCase(s.getProfile().getUser().replace("\"", ""))) {
@@ -260,7 +326,10 @@ public final class Mitschnitt {
     private void aufnehmen(OraSession s) {
         long t0 = System.currentTimeMillis();
         aufnahme.notiz("schema", s.getCurrentSchema() + " · Oracle " + s.getDatabaseVersion());
-        Object[][] abschnitte = staffel2 ? new Object[][] {
+        Object[][] abschnitte = staffel == 3 ? new Object[][] {
+            {"Ausführungspläne", (Teil) this::plaene}, {"Claude-Info", (Teil) () -> claudeInfo(s.getCurrentSchema())},
+            {"Vektor und Raster", (Teil) this::vektorUndRaster}, {"Cockpit", (Teil) this::cockpit},
+            {"Kartenkacheln", (Teil) this::kacheln}} : staffel == 2 ? new Object[][] {
             {"Worksheet", (Teil) this::worksheet}, {"Umkreis und Puffer", (Teil) this::umkreis},
             {"PowerShell", (Teil) this::powershell}, {"Kartenkacheln", (Teil) this::kacheln}} : new Object[][] {
             {"Schemabaum", (Teil) this::baum}, {"Tabellen und Views", (Teil) this::tabellen},
@@ -276,13 +345,29 @@ public final class Mitschnitt {
             versuch(name, (Teil) abschnitte[i][1]);
         }
         long sekunden = (System.currentTimeMillis() - t0) / 1000;
-        aufnahme.notiz("ende", aufnahme.anzahl() + " Antworten in " + sekunden + " s");
-        boolean gut = aufnahme.schreibt();
-        aufnahme.schluss();
-        System.out.println("Fertig: " + aufnahme.anzahl() + " Antworten, " + aufnahme.fehler() + " davon Fehlermeldungen, " + geholt + " Kacheln, " + sekunden + " s");
+        boolean gut = true;
+        double mb = 0;
+        for (Aufnahme a : aufnahmen()) {
+            if (a.anzahl() > 0) {
+                a.notiz("ende", a.anzahl() + " Antworten in " + sekunden + " s");
+            }
+            gut &= a.schreibt();
+            a.schluss();
+            mb += a.datei().length() / 1048576.0;
+        }
+        int fehler = aufnahmen().stream().mapToInt(Aufnahme::fehler).sum();
+        System.out.println("Fertig: " + antworten() + " Antworten, " + fehler + " davon Fehlermeldungen, " + geholt + " Kacheln, " + sekunden + " s" + (ohne.isEmpty() ? "" : ", ohne Cockpit: " + ohne));
         SwingUtilities.invokeLater(() -> balken.setValue(balken.getMaximum()));
-        sage(gut ? "Fertig. Du kannst das Programm jetzt schließen." : "Die Datei ließ sich nicht schreiben: " + aufnahme.datei(),
-                String.format(Locale.GERMANY, "%,d Antworten, %.1f MB, %d von %d Kacheln", aufnahme.anzahl(), aufnahme.datei().length() / 1048576.0, geholt, gebraucht));
+        sage(gut ? (ohne.isEmpty() ? "Fertig" : "Fertig, aber ohne Cockpit") + ". Du kannst das Programm jetzt schließen." : "Die Datei ließ sich nicht schreiben: " + aufnahme.datei(),
+                (ohne.isEmpty() ? "" : ohne + ". ") + String.format(Locale.GERMANY, "%,d Antworten, %.1f MB, %d von %d Kacheln", antworten(), mb, geholt, gebraucht));
+    }
+
+    private List<Aufnahme> aufnahmen() {
+        return monitor == null ? List.of(aufnahme) : List.of(aufnahme, monitor);
+    }
+
+    private int antworten() {
+        return aufnahmen().stream().mapToInt(Aufnahme::anzahl).sum();
     }
 
     private interface Teil {
@@ -296,7 +381,7 @@ public final class Mitschnitt {
         } catch (Exception | LinkageError t) {
             System.err.println(was + ": " + String.valueOf(t.getMessage()).lines().findFirst().orElse(t.toString()));
         }
-        sage(zeile.getText(), String.format(Locale.GERMANY, "%,d Antworten, zuletzt: %s", aufnahme.anzahl(), was));
+        sage(zeile.getText(), String.format(Locale.GERMANY, "%,d Antworten, zuletzt: %s", antworten(), was));
     }
 
     // ------------------------------------------------------------------ Teile
@@ -505,6 +590,139 @@ public final class Mitschnitt {
         ruhe();
     }
 
+    // ------------------------------------------------------------------ Staffel 3
+
+    /** E09: je Abfrage F10 und das Ergebnis. Der Plan steht kurz in der Plantabelle der Sitzung, dann löscht ihn das Programm. */
+    private void plaene() throws Exception {
+        for (Map.Entry<String, String> a : Abfragen.plaene().entrySet()) {
+            versuch(a.getKey(), () -> {
+                fuehreAus(a.getKey(), a.getValue(), false);
+                edt(() -> programm.getSheets().explain());
+                ruhe();
+                PlanModel m = holen(() -> programm.getPlanView().getCanvas().getModel());
+                System.out.println("  Plan: " + (m == null ? "keiner" : m.getNodes().size() + " Schritte"));
+            });
+        }
+    }
+
+    /** E08: die Claude-Info ohne und mit PL/SQL-Bodies und Beispielzeilen, dazu die Rechte für das GRANT-Skript. */
+    private void claudeInfo(String schema) throws Exception {
+        ClaudeInfo c = programm.getClaudeInfo();
+        File ordner = new File(AppPaths.dataDir(), "claude-info"); // im eigenen Datenordner, er verschwindet am Ende
+        Files.createDirectories(ordner.toPath());
+        edt(() -> c.setOpenFiles(false));
+        for (boolean alles : new boolean[] {false, true}) {
+            edt(() -> {
+                c.setAsker(d -> new ClaudeInfoDialog.Choice("Küstenarchiv", "", alles, alles, ordner, "Claude-Info " + schema, false));
+                programm.claudeInfo(profil, null);
+            });
+            for (long bis = System.currentTimeMillis() + 300_000; System.currentTimeMillis() < bis;) {
+                ruhe();
+                if (!holen(c::isBusy)) {
+                    break;
+                }
+            }
+            ClaudeInfo.Done f = c.getLast();
+            System.out.println("Claude-Info " + (alles ? "mit allem" : "wie vorbelegt") + ": "
+                    + (f == null ? "nicht entstanden" : f.getError() != null ? f.getError() : f.getPages() + " Seiten"));
+        }
+        edt(() -> {
+            c.setGrantAsker(d -> null);
+            programm.grantScript(profil, null);
+        });
+        ruhe();
+    }
+
+    /** E10: was Vektor- und Rasterwerkzeuge fragen; die Datei des Exports verschwindet mit dem eigenen Datenordner. */
+    private void vektorUndRaster() throws Exception {
+        edt(() -> programm.openVectorExport(null, null, false));
+        ruhe();
+        ExportPanel p = programm.getVectorView().getExportPanel();
+        edt(() -> {
+            p.setKind(ExportSource.Kind.TABLE);
+            p.selectTable(Abfragen.AUSFUHR);
+            p.setFormat(ExportFormat.GEOJSON);
+            p.setFile(new File(AppPaths.dataDir(), "kuestenorte.geojson"));
+        });
+        ruhe();
+        edt(() -> p.getRunButton().doClick());
+        for (long bis = System.currentTimeMillis() + 60_000; holen(p::isBusy) && System.currentTimeMillis() < bis;) {
+            Thread.sleep(100);
+        }
+        ruhe();
+        System.out.println("Export: " + (p.getLast() == null ? "nicht gelaufen" : p.getLast().getMessage()));
+        SqlRunner r = holen(() -> programm.getSheets().runner(profil));
+        for (String t : Abfragen.NEUE_TABELLEN) {
+            frage(r, VectorSql.targetProbe(t));
+        }
+        edt(() -> programm.openRaster(RasterView.PILL_IMPORT));
+        ruhe();
+        for (String t : Abfragen.NEUE_RASTER) {
+            frage(r, RasterSql.targetProbe(t, "RASTER"));
+        }
+    }
+
+    private void frage(SqlRunner r, String sql) throws Exception {
+        edt(() -> r.query(sql, 2000, new SqlRunner.RowsCallback() {
+            @Override
+            public void rows(List<String[]> zeilen) {
+            }
+
+            @Override
+            public void failed(OraError fehler) {
+                System.out.println("Nachfrage: " + fehler.firstLine());
+            }
+        }));
+        ruhe();
+    }
+
+    /** E09: das Cockpit mit dem Lese-Benutzer, in fünf Ständen im Abstand weniger Sekunden, damit der Verlauf lebt. */
+    private void cockpit() throws Exception {
+        ConnectionProfile p = holen(() -> ablage.list().stream().filter(x -> MONITOR.equalsIgnoreCase(x.getUser().replace("\"", "")))
+                .findFirst().orElse(null));
+        if (p == null) {
+            ohne = "Es gibt kein Profil für " + MONITOR;
+            System.out.println("Kein Profil für " + MONITOR);
+            return;
+        }
+        sage("Verbinde mit „" + p.getName() + "“ …", "Ist kein Passwort gemerkt, fragt das Programm danach.");
+        SwingUtilities.invokeLater(() -> programm.connect(p));
+        long bis = System.currentTimeMillis() + 180_000;
+        for (int still = 0; monitorProfil == null && still < 100 && System.currentTimeMillis() < bis; Thread.sleep(200)) {
+            // solange ein Fenster nach dem Passwort fragt, zählt die Zeit nicht
+            still = holen(() -> Stream.of(Window.getWindows()).anyMatch(w -> w instanceof Dialog d && d.isShowing() && d.isModal())) ? 0 : still + 1;
+        }
+        if (monitorProfil == null) {
+            ohne = MONITOR + " ließ sich nicht verbinden";
+            System.out.println(MONITOR + " nicht verbunden");
+            return;
+        }
+        ruhe();
+        CockpitView c = programm.getCockpitView();
+        for (int stand = 1; stand <= 5; stand++) {
+            int nr = stand;
+            sage("Mitschnitt läuft: Cockpit", "Stand " + nr + " von 5");
+            edt(() -> {
+                if (nr == 1) {
+                    programm.getBefehle().finde("view.cockpit").ausfuehren();
+                } else {
+                    c.refresh();
+                }
+            });
+            ruhe();
+            if (nr == 1) {
+                for (CockpitSection.Kind k : CockpitSection.Kind.values()) {
+                    edt(() -> c.select(k));
+                    ruhe();
+                    System.out.println("Cockpit " + k + ": " + holen(() -> c.getProblem(k) != null ? c.getProblem(k)
+                            : c.getRows(k).size() + " Zeilen" + (c.isOwnView(k) ? ", nur eigene Sicht" : "")));
+                }
+                edt(() -> c.select(CockpitSection.Kind.SESSIONS));
+            }
+            Thread.sleep(3000);
+        }
+    }
+
     // ------------------------------------------------------------------ Karte
 
     private int geholt;
@@ -513,7 +731,7 @@ public final class Mitschnitt {
     /** Holt die Kacheln der gezeigten Ausschnitte über den Kachelhintergrund des Programms, mit seinem Takt und seiner Kennung. */
     private void kacheln() throws Exception {
         List<TileKey> alle = new ArrayList<>();
-        for (String z : Files.readAllLines(new File(daten, staffel2 ? "kacheln_staffel2.txt" : "kacheln.txt").toPath(), StandardCharsets.UTF_8)) {
+        for (String z : Files.readAllLines(new File(daten, staffel == 1 ? "kacheln.txt" : "kacheln_staffel" + staffel + ".txt").toPath(), StandardCharsets.UTF_8)) {
             if (!z.isBlank()) {
                 String[] t = z.trim().split("/");
                 alle.add(new TileKey(Integer.parseInt(t[0]), Integer.parseInt(t[1]), Integer.parseInt(t[2])));
@@ -559,10 +777,10 @@ public final class Mitschnitt {
         for (int ruhig = 0, vorher = -1; ruhig < 3;) {
             Thread.sleep(40);
             boolean frei = holen(() -> {
-                SqlRunner r = programm.getSheets().runner(profil);
+                SqlRunner r = programm.getSheets().runner(monitorProfil == null ? profil : monitorProfil);
                 return r == null || !r.isBusy();
             });
-            int jetzt = aufnahme.anzahl();
+            int jetzt = antworten();
             ruhig = frei && jetzt == vorher ? ruhig + 1 : 0;
             vorher = jetzt;
         }

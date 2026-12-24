@@ -1,0 +1,65 @@
+KENNUNG: E10
+TITEL: Raster und Vektor
+REIHE: Oracle_Developer - Erklärvideos
+STAFFEL: 3 - Vertiefen
+DATEI: e10_oracledev_raster_vektor.mp4
+DATEI_OHNE_STIMME: e10_oracledev_raster_vektor_ohne_stimme.mp4
+DAUER: 1:02
+DAUER_S: 61.8
+FORMAT: MP4, H.264 und AAC, 1920 x 1080, 30 Bilder/s
+SPRACHE: de
+STAND: Oracle_Developer, Dezember 2026
+ERSTELLT: 2026-12-24
+SCHLAGWORTE: Vektor, Raster, GeoPackage, GeoJSON, Shapefile, GDAL, ogr2ogr, Export, Import, GeoTIFF, Satellitenbild, Landsat, Mount Everest, EPSG:32645, OpenStreetMap
+
+== KURZBESCHREIBUNG ==
+Das Video schreibt eine Tabelle mit Koordinaten in ein GeoPackage und liest die Datei wieder ein, zuerst nur zum Ansehen auf der Karte.
+Danach legt es ein Satellitenbild vom Mount Everest auf dieselbe Karte.
+
+== KAPITEL ==
+0:00  Vorspann
+0:08  Export
+0:20  Import
+0:37  Satellitenbild
+0:53  Kurz gemerkt
+
+== SCHRITTE ==
+1. Mit dem Knopf „Vektor“ das Werkzeug öffnen und „Export“ wählen.
+2. Quelle, Tabelle, Format und Zieldatei festlegen. GeoPackage und die meisten anderen Formate schreibt GDAL; GeoJSON und CSV gehen auch ohne.
+3. Rechts steht der Plan mit allen Schritten. „Exportieren“ führt ihn aus.
+4. Unter „Import“ eine Datei wählen. Das Programm nennt Zahl der Objekte, Felder und Koordinatensystem und schlägt einen Tabellennamen vor.
+5. „Datei ansehen“ legt sie auf die Karte und ihre Felder ins Ergebnis, ohne sie zu laden.
+6. „Tabelle anlegen“ legt das Skript ins Worksheet. Nach F5 dort liest der Knopf mit dem Pfeil die Ziele neu, und „Laden“ fügt die Zeilen ein.
+7. Mit dem Knopf „Raster“ eine Bilddatei wählen. „Datei auf Karte“ zeigt sie; hat die Karte ein anderes Koordinatensystem, rechnet GDAL das Bild um.
+8. Mit dem Mausrad die Karte verkleinern oder vergrößern.
+
+== TASTEN ==
+Strg+Umschalt+G  Vektor-Werkzeuge
+Strg+Umschalt+R  Raster-Werkzeuge
+F7               Ergebnis auf der Karte
+
+== GESPROCHENER TEXT ==
+0:01  Eine Tabelle geht als Datei für Karten auf Reisen, und ein Satellitenbild landet auf der Karte.
+0:08  Für Kartendateien gibt es das Werkzeug „Vektor“. Unter „Export“ wählst du die Tabelle und das Format.
+0:14  Rechts steht, was geschehen wird. Ein Klick, und 42 Orte sind in der Datei.
+0:20  Umgekehrt hilft der „Import“. Das Programm liest die Datei und erkennt Felder und Koordinaten.
+0:26  „Datei ansehen“ legt sie auf die Karte, noch bevor etwas in der Datenbank steht.
+0:31  Soll sie hinein, schreibt das Programm das Skript für die Tabelle und lädt danach die Zeilen.
+0:37  Bilder öffnet das Werkzeug „Raster“. Hier ist es eine Aufnahme vom Mount Everest.
+0:42  Sie hat ein anderes Koordinatensystem als die Karte. Das Programm rechnet sie um.
+0:48  Mit dem Mausrad gehst du auf Abstand. So siehst du, wo das Bild liegt.
+0:54  Das war die ganze Reihe. Viel Erfolg mit deinen eigenen Daten!
+
+== SIEHE AUCH ==
+E05 Diagramme
+E06 Karte und Spatial
+
+== NACHWEISE ==
+Bilder: Oracle_Developer, Stand Dezember 2026; die Antworten der Datenbank sind ein Mitschnitt aus dem Schema CTX_DEMO
+(Oracle Database 21c). Die Angaben zu den Orten sind Beispieldaten.
+Karte: © OpenStreetMap contributors, ODbL (openstreetmap.org/copyright).
+Satellitenbild: Landsat 7, 30.10.2000, U.S. Geological Survey, gemeinfrei; Ausschnitt aus den Beispieldaten von geoutils.
+GDAL 3.8.4 lief beim Dreh in einer Testumgebung. Der Hintergrund „OpenStreetMap“ ist schon eingeschaltet, wenn die Karte erscheint.
+Musik: G. Verdi, La Traviata, „Amami, Alfredo“ (1853). Noten: Mutopia Project (Mutopia-2008/04/21-1401, Satz Alberto
+Corella), CC0 1.0; für diese Videos neu besetzt und mit FluidSynth und MuseScore_General eingespielt.
+Stimme: Piper, deutsche Stimme „Thorsten“ (CC0). Computerstimme.

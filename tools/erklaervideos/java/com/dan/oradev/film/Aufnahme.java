@@ -25,14 +25,20 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.BiConsumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
+import com.dan.oradev.info.InfoSql;
 import com.dan.oradev.sql.OraError;
 
 /**
  * Sitzt zwischen Programm und JDBC-Treiber und schreibt mit, was gefragt und geantwortet wird: SQL, Parameter,
  * Ergebnis. Sie bekommt die Verbindung erst, wenn sie steht; Anmeldedaten sieht sie nicht. Durch lässt sie nur, was
- * liest: Alles andere weist sie ab, bevor es die Datenbank erreicht.
+ * liest: Alles andere weist sie ab, bevor es die Datenbank erreicht. Eine Ausnahme gibt es auf Wunsch
+ * ({@link #erlaubePlan()}): den Ausführungsplan, der kurz in der Plantabelle der Sitzung steht.
  */
 final class Aufnahme {
 
@@ -42,9 +48,60 @@ final class Aufnahme {
     private boolean an = true;
     private int anzahl;
     private int fehler;
+    private boolean plan;
+    /** Was in der Datei nicht stehen soll (Rechnername, Windows-Benutzer), und was stattdessen dort steht. */
+    private final Map<Pattern, String> schonen = new LinkedHashMap<>();
+    /** Ändert eine Antwort, bevor sie in die Datei kommt; das Programm bekommt die echte. */
+    private BiConsumer<String, List<List<Object>>> bearbeiten;
 
     Aufnahme(File datei) {
         this.datei = datei;
+    }
+
+    /** Lässt den Ausführungsplan zu, genau so, wie das Programm ihn holt und wieder löscht. */
+    Aufnahme erlaubePlan() {
+        plan = true;
+        return this;
+    }
+
+    /** Dieses Wort steht nie in der Datei; Groß- und Kleinschreibung sind gleich. */
+    Aufnahme schone(String wort, String dafuer) {
+        if (wort != null && wort.length() > 2 && !wort.equalsIgnoreCase(dafuer)) {
+            schonen.put(Pattern.compile("(?<![\\p{L}\\p{N}_])" + Pattern.quote(wort) + "(?![\\p{L}\\p{N}_])", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE),
+                    Matcher.quoteReplacement(dafuer));
+        }
+        return this;
+    }
+
+    Aufnahme bearbeite(BiConsumer<String, List<List<Object>>> wie) {
+        bearbeiten = wie;
+        return this;
+    }
+
+    private String geschont(String text) {
+        String t = text;
+        for (Map.Entry<Pattern, String> e : schonen.entrySet()) {
+            t = e.getKey().matcher(t).replaceAll(e.getValue());
+        }
+        return t;
+    }
+
+    /** Eine Kopie der Antwort ohne die geschonten Wörter. */
+    private Object geschont(Object o) {
+        if (o instanceof String t) {
+            return geschont(t);
+        }
+        if (o instanceof List<?> l) {
+            List<Object> n = new ArrayList<>(l.size());
+            l.forEach(x -> n.add(geschont(x)));
+            return n;
+        }
+        if (o instanceof Map<?, ?> m) {
+            Map<Object, Object> n = new LinkedHashMap<>();
+            m.forEach((k, v) -> n.put(k, geschont(v)));
+            return n;
+        }
+        return o;
     }
 
     File datei() {
@@ -107,6 +164,16 @@ final class Aufnahme {
         frage.put("sql", sql);
         frage.put("p", parameter);
         String f = Json.schreib(frage);
+        if (!schonen.isEmpty() || bearbeiten != null) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> ohne = (Map<String, Object>) geschont(antwort);
+            antwort = ohne;
+        }
+        if (bearbeiten != null && antwort.get("zeilen") instanceof List<?> z) {
+            @SuppressWarnings("unchecked")
+            List<List<Object>> zeilen = (List<List<Object>>) z;
+            bearbeiten.accept(sql, zeilen);
+        }
         String a = Json.schreib(antwort);
         anzahl++;
         if (antwort.containsKey("fehler")) {
@@ -144,8 +211,38 @@ final class Aufnahme {
         });
     }
 
-    /** Abfragen und das Abholen von DBMS_OUTPUT gehen durch, sonst nichts. */
-    static void pruefe(String sql) throws SQLException {
+    /** So holt das Programm einen Plan: erklären, lesen, löschen. Erklärt wird nur, was selbst liest. */
+    private static final Pattern PLAN = Pattern.compile("(?s)EXPLAIN PLAN SET STATEMENT_ID = '" + Abspieler.PLAN + "' FOR (.*)");
+    private static final Pattern PLAN_WEG = Pattern.compile("DELETE FROM plan_table WHERE statement_id = '" + Abspieler.PLAN + "'");
+
+    void pruefe(String sql) throws SQLException {
+        if (plan) {
+            Matcher m = PLAN.matcher(sql);
+            if (m.matches()) {
+                pruefeLesend(m.group(1));
+                return;
+            }
+            if (PLAN_WEG.matcher(sql).matches()) {
+                return;
+            }
+        }
+        pruefeLesend(sql);
+    }
+
+    /** Ohne Schema, Objektart und Namen: So lässt sich vergleichen, ob es derselbe Block ist. Der Filter kann Hunderte Namen haben, darum {@code *+}. */
+    private static String gerippe(String block) {
+        return block.replaceAll("(?m)^/\\* CI:ddlbulk:\\w+ \\*/", "").replaceAll("'(?:[^']|'')*+'", "'?'");
+    }
+
+    /** Der Block, mit dem die Claude-Info die DDL liest. Er schreibt nichts, auch nicht an der Sitzung. */
+    private static final Set<String> LIEST_DDL = Set.of(gerippe(InfoSql.ddlBulk("TABLE", "X", List.of("Y")).get(0)),
+            gerippe(InfoSql.ddlBulk("INDEX", "X", List.of("Y")).get(0)));
+
+    /** Abfragen, das Abholen von DBMS_OUTPUT und das Lesen der DDL gehen durch, sonst nichts. */
+    static void pruefeLesend(String sql) throws SQLException {
+        if (sql.startsWith("/* CI:ddlbulk:") && LIEST_DDL.contains(gerippe(sql))) {
+            return;
+        }
         String s = sql.replaceAll("(?s)/\\*.*?\\*/", " ").replaceAll("(?m)--.*$", " ").trim().toUpperCase(Locale.ROOT);
         boolean liest = (s.startsWith("SELECT") || s.startsWith("WITH") || s.startsWith("(")) && !s.matches("(?s).*\\bFOR\\s+UPDATE\\b.*")
                 || s.startsWith("BEGIN DBMS_OUTPUT.");

@@ -1,0 +1,14 @@
+[
+ ["s00", "Welchen Weg nimmt eine Abfrage, und wie geht es der ganzen Datenbank? Beides kannst du sehen.", "Welchen Weg nimmt eine Abfrage, und wie geht es der ganzen Datenbank? Beides kannst du sehen."],
+ ["s10", "Eff zehn zeigt, wie Orrakel eine Abfrage ausführen will. Gestartet wird sie dabei nicht.", "F10 zeigt, wie Oracle eine Abfrage ausführen will. Gestartet wird sie dabei nicht."],
+ ["s11", "Lies den Plan von unten nach oben: zwei Tabellen lesen, verbinden, gruppieren und sortieren.", "Lies den Plan von unten nach oben: zwei Tabellen lesen, verbinden, gruppieren und sortieren."],
+ ["s12", "Der farbige Rand zeigt, welche Schritte am meisten kosten.", "Der farbige Rand zeigt, welche Schritte am meisten kosten."],
+ ["s20", "Hier stimmt etwas nicht: In jeder Kategorie stehen angeblich hundertachtundsechzig Meldungen.", "Hier stimmt etwas nicht: In jeder Kategorie stehen angeblich 168 Meldungen."],
+ ["s21", "Der Plan warnt vor einem Kreuzprodukt. Jede Meldung trifft auf jede Kategorie, das sind über tausend Zeilen.", "Der Plan warnt vor einem Kreuzprodukt. Jede Meldung trifft auf jede Kategorie, das sind über tausend Zeilen."],
+ ["s22", "Es fehlte die Verbindung der beiden Tabellen. Mit ihr sind es achtundzwanzig Meldungen je Kategorie.", "Es fehlte die Verbindung der beiden Tabellen. Mit ihr sind es 28 Meldungen je Kategorie."],
+ ["s30", "Die ganze Datenbank zeigt das Cockpit. Angemeldet ist hier ein eigener Benutzer, der nur lesen darf.", "Die ganze Datenbank zeigt das Cockpit. Angemeldet ist hier ein eigener Benutzer, der nur lesen darf."],
+ ["s31", "Jedes Glas ist ein Speicherbereich. Das vollste steht links.", "Jedes Glas ist ein Speicherbereich. Das vollste steht links."],
+ ["s32", "Große Tabellen treiben als Eisberge vorbei: oben die Tabelle selbst, unter Wasser ihre Indizes.", "Große Tabellen treiben als Eisberge vorbei: oben die Tabelle selbst, unter Wasser ihre Indizes."],
+ ["s33", "Und hier siehst du, welche Anweisungen am längsten gebraucht haben.", "Und hier siehst du, welche Anweisungen am längsten gebraucht haben."],
+ ["s90", "Gute Sicht aus dem Cockpit! Das letzte Video handelt von Karten und Bildern.", "Gute Sicht aus dem Cockpit! Das letzte Video handelt von Karten und Bildern."]
+]

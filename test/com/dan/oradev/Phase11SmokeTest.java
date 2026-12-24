@@ -106,6 +106,7 @@ public final class Phase11SmokeTest {
         if (GraphicsEnvironment.isHeadless()) {
             System.out.println("  --    Hauptfenster übersprungen (kein Bildschirm)");
         } else {
+            testGdalSearch(home);
             testMainWindow(home);
         }
         System.out.println();
@@ -329,11 +330,16 @@ public final class Phase11SmokeTest {
     // ------------------------------------------------------------------ Plan
 
     private static GdalSetup fakeSetup(File home, File log) {
-        final List<GdalInstall> list = new ArrayList<GdalInstall>();
-        list.add(FakeGdal.install(new File(home, "progs/QGIS 3.44.3/bin"), "3.11.3", true, true, "geheim", log));
-        GdalSetup s = new GdalSetup(new Settings(new File(home, "gdal11.properties")), () -> list);
+        GdalSetup s = freshSetup(home, log);
         s.scan();
         return s;
+    }
+
+    /** Wie nach dem Start des Programms: Gesucht hat noch niemand. */
+    private static GdalSetup freshSetup(File home, File log) {
+        final List<GdalInstall> list = new ArrayList<GdalInstall>();
+        list.add(FakeGdal.install(new File(home, "progs/QGIS 3.44.3/bin"), "3.11.3", true, true, "geheim", log));
+        return new GdalSetup(new Settings(new File(home, "gdal11.properties")), () -> list);
     }
 
     private static final List<ResultCursor.Column> DEMO = Arrays.asList(new ResultCursor.Column("ID", "NUMBER", Types.NUMERIC),
@@ -676,6 +682,37 @@ public final class Phase11SmokeTest {
         } catch (Exception ex) {
             System.out.println("  --    Bild " + name + " nicht geschrieben: " + ex.getMessage());
         }
+    }
+
+    /** Der Export ist das Erste, was jemand nach dem Start öffnet: GDAL sucht der Bereich dann selbst. */
+    private static void testGdalSearch(File home) throws Exception {
+        System.out.println("GDAL suchen");
+        File log = new File(home, "suche.log");
+        final GdalSetup setup = freshSetup(home, log);
+        ExportRequest r = new ExportRequest().source(ExportSource.table("NETWORK_EDGES", "")).format(ExportFormat.GPKG).file(new File(home, "neu.gpkg"));
+        check("Vor der Suche heißt es nicht, GDAL fehle", ExportPlan.build(r, null, setup, true).getBlocker().equals("Suche GDAL …"));
+        final FakeDb db = new FakeDb();
+        final MainWindow[] w = new MainWindow[1];
+        ui(() -> {
+            w[0] = new MainWindow(new Settings(new File(home, "mw11s.properties")), new ProfileStore(new File(home, "mw11s-conn.properties")),
+                    new MemoryPasswordVault(), new ConnectionManager((url, props) -> db.connection()),
+                    new PsSession(Collections.singletonList(Phase6SmokeTest.fake())));
+            w[0].getVectorView().setSetup(setup);
+            w[0].getRasterView().setSetup(setup);
+            w[0].getFrame().setPreferredFrameSize(new java.awt.Dimension(1500, 950));
+            w[0].show();
+        });
+        check("Beim Start sucht noch niemand", !setup.isScanned());
+        final ExportPanel x = w[0].getVectorView().getExportPanel();
+        ui(() -> {
+            w[0].openVectorExport(null, null, false);
+            x.setKind(ExportSource.Kind.QUERY);
+            x.setFormat(ExportFormat.GPKG);
+            x.setFile(new File(home, "neu.gpkg"));
+        });
+        check("Der Export sucht GDAL selbst und plant danach mit ihm: " + x.getHintText(), waitFor(() -> setup.isScanned()
+                && x.getPlan().getConverter() != null, 15000) && !x.getHintText().contains("keine Installation"));
+        ui(() -> w[0].getFrame().dispose());
     }
 
     private static void testMainWindow(File home) throws Exception {

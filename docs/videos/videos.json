@@ -491,6 +491,212 @@
         "bytes": 10194176,
         "sha256": "b80a9e26dca878760dd652c368597bfadfca63b84b213db6c215f048fdde0a10"
       }
+    },
+    {
+      "id": "E08",
+      "titel": "Berichte und Claude-Info",
+      "staffel": "3 - Vertiefen",
+      "dauer_ms": 66700,
+      "breite": 1920,
+      "hoehe": 1080,
+      "bildrate": 30,
+      "sprache": "de",
+      "stand": "Oracle_Developer, Dezember 2026",
+      "erstellt": "2026-12-24",
+      "schlagworte": [
+        "Bericht",
+        "PDF",
+        "HTML",
+        "Excel",
+        "Ausgabe exportieren",
+        "Claude-Info",
+        "Claude",
+        "Markdown",
+        "Schema",
+        "Steckbrief",
+        "Beispielzeilen",
+        "GRANT-Skript",
+        "DBMS_METADATA"
+      ],
+      "kapitel": [
+        {
+          "ab_ms": 0,
+          "titel": "Vorspann"
+        },
+        {
+          "ab_ms": 8054,
+          "titel": "Bericht"
+        },
+        {
+          "ab_ms": 25243,
+          "titel": "Steckbrief"
+        },
+        {
+          "ab_ms": 46531,
+          "titel": "Was darin steht"
+        },
+        {
+          "ab_ms": 56527,
+          "titel": "Kurz gemerkt"
+        }
+      ],
+      "video": {
+        "datei": "e08_oracledev_berichte.mp4",
+        "mime": "video/mp4",
+        "bytes": 17316527,
+        "sha256": "9bfecb9a6190d545b18b548f7025d8bf239ef153017fa0c89ab5463c537cbb91"
+      },
+      "beschreibung": {
+        "datei": "e08_oracledev_berichte.txt",
+        "mime": "text/plain",
+        "zeichensatz": "UTF-8",
+        "bytes": 3612,
+        "sha256": "e140eb6c56283f40ba0ee79ec6a1f932fa58c0df4977569deae9c420ac7e9485"
+      },
+      "ohne_stimme": {
+        "datei": "e08_oracledev_berichte_ohne_stimme.mp4",
+        "mime": "video/mp4",
+        "bytes": 17242831,
+        "sha256": "be5fc7601bdf339bc1590877f4301f8c46ec7d32c367e3a708bca14c2825e12a"
+      }
+    },
+    {
+      "id": "E09",
+      "titel": "Plan-Graph und Cockpit",
+      "staffel": "3 - Vertiefen",
+      "dauer_ms": 79100,
+      "breite": 1920,
+      "hoehe": 1080,
+      "bildrate": 30,
+      "sprache": "de",
+      "stand": "Oracle_Developer, Dezember 2026",
+      "erstellt": "2026-12-24",
+      "schlagworte": [
+        "Ausführungsplan",
+        "EXPLAIN PLAN",
+        "Plan-Graph",
+        "DBMS_XPLAN",
+        "Kreuzprodukt",
+        "MERGE JOIN CARTESIAN",
+        "TABLE ACCESS FULL",
+        "Kosten",
+        "DBA-Cockpit",
+        "Tablespace",
+        "Sitzungen",
+        "Segmente",
+        "V$SQLAREA"
+      ],
+      "kapitel": [
+        {
+          "ab_ms": 0,
+          "titel": "Vorspann"
+        },
+        {
+          "ab_ms": 7929,
+          "titel": "Ausführungsplan"
+        },
+        {
+          "ab_ms": 23964,
+          "titel": "Kreuzprodukt"
+        },
+        {
+          "ab_ms": 47190,
+          "titel": "Cockpit"
+        },
+        {
+          "ab_ms": 69730,
+          "titel": "Kurz gemerkt"
+        }
+      ],
+      "video": {
+        "datei": "e09_oracledev_plan_cockpit.mp4",
+        "mime": "video/mp4",
+        "bytes": 19855646,
+        "sha256": "85604777899cdd3e673278d8532ba70b4df5caf495c43f4c86d29af73201ccef"
+      },
+      "beschreibung": {
+        "datei": "e09_oracledev_plan_cockpit.txt",
+        "mime": "text/plain",
+        "zeichensatz": "UTF-8",
+        "bytes": 3778,
+        "sha256": "604cb47fb2bcd2a97e3e5670427eb7208bf6aab1fe38e0ccca77d631c2357cfc"
+      },
+      "ohne_stimme": {
+        "datei": "e09_oracledev_plan_cockpit_ohne_stimme.mp4",
+        "mime": "video/mp4",
+        "bytes": 19761109,
+        "sha256": "b1342e67ca89b40c4677352e28f7bd282ce86eab45993cec93ec66d88eb1c4e6"
+      }
+    },
+    {
+      "id": "E10",
+      "titel": "Raster und Vektor",
+      "staffel": "3 - Vertiefen",
+      "dauer_ms": 61833,
+      "breite": 1920,
+      "hoehe": 1080,
+      "bildrate": 30,
+      "sprache": "de",
+      "stand": "Oracle_Developer, Dezember 2026",
+      "erstellt": "2026-12-24",
+      "schlagworte": [
+        "Vektor",
+        "Raster",
+        "GeoPackage",
+        "GeoJSON",
+        "Shapefile",
+        "GDAL",
+        "ogr2ogr",
+        "Export",
+        "Import",
+        "GeoTIFF",
+        "Satellitenbild",
+        "Landsat",
+        "Mount Everest",
+        "EPSG:32645",
+        "OpenStreetMap"
+      ],
+      "kapitel": [
+        {
+          "ab_ms": 0,
+          "titel": "Vorspann"
+        },
+        {
+          "ab_ms": 8205,
+          "titel": "Export"
+        },
+        {
+          "ab_ms": 20257,
+          "titel": "Import"
+        },
+        {
+          "ab_ms": 37576,
+          "titel": "Satellitenbild"
+        },
+        {
+          "ab_ms": 53267,
+          "titel": "Kurz gemerkt"
+        }
+      ],
+      "video": {
+        "datei": "e10_oracledev_raster_vektor.mp4",
+        "mime": "video/mp4",
+        "bytes": 17835276,
+        "sha256": "3d3b3776e3c9eb9aa9a11ab2e82faffce66a3d18cf16057ed0138507f36ad268"
+      },
+      "beschreibung": {
+        "datei": "e10_oracledev_raster_vektor.txt",
+        "mime": "text/plain",
+        "zeichensatz": "UTF-8",
+        "bytes": 3734,
+        "sha256": "f84e342d2e0236dffd67c7f2284fe5ae82c0e3b3b5d573bf88bb003d51f90276"
+      },
+      "ohne_stimme": {
+        "datei": "e10_oracledev_raster_vektor_ohne_stimme.mp4",
+        "mime": "video/mp4",
+        "bytes": 17748710,
+        "sha256": "c54e9eafeee4736b9fd21f396beed7bc0903d78a145287d28fd1876ee24127d7"
+      }
     }
   ]
 }

@@ -127,6 +127,65 @@ final class Abfragen {
 
     // ------------------------------------------------------------------
 
+    // ------------------------------------------------------------------ Staffel 3
+
+    /** E09: Zu diesen Abfragen holt der Mitschnitt den Ausführungsplan (F10) und das Ergebnis. */
+    static Map<String, String> plaene() {
+        Map<String, String> m = new LinkedHashMap<>();
+        m.put("Plan: Türme je Region", PLAN_REGION);
+        m.put("Plan: Kreuzprodukt", PLAN_KREUZ);
+        m.put("Plan: mit Verbindung", PLAN_VERBUNDEN);
+        m.put("Plan: über den Schlüssel", PLAN_SCHLUESSEL);
+        m.put("Plan: über den Text-Index", PLAN_TEXT);
+        return m;
+    }
+
+    static final String PLAN_REGION = """
+            SELECT o.region, COUNT(*) AS tuerme, MAX(l.hoehe) AS hoechster
+              FROM leuchtturm l
+              JOIN ort o ON o.id = l.ort_id
+             GROUP BY o.region
+             ORDER BY hoechster DESC, o.region;
+            """;
+
+    /** Hier fehlt die Verbindung zwischen den Tabellen: Jede Meldung trifft jede Kategorie. */
+    static final String PLAN_KREUZ = """
+            SELECT k.name, COUNT(*) AS meldungen
+              FROM meldung m, kategorie k
+             GROUP BY k.name
+             ORDER BY k.name;
+            """;
+
+    /** Dieselbe Abfrage mit der Verbindung. */
+    static final String PLAN_VERBUNDEN = """
+            SELECT k.name, COUNT(*) AS meldungen
+              FROM meldung m, kategorie k
+             WHERE k.id = m.kategorie_soll
+             GROUP BY k.name
+             ORDER BY k.name;
+            """;
+
+    static final String PLAN_SCHLUESSEL = """
+            SELECT name, hoehe
+              FROM leuchtturm
+             WHERE id = 7;
+            """;
+
+    static final String PLAN_TEXT = """
+            SELECT id, text
+              FROM meldung
+             WHERE CONTAINS(text, 'Sturm') > 0
+             ORDER BY id;
+            """;
+
+    /** E10: diese Tabelle geht in eine Datei. */
+    static final String AUSFUHR = "ORT";
+    /** E10: So könnten neue Tabellen heißen; das Programm fragt nach, ob es sie schon gibt. Angelegt wird keine. */
+    static final String[] NEUE_TABELLEN = {"KUESTENORTE", "KUESTENORT", "ORTE_AN_DER_KUESTE"};
+    static final String[] NEUE_RASTER = {"SATELLITENBILD", "EVEREST_LANDSAT", "HOEHEN"};
+
+    // ------------------------------------------------------------------
+
     /** Alle Abfragen der ersten Staffel mit ihrem Namen, in dieser Reihenfolge. */
     static Map<String, String> alle() {
         Map<String, String> m = new LinkedHashMap<>();

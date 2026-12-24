@@ -95,10 +95,13 @@ abstract class Regie {
     private final Map<String, Integer> reihen = new LinkedHashMap<>();
     private Robot robot;
     protected Abspieler datenbank;
+    /** Antwortet dem Lese-Benutzer des Cockpits; {@code null}, wenn die Folge ihn nicht braucht. */
+    protected Abspieler monitor;
     protected MainWindow programm;
     protected javax.swing.JFrame fenster;
     protected ConnectionManager verbindungen;
-    protected final ConnectionProfile profil = profil();
+    protected final ConnectionProfile profil = profil("film", "CTX_DEMO", "ctx_demo");
+    protected final ConnectionProfile monitorProfil = profil("monitor", "ORADEV_MON", "oradev_mon");
     /** Ob Kacheln aufgezeichnet sind; sonst zeichnet die Karte ihre eigene Küstenlinie. */
     private boolean mitKacheln;
     /** Alle Kacheln, die die Karte in dieser Folge brauchte. */
@@ -107,6 +110,11 @@ abstract class Regie {
     Regie(File ziel, File heim) {
         this.ziel = ziel;
         this.heim = heim;
+    }
+
+    /** Der Ordner dieser Folge. */
+    protected File ausgabe() {
+        return ziel;
     }
 
     /** Die Schritte und Bilder dieser Folge. */
@@ -146,14 +154,20 @@ abstract class Regie {
         robot.setAutoDelay(4);
         robot.mouseMove(BREITE / 2, HOEHE - 2);
         File daten = new File(System.getProperty("film.werkzeug", "tools/erklaervideos"), "daten");
-        datenbank = new Abspieler(mitschnitte().stream().map(n -> new File(daten, n)).toArray(File[]::new));
+        datenbank = new Abspieler(dateien(daten, mitschnitte()));
+        monitor = mitschnitteMonitor().isEmpty() ? null : new Abspieler(dateien(daten, mitschnitteMonitor()));
         System.setProperty(AppPaths.PROP_HOME, new File(heim, ".oracle_developer").getPath());
         kachelnBereitlegen(new File(daten, "kacheln"));
         ProfileStore ablage = new ProfileStore(AppPaths.file("connections.properties"));
         ablage.save(profil);
         MemoryPasswordVault tresor = new MemoryPasswordVault();
         tresor.store(profil.getId(), "film".toCharArray());
-        verbindungen = new ConnectionManager((url, props) -> datenbank.verbindung());
+        if (monitor != null) {
+            ablage.save(monitorProfil);
+            tresor.store(monitorProfil.getId(), "film".toCharArray());
+        }
+        verbindungen = new ConnectionManager((url, props) ->
+                (monitor != null && monitorProfil.getUser().equalsIgnoreCase(props.getProperty("user", "")) ? monitor : datenbank).verbindung());
         Settings einstellungen = new Settings();
         einstellungen(einstellungen);
         edt(() -> {
@@ -193,14 +207,23 @@ abstract class Regie {
         return List.of("mitschnitt.jsonl");
     }
 
+    /** Die Dateien, aus denen der Lese-Benutzer des Cockpits Antworten bekommt; leer, wenn die Folge ihn nicht zeigt. */
+    protected List<String> mitschnitteMonitor() {
+        return List.of();
+    }
+
+    private static File[] dateien(File ordner, List<String> namen) {
+        return namen.stream().map(n -> new File(ordner, n)).toArray(File[]::new);
+    }
+
     /** Das Verbindungsprofil, das im Film zu sehen ist. Ein echtes Passwort braucht es nicht: Es antwortet der Mitschnitt. */
-    private static ConnectionProfile profil() {
-        ConnectionProfile p = new ConnectionProfile("film");
-        p.setName("CTX_DEMO");
+    private static ConnectionProfile profil(String kennung, String name, String benutzer) {
+        ConnectionProfile p = new ConnectionProfile(kennung);
+        p.setName(name);
         p.setHost("localhost");
         p.setPort(1521);
         p.setService("PDBORCL");
-        p.setUser("ctx_demo");
+        p.setUser(benutzer);
         p.setSavePassword(true);
         return p;
     }
@@ -229,14 +252,21 @@ abstract class Regie {
             Files.write(new File(ziel, "kacheln.txt").toPath(), kacheln, StandardCharsets.UTF_8);
         }
         datenbank.fehlt().forEach(x -> System.out.println("NICHT IM MITSCHNITT: " + x));
+        if (monitor != null) {
+            monitor.fehlt().forEach(x -> System.out.println("NICHT IM MITSCHNITT (Cockpit): " + x));
+        }
     }
 
     // ------------------------------------------------------------------ Programm
 
     /** Verbindet wie ein Klick auf die Karte der Startseite, ohne ihn zu zeigen. */
     protected void verbinden() throws Exception {
-        edt(() -> programm.connect(profil));
-        bis(() -> verbindungen.getActive() != null);
+        verbinden(profil);
+    }
+
+    protected void verbinden(ConnectionProfile p) throws Exception {
+        edt(() -> programm.connect(p));
+        bis(() -> verbindungen.getActive() != null && verbindungen.getActive().getProfile().getId().equals(p.getId()));
         ruhig();
         ruhe(5000); // die Meldung oben rechts verschwindet von selbst
     }

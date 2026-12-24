@@ -1,0 +1,13 @@
+[
+ ["s00", "Aus einem Lauf wird ein Bericht. Aus einem ganzen Schema wird ein Steckbrief, und Klohd kann ihn lesen.", "Aus einem Lauf wird ein Bericht. Aus einem ganzen Schema wird ein Steckbrief, und Claude kann ihn lesen."],
+ ["s10", "Hier warten drei Abfragen in einem Skript. Eff fünf führt sie aus.", "Hier warten drei Abfragen in einem Skript. F5 führt sie aus."],
+ ["s11", "Steuerung P macht aus der Ausgabe einen Bericht. Er braucht nur einen Titel.", "Strg+P macht aus der Ausgabe einen Bericht. Er braucht nur einen Titel."],
+ ["s12", "Darin steht zu jeder Anweisung ihr Ergebnis, und am Ende folgt eine Zusammenfassung.", "Darin steht zu jeder Anweisung ihr Ergebnis, und am Ende folgt eine Zusammenfassung."],
+ ["s20", "Soll Klohd dein Schema kennen, hilft der Steckbrief. Du findest ihn im Menü der Verbindung.", "Soll Claude dein Schema kennen, hilft der Steckbrief. Du findest ihn im Menü der Verbindung."],
+ ["s21", "Schreib dazu, worum es geht. Das steht dann ganz oben.", "Schreib dazu, worum es geht. Das steht dann ganz oben."],
+ ["s22", "Zeilen aus deinen Tabellen kommen nur hinein, wenn du die Beispielzeilen anhakst.", "Zeilen aus deinen Tabellen kommen nur hinein, wenn du die Beispielzeilen anhakst."],
+ ["s23", "Es entstehen zwei Dateien: Das P D F ist zum Ansehen, die Textdatei soll Klohd bekommen.", "Es entstehen zwei Dateien: Das PDF ist zum Ansehen, die Textdatei soll Claude bekommen."],
+ ["s30", "Ganz vorn stehen Hinweise. Hier fehlen zum Beispiel zwei Rechte.", "Ganz vorn stehen Hinweise. Hier fehlen zum Beispiel zwei Rechte."],
+ ["s31", "Dahinter kommt jede Tabelle mit ihren Spalten, Schlüsseln und Indizes.", "Dahinter kommt jede Tabelle mit ihren Spalten, Schlüsseln und Indizes."],
+ ["s90", "Viel Freude mit den Berichten! Im nächsten Video schauen wir der Datenbank bei der Arbeit zu.", "Viel Freude mit den Berichten! Im nächsten Video schauen wir der Datenbank bei der Arbeit zu."]
+]

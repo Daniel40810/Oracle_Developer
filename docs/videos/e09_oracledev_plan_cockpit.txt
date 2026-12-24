@@ -1,0 +1,66 @@
+KENNUNG: E09
+TITEL: Plan-Graph und Cockpit
+REIHE: Oracle_Developer - Erklärvideos
+STAFFEL: 3 - Vertiefen
+DATEI: e09_oracledev_plan_cockpit.mp4
+DATEI_OHNE_STIMME: e09_oracledev_plan_cockpit_ohne_stimme.mp4
+DAUER: 1:19
+DAUER_S: 79.1
+FORMAT: MP4, H.264 und AAC, 1920 x 1080, 30 Bilder/s
+SPRACHE: de
+STAND: Oracle_Developer, Dezember 2026
+ERSTELLT: 2026-12-24
+SCHLAGWORTE: Ausführungsplan, EXPLAIN PLAN, Plan-Graph, DBMS_XPLAN, Kreuzprodukt, MERGE JOIN CARTESIAN, TABLE ACCESS FULL, Kosten, DBA-Cockpit, Tablespace, Sitzungen, Segmente, V$SQLAREA
+
+== KURZBESCHREIBUNG ==
+Das Video liest einen Ausführungsplan als Graphen und findet mit ihm den Fehler in einer Abfrage: ein Kreuzprodukt.
+Danach zeigt das DBA-Cockpit die Lage der ganzen Datenbank: Speicher, große Objekte und teure Anweisungen.
+
+== KAPITEL ==
+0:00  Vorspann
+0:07  Ausführungsplan
+0:23  Kreuzprodukt
+0:47  Cockpit
+1:09  Kurz gemerkt
+
+== SCHRITTE ==
+1. Eine Abfrage schreiben und F10 drücken. Der Plan erscheint rechts als Graph und in der Ausgabe als Text; die Abfrage läuft dabei nicht.
+2. Den Graphen von unten nach oben lesen. Der farbige Rand einer Karte zeigt ihren Anteil an den Kosten, die Dicke einer Verbindung die geschätzte Zeilenzahl.
+3. Auf Warnzeichen achten. „MERGE JOIN CARTESIAN“ heißt: Jede Zeile der einen Tabelle trifft jede der anderen, meist fehlt die Bedingung für die Verbindung.
+4. Die Bedingung ergänzen, hier WHERE k.id = m.kategorie_soll, und erneut ausführen.
+5. Für das Cockpit mit einem Benutzer verbinden, der die DBA-Sichten lesen darf, und Alt+9 drücken. Fehlen die Rechte, zeigt es nur die eigene Sicht.
+6. Zwischen den Abschnitten wechseln: Sitzungen, Sperren, Speicher, Größte Objekte, Ungültige Objekte, Teure Anweisungen, Oracle Text.
+7. Das Cockpit ändert nichts. Eingriffe legt es als Skript ins Worksheet, dort entscheidest du.
+
+== TASTEN ==
+F10           Ausführungsplan
+Alt+8         Plan-Graph
+Alt+9         DBA-Cockpit
+Strg+Eingabe  Anweisung ausführen
+
+== GESPROCHENER TEXT ==
+0:01  Welchen Weg nimmt eine Abfrage, und wie geht es der ganzen Datenbank? Beides kannst du sehen.
+0:07  F10 zeigt, wie Oracle eine Abfrage ausführen will. Gestartet wird sie dabei nicht.
+0:13  Lies den Plan von unten nach oben: zwei Tabellen lesen, verbinden, gruppieren und sortieren.
+0:19  Der farbige Rand zeigt, welche Schritte am meisten kosten.
+0:26  Hier stimmt etwas nicht: In jeder Kategorie stehen angeblich 168 Meldungen.
+0:32  Der Plan warnt vor einem Kreuzprodukt. Jede Meldung trifft auf jede Kategorie, das sind über tausend Zeilen.
+0:38  Es fehlte die Verbindung der beiden Tabellen. Mit ihr sind es 28 Meldungen je Kategorie.
+0:47  Die ganze Datenbank zeigt das Cockpit. Angemeldet ist hier ein eigener Benutzer, der nur lesen darf.
+0:53  Jedes Glas ist ein Speicherbereich. Das vollste steht links.
+0:58  Große Tabellen treiben als Eisberge vorbei: oben die Tabelle selbst, unter Wasser ihre Indizes.
+1:05  Und hier siehst du, welche Anweisungen am längsten gebraucht haben.
+1:11  Gute Sicht aus dem Cockpit! Das letzte Video handelt von Karten und Bildern.
+
+== SIEHE AUCH ==
+E04 Das Worksheet
+E08 Berichte und Claude-Info
+E10 Raster und Vektor
+
+== NACHWEISE ==
+Bilder: Oracle_Developer, Stand Dezember 2026; die Antworten der Datenbank sind ein Mitschnitt aus dem Schema CTX_DEMO,
+im Cockpit vom Lese-Benutzer ORADEV_MON (Oracle Database 21c). Die Meldungen und Leuchttürme sind Beispieldaten.
+Im Cockpit steht statt des Rechnernamens „RECHNER“.
+Musik: G. Verdi, La Traviata, „Amami, Alfredo“ (1853). Noten: Mutopia Project (Mutopia-2008/04/21-1401, Satz Alberto
+Corella), CC0 1.0; für diese Videos neu besetzt und mit FluidSynth und MuseScore_General eingespielt.
+Stimme: Piper, deutsche Stimme „Thorsten“ (CC0). Computerstimme.

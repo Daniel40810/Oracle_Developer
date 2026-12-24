@@ -101,7 +101,7 @@ public final class ExportPlan {
             p.converter = VectorGdal.converter(setup);
             if (p.converter == null) {
                 if (p.blocker == null) {
-                    p.blocker = format.isOwn() ? "Zum Umrechnen braucht es GDAL, und es ist keine Installation gefunden"
+                    p.blocker = setup != null && !setup.isScanned() ? "Suche GDAL …" : format.isOwn() ? "Zum Umrechnen braucht es GDAL, und es ist keine Installation gefunden"
                             : format.getLabel() + " schreibt GDAL, und es ist keine Installation gefunden. Ohne GDAL gehen GeoJSON und CSV";
                 }
             } else {

@@ -23,6 +23,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import oracle.jdbc.OracleDatabaseException;
 
@@ -32,13 +35,22 @@ final class Abspieler {
     /** So holt das Programm nach jeder Anweisung ab, was DBMS_OUTPUT geschrieben hat, Zeile für Zeile. */
     static final String ZEILE = "BEGIN DBMS_OUTPUT.GET_LINE(?, ?); END;";
     private static final String AUSGABE_AN = "BEGIN DBMS_OUTPUT.ENABLE(";
+    /** Mit so einer Kennung trägt das Programm einen Plan ein, jedes Mal mit einer neuen. */
+    static final String PLAN = "ORADEV_[0-9A-Z]+";
+    private static final Pattern MIT_PLAN = Pattern.compile("'(" + PLAN + ")'");
+    private static final Pattern PLAN_FUER = Pattern.compile("(?s)EXPLAIN PLAN SET STATEMENT_ID = '(" + PLAN + ")' FOR (.*)");
 
     private final Map<String, Map<String, Object>> antworten = new HashMap<>();
+    /** Alle Antworten auf dieselbe Frage in ihrer Reihenfolge, zum Beispiel die Stände des Cockpits. */
+    private final Map<String, List<Map<String, Object>>> staende = new HashMap<>();
+    /** Zu welcher Anweisung eine Plankennung gehört. */
+    private final Map<String, String> plaene = new HashMap<>();
     /** Die Zeilen von DBMS_OUTPUT je Anweisung. */
     private final Map<String, List<Map<String, Object>>> ausgaben = new HashMap<>();
     private Iterator<Map<String, Object>> ausgabe = Collections.emptyIterator();
     private final Set<String> fehlt = new TreeSet<>();
     private String version = "21.0";
+    private Function<String, Map<String, Object>> sonst = sql -> null;
 
     /** Steht dieselbe Frage in mehreren Dateien, gilt die Antwort aus der ersten. */
     Abspieler(File... dateien) throws IOException {
@@ -67,6 +79,7 @@ final class Abspieler {
                 davor = schluessel(sql, (List<Object>) m.get("p"));
                 ausgaben.remove(davor);
                 antworten.putIfAbsent(davor, m);
+                staende.computeIfAbsent(davor, x -> new ArrayList<>()).add(m);
             }
         }
     }
@@ -76,6 +89,11 @@ final class Abspieler {
         antworten.put(schluessel(sql, parameter), antwort);
     }
 
+    /** Wird gefragt, wenn eine Antwort nicht aufgezeichnet ist; liefert {@code null}, wenn auch sie keine hat. */
+    void ergaenze(Function<String, Map<String, Object>> quelle) {
+        sonst = quelle;
+    }
+
     /** Die aufgezeichnete Antwort, deren Abfrage so beginnt. */
     Map<String, Object> antwort(String anfang) {
         String a = anfang.replaceAll("\\s+", " ").trim();
@@ -83,11 +101,28 @@ final class Abspieler {
                 .orElseThrow(() -> new IllegalArgumentException("Nicht aufgezeichnet: " + anfang)).getValue();
     }
 
+    /** Alle Stände der Antwort, deren Abfrage so beginnt, in der Reihenfolge der Aufzeichnung. */
+    List<Map<String, Object>> staende(String anfang) {
+        String a = anfang.replaceAll("\\s+", " ").trim();
+        return staende.entrySet().stream().filter(e -> e.getKey().startsWith(a)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Nicht aufgezeichnet: " + anfang)).getValue();
+    }
+
     synchronized Set<String> fehlt() {
         return new TreeSet<>(fehlt);
     }
 
-    static String schluessel(String sql, List<Object> parameter) {
+    /** Statt der Plankennung, die jedes Mal anders ist, zählt die erklärte Anweisung. */
+    private synchronized String schluessel(String sql, List<Object> parameter) {
+        Matcher neu = PLAN_FUER.matcher(sql);
+        if (neu.matches()) {
+            plaene.put(neu.group(1), neu.group(2).replaceAll("\\s+", " ").trim());
+        }
+        Matcher m = MIT_PLAN.matcher(sql);
+        return roh(m.find() ? m.replaceAll(x -> Matcher.quoteReplacement("'Plan für " + plaene.getOrDefault(x.group(1), "?") + "'")) : sql, parameter);
+    }
+
+    private static String roh(String sql, List<Object> parameter) {
         return sql.replaceAll("\\s+", " ").trim() + " | " + Json.schreib(parameter);
     }
 
@@ -172,6 +207,10 @@ final class Abspieler {
         String s = schluessel(sql, parameter);
         ausgabe = ausgaben.getOrDefault(s, List.of()).iterator();
         Map<String, Object> r = antworten.get(s);
+        if (r != null) {
+            return r;
+        }
+        r = sonst.apply(sql);
         if (r != null) {
             return r;
         }

@@ -420,6 +420,18 @@ public final class VectorView extends JPanel {
             updating = false;
         }
         reloadTargets();
+        searchGdal();
+    }
+
+    /** Import und Export urteilen erst über GDAL, wenn danach gesucht wurde. */
+    private void searchGdal() {
+        final GdalSetup s = setup;
+        if (s != null && !s.isScanned()) {
+            s.scanAsync(() -> {
+                refreshPlan();
+                exportPanel.setSetup(s);
+            });
+        }
     }
 
     @Override

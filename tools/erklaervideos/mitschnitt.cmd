@@ -1,5 +1,6 @@
 @echo off
-rem Oracle_Developer: Mitschnitt fuer die Erklaervideos E01 bis E03. Fuer E04 bis E07 gibt es mitschnitt_staffel2.cmd.
+rem Oracle_Developer: Mitschnitt fuer die Erklaervideos E01 bis E03. Fuer E04 bis E07 gibt es mitschnitt_staffel2.cmd,
+rem fuer E08 bis E10 mitschnitt_staffel3.cmd.
 rem Aufruf: tools\erklaervideos\mitschnitt.cmd      (Doppelklick genuegt)
 rem Ablauf: 1 Programm und Mitschnitt nach %TEMP%\oradev-mitschnitt-klassen uebersetzen (src und build bleiben, wie sie sind)
 rem         2 Oracle_Developer startet mit einem eigenen, leeren Datenordner und verbindet sich mit dem Profil fuer CTX_DEMO;
@@ -7,6 +8,7 @@ rem           ist kein Passwort gemerkt, fragt es danach. Danach laeuft alles vo
 rem         3 Ergebnis: tools\erklaervideos\daten\mitschnitt.jsonl (Fragen an die Datenbank und ihre Antworten, kein Passwort)
 rem           und daten\kacheln (die Kartenkacheln aus daten\kacheln.txt, (c) OpenStreetMap contributors)
 rem Gelesen wird nur: Was nicht SELECT, WITH oder das Abholen von DBMS_OUTPUT ist, erreicht die Datenbank nicht.
+rem Einzige Ausnahme sind die Ausfuehrungsplaene im dritten Lauf, siehe mitschnitt_staffel3.cmd.
 rem Gesucht wird das JDK so: %JDK%, %JAVA_HOME%, NetBeans-Plattform JDK_21, Suchpfad, %ProgramFiles%.
 setlocal EnableExtensions
 for %%i in ("%~dp0..\..") do set "PROJ=%%~fi"
@@ -16,6 +18,8 @@ set "ZIEL=%DATEN%\mitschnitt.jsonl"
 set "DAUER=etwa fuenf Minuten"
 if "%~1"=="staffel2" set "ZIEL=%DATEN%\mitschnitt_staffel2.jsonl"
 if "%~1"=="staffel2" set "DAUER=wenige Minuten, die meiste Zeit fuer die Kartenkacheln"
+if "%~1"=="staffel3" set "ZIEL=%DATEN%\mitschnitt_staffel3.jsonl"
+if "%~1"=="staffel3" set "DAUER=fuenf bis zehn Minuten; unterwegs verbindet es sich auch mit ORADEV_MON"
 cd /d "%PROJ%"
 
 call :jdk

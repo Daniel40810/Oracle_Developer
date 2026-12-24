@@ -1,0 +1,65 @@
+KENNUNG: E08
+TITEL: Berichte und Claude-Info
+REIHE: Oracle_Developer - Erklärvideos
+STAFFEL: 3 - Vertiefen
+DATEI: e08_oracledev_berichte.mp4
+DATEI_OHNE_STIMME: e08_oracledev_berichte_ohne_stimme.mp4
+DAUER: 1:07
+DAUER_S: 66.7
+FORMAT: MP4, H.264 und AAC, 1920 x 1080, 30 Bilder/s
+SPRACHE: de
+STAND: Oracle_Developer, Dezember 2026
+ERSTELLT: 2026-12-24
+SCHLAGWORTE: Bericht, PDF, HTML, Excel, Ausgabe exportieren, Claude-Info, Claude, Markdown, Schema, Steckbrief, Beispielzeilen, GRANT-Skript, DBMS_METADATA
+
+== KURZBESCHREIBUNG ==
+Das Video macht aus einem Skriptlauf einen Bericht im PDF. Danach entsteht die Claude-Info: ein Steckbrief des ganzen Schemas,
+als PDF zum Ansehen und als Textdatei, die man Claude mitgibt.
+
+== KAPITEL ==
+0:00  Vorspann
+0:08  Bericht
+0:25  Steckbrief
+0:46  Was darin steht
+0:56  Kurz gemerkt
+
+== SCHRITTE ==
+1. Mit F5 das Skript ausführen. Die Ergebnisse stehen im Bereich „Ausgabe“.
+2. Mit Strg+P den Dialog „Ausgabe exportieren“ öffnen, einen Titel eintragen und das Format wählen: PDF, HTML oder Excel.
+3. „Exportieren“ schreibt den Bericht: je Anweisung das SQL und ihr Ergebnis, am Ende eine Zusammenfassung.
+4. Die Verbindung mit der rechten Maustaste anklicken und „Claude-Info …“ wählen.
+5. Projekt und Ziel eintragen. Beides steht in der Claude-Info ganz oben.
+6. „Beispielzeilen lesen“ nur anhaken, wenn Claude auch Daten sehen soll. Ohne Haken liest das Programm nur das Data Dictionary.
+7. „Erstellen“ schreibt zwei Dateien gleichen Namens: das PDF und eine Markdown-Datei. Die Markdown-Datei ist für Claude gedacht.
+8. Sagen die Hinweise, dass Rechte fehlen, hilft im selben Menü „GRANT-Skript …“: Es stellt sie als Skript zusammen.
+
+== TASTEN ==
+F5          Skript ausführen
+Strg+P      Ausgabe exportieren
+Strg+Alt+P  Worksheet exportieren
+
+== GESPROCHENER TEXT ==
+0:01  Aus einem Lauf wird ein Bericht. Aus einem ganzen Schema wird ein Steckbrief, und Claude kann ihn lesen.
+0:07  Hier warten drei Abfragen in einem Skript. F5 führt sie aus.
+0:12  Strg+P macht aus der Ausgabe einen Bericht. Er braucht nur einen Titel.
+0:18  Darin steht zu jeder Anweisung ihr Ergebnis, und am Ende folgt eine Zusammenfassung.
+0:25  Soll Claude dein Schema kennen, hilft der Steckbrief. Du findest ihn im Menü der Verbindung.
+0:31  Schreib dazu, worum es geht. Das steht dann ganz oben.
+0:35  Zeilen aus deinen Tabellen kommen nur hinein, wenn du die Beispielzeilen anhakst.
+0:40  Es entstehen zwei Dateien: Das PDF ist zum Ansehen, die Textdatei soll Claude bekommen.
+0:46  Ganz vorn stehen Hinweise. Hier fehlen zum Beispiel zwei Rechte.
+0:51  Dahinter kommt jede Tabelle mit ihren Spalten, Schlüsseln und Indizes.
+0:57  Viel Freude mit den Berichten! Im nächsten Video schauen wir der Datenbank bei der Arbeit zu.
+
+== SIEHE AUCH ==
+E04 Das Worksheet
+E09 Plan-Graph und Cockpit
+
+== NACHWEISE ==
+Bilder: Oracle_Developer, Stand Dezember 2026; die Antworten der Datenbank sind ein Mitschnitt aus dem Schema CTX_DEMO
+(Oracle Database 21c). Die Angaben zu den Leuchttürmen sind Beispieldaten.
+Die Definitionen der Tabellen im Anhang der Claude-Info stammen aus dem ersten Mitschnitt und sind für den Film in die Form
+gebracht, in der das Programm sie sonst selbst holt; die Definitionen der Indizes sind aus dem Data Dictionary zusammengesetzt.
+Musik: G. Verdi, La Traviata, „Amami, Alfredo“ (1853). Noten: Mutopia Project (Mutopia-2008/04/21-1401, Satz Alberto
+Corella), CC0 1.0; für diese Videos neu besetzt und mit FluidSynth und MuseScore_General eingespielt.
+Stimme: Piper, deutsche Stimme „Thorsten“ (CC0). Computerstimme.

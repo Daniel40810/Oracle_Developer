@@ -116,8 +116,9 @@ public final class VectorPlan {
             if (p.convert) {
                 p.converter = VectorGdal.converter(setup);
                 if (p.converter == null && p.blocker == null) {
-                    p.blocker = "Dieses Format braucht GDAL zum Umwandeln, und es ist keine Installation gefunden. "
-                            + "Ohne GDAL lädt das Programm nur GeoJSON";
+                    p.blocker = setup != null && !setup.isScanned() ? "Suche GDAL …"
+                            : "Dieses Format braucht GDAL zum Umwandeln, und es ist keine Installation gefunden. "
+                                    + "Ohne GDAL lädt das Programm nur GeoJSON";
                 }
                 if (p.converter != null) {
                     p.steps.add(new Step(Step.Kind.GDAL, "Datei nach GeoJSON umwandeln (" + p.converter.label() + ")",

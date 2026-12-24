@@ -1,0 +1,12 @@
+[
+ ["s00", "Eine Tabelle geht als Datei für Karten auf Reisen, und ein Satellitenbild landet auf der Karte.", "Eine Tabelle geht als Datei für Karten auf Reisen, und ein Satellitenbild landet auf der Karte."],
+ ["s10", "Für Kartendateien gibt es das Werkzeug Vektor. Unter Export wählst du die Tabelle und das Format.", "Für Kartendateien gibt es das Werkzeug „Vektor“. Unter „Export“ wählst du die Tabelle und das Format."],
+ ["s11", "Rechts steht, was geschehen wird. Ein Klick, und zweiundvierzig Orte sind in der Datei.", "Rechts steht, was geschehen wird. Ein Klick, und 42 Orte sind in der Datei."],
+ ["s20", "Umgekehrt hilft der Import. Das Programm liest die Datei und erkennt Felder und Koordinaten.", "Umgekehrt hilft der „Import“. Das Programm liest die Datei und erkennt Felder und Koordinaten."],
+ ["s21", "Datei ansehen legt sie auf die Karte, noch bevor etwas in der Datenbank steht.", "„Datei ansehen“ legt sie auf die Karte, noch bevor etwas in der Datenbank steht."],
+ ["s22", "Soll sie hinein, schreibt das Programm das Skript für die Tabelle und lädt danach die Zeilen.", "Soll sie hinein, schreibt das Programm das Skript für die Tabelle und lädt danach die Zeilen."],
+ ["s30", "Bilder öffnet das Werkzeug Raster. Hier ist es eine Aufnahme vom Mount Everest.", "Bilder öffnet das Werkzeug „Raster“. Hier ist es eine Aufnahme vom Mount Everest."],
+ ["s31", "Sie hat ein anderes Koordinatensystem als die Karte. Das Programm rechnet sie um.", "Sie hat ein anderes Koordinatensystem als die Karte. Das Programm rechnet sie um."],
+ ["s32", "Mit dem Mausrad gehst du auf Abstand. So siehst du, wo das Bild liegt.", "Mit dem Mausrad gehst du auf Abstand. So siehst du, wo das Bild liegt."],
+ ["s90", "Das war die ganze Reihe. Viel Erfolg mit deinen eigenen Daten!", "Das war die ganze Reihe. Viel Erfolg mit deinen eigenen Daten!"]
+]

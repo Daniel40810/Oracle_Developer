@@ -3,8 +3,8 @@
 # Danach: export FILM_MODELLE=MODELLORDNER; Bildschirme mit  Xvfb :8 -screen 0 3072x1728x24 &
 set -e
 M=${1:-$HOME/film-modelle}; mkdir -p "$M"
-command -v Xvfb >/dev/null && command -v fluidsynth >/dev/null && command -v ffmpeg >/dev/null && fc-list | grep -qi 'Inter' && [ -f /usr/share/sounds/sf3/MuseScore_General_Full.sf3 ] ||
-  { apt-get update -q; apt-get install -y -q xvfb ffmpeg fluidsynth musescore-general-soundfont fonts-inter poppler-utils openjdk-21-jdk; }
+command -v Xvfb >/dev/null && command -v fluidsynth >/dev/null && command -v ffmpeg >/dev/null && command -v gdalinfo >/dev/null && fc-list | grep -qi 'Inter' && [ -f /usr/share/sounds/sf3/MuseScore_General_Full.sf3 ] ||
+  { apt-get update -q; apt-get install -y -q xvfb ffmpeg fluidsynth musescore-general-soundfont fonts-inter poppler-utils gdal-bin openjdk-21-jdk; }
 python3 -c "import cv2,cairocffi,soundfile,mido,sherpa_onnx,numpy" 2>/dev/null || pip install --break-system-packages -q opencv-python-headless cairocffi soundfile mido sherpa-onnx numpy
 python3 -c "import piper_tts" 2>/dev/null || python3 -c "import piper" 2>/dev/null || pip install --break-system-packages -q piper-tts
 S=https://github.com/k2-fsa/sherpa-onnx/releases/download
