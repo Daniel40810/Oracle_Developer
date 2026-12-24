@@ -14,6 +14,7 @@ import com.dan.fstyle.FFontRole;
 import com.dan.fstyle.FTheme;
 import com.dan.ftextarea.FScrollPane;
 import com.dan.ftextfield.FTextfield;
+import com.dan.oradev.raster.NoteLabel;
 import com.dan.oradev.report.ExportDialog;
 import com.dan.oradev.report.ReportBuilder;
 import com.dan.steuerhaus.thema.Faerber;
@@ -104,7 +105,7 @@ public final class ClaudeInfoDialog {
     private final FCheckBox changesBox = new FCheckBox("Nur Änderungen (Kurzfassung für ein laufendes Projekt)");
     private final String schema;
     /** Höhe, in der alle Felder Platz haben und „Auftrag / Ziel“ mehrere Zeilen zeigt. */
-    private static final int HEIGHT = 780;
+    private static final int HEIGHT = 794;
     /** Eintrag „ohne Vergleich“. */
     public static final String WITHOUT = "ohne Vergleich";
     /** Eintrag, wenn es keinen früheren Schnappschuss gibt. */
@@ -112,7 +113,8 @@ public final class ClaudeInfoDialog {
     private final FTextfield dirField = new FTextfield();
     private final FTextfield nameField = new FTextfield();
     private final FButton browse = new FButton("…");
-    private final FLabel estimate = new FLabel(" ");
+    /** Mit vielen Tabellen ist die Zeile breiter als der Dialog: Sie bricht um. */
+    private final NoteLabel estimate = new NoteLabel(2).strong();
     private final FLabel message = new FLabel(" ");
     private final FButton create = new FButton("Erstellen");
     private final FButton cancel = new FButton("Abbrechen");
@@ -175,8 +177,6 @@ public final class ClaudeInfoDialog {
         FLabel hint = new FLabel("<html>" + escape(intro) + "</html>");
         hint.setFont(th.getFont(FFontRole.CAPTION));
         hint.setForeground(th.getTextMuted());
-        estimate.setFont(th.getFont(FFontRole.CAPTION));
-        estimate.setForeground(th.getText());
         message.setFont(th.getFont(FFontRole.CAPTION));
         message.setForeground(new Color(0xE8A33D));
         taskArea.setFont(th.getFont(FFontRole.BODY));
@@ -251,7 +251,7 @@ public final class ClaudeInfoDialog {
         g.insets = new Insets(0, 0, 2, 0);
         form.add(changesBox, g);
         g.gridy++;
-        g.insets = new Insets(4, 2, 10, 0);
+        g.insets = new Insets(1, 0, 4, 0);
         form.add(estimate, g);
         JPanel dirRow = new JPanel(new BorderLayout(8, 0));
         dirRow.setOpaque(false);
@@ -321,9 +321,9 @@ public final class ClaudeInfoDialog {
     }
 
     private void updateEstimate() {
-        estimate.setText(changesBox.isSelected() && changesBox.isEnabled()
+        estimate.show(changesBox.isSelected() && changesBox.isEnabled()
                 ? "Umfang: nur die Änderungen – hängt davon ab, wie viel sich geändert hat"
-                : estimateText(counts, bodiesBox.isSelected(), samplesBox.isSelected()));
+                : estimateText(counts, bodiesBox.isSelected(), samplesBox.isSelected()), false);
     }
 
     /**
@@ -419,6 +419,8 @@ public final class ClaudeInfoDialog {
     public FButton getCreateButton() { return create; }
     public FButton getCancelButton() { return cancel; }
     public String getEstimate() { return estimate.getText(); }
+    /** Ob die Zeile „Umfang“ ganz zu lesen ist. */
+    public boolean isEstimateWhole() { return estimate.fits(); }
     public String getMessage() { return message.getText(); }
     public Choice getResult() { return result; }
     public FDialog getDialog() { return dialog; }

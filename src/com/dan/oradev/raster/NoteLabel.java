@@ -20,9 +20,16 @@ public final class NoteLabel extends JComponent {
     private final int lines;
     private String text = "";
     private boolean warning;
+    private boolean strong;
 
     public NoteLabel(int lines) {
         this.lines = lines;
+    }
+
+    /** In der Farbe des Textes statt gedämpft. */
+    public NoteLabel strong() {
+        strong = true;
+        return this;
     }
 
     public void show(String t, boolean warn) {
@@ -34,6 +41,34 @@ public final class NoteLabel extends JComponent {
 
     public String getText() { return text; }
     boolean isWarning() { return warning; }
+
+    /** Ob der ganze Text in die Zeilen passt; sonst endet er mit „…“. */
+    public boolean fits() {
+        FontMetrics fm = getFontMetrics(OraLook.font(FFontRole.CAPTION));
+        List<String> out = wrap(fm);
+        return fm.stringWidth(out.get(out.size() - 1)) <= avail();
+    }
+
+    private int avail() {
+        return Math.max(40, getWidth() - 20);
+    }
+
+    /** Der Text in höchstens so vielen Zeilen, wie es gibt; was übrig bleibt, steht in der letzten. */
+    private List<String> wrap(FontMetrics fm) {
+        List<String> out = new ArrayList<String>();
+        StringBuilder line = new StringBuilder();
+        for (String word : text.split(" ")) {
+            String next = line.length() == 0 ? word : line + " " + word;
+            if (line.length() > 0 && fm.stringWidth(next) > avail() && out.size() < lines - 1) {
+                out.add(line.toString());
+                line = new StringBuilder(word);
+            } else {
+                line = new StringBuilder(next);
+            }
+        }
+        out.add(line.toString());
+        return out;
+    }
 
     @Override
     public Dimension getPreferredSize() {
@@ -55,21 +90,10 @@ public final class NoteLabel extends JComponent {
             Font f = OraLook.font(FFontRole.CAPTION);
             g2.setFont(f);
             FontMetrics fm = g2.getFontMetrics();
-            g2.setColor(warning ? OraLook.warn() : OraLook.muted());
-            int avail = Math.max(40, getWidth() - 20);
-            List<String> out = new ArrayList<String>();
-            StringBuilder line = new StringBuilder();
-            for (String word : text.split(" ")) {
-                String next = line.length() == 0 ? word : line + " " + word;
-                if (line.length() > 0 && fm.stringWidth(next) > avail && out.size() < lines - 1) {
-                    out.add(line.toString());
-                    line = new StringBuilder(word);
-                } else {
-                    line = new StringBuilder(next);
-                }
-            }
-            String last = line.toString();
-            while (last.length() > 2 && fm.stringWidth(last) > avail) {
+            g2.setColor(warning ? OraLook.warn() : strong ? OraLook.text() : OraLook.muted());
+            List<String> out = wrap(fm);
+            String last = out.remove(out.size() - 1);
+            while (last.length() > 2 && fm.stringWidth(last) > avail()) {
                 last = last.substring(0, last.length() - 2) + "…";
             }
             out.add(last);

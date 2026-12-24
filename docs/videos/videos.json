@@ -543,8 +543,8 @@
       "video": {
         "datei": "e08_oracledev_berichte.mp4",
         "mime": "video/mp4",
-        "bytes": 17316527,
-        "sha256": "9bfecb9a6190d545b18b548f7025d8bf239ef153017fa0c89ab5463c537cbb91"
+        "bytes": 17358084,
+        "sha256": "e9526c196b7343d031bef821933d3106d810be75780acd42b97824ca6243c2e1"
       },
       "beschreibung": {
         "datei": "e08_oracledev_berichte.txt",
@@ -556,8 +556,8 @@
       "ohne_stimme": {
         "datei": "e08_oracledev_berichte_ohne_stimme.mp4",
         "mime": "video/mp4",
-        "bytes": 17242831,
-        "sha256": "be5fc7601bdf339bc1590877f4301f8c46ec7d32c367e3a708bca14c2825e12a"
+        "bytes": 17284388,
+        "sha256": "dd40644845e9a8f886303f709207e84f746e2b597408c6883927c9c06ce0ab09"
       }
     },
     {

@@ -461,6 +461,14 @@ public final class Phase31SmokeTest {
             check("„Auftrag / Ziel“ zeigt vier Zeilen, auf einem niedrigen Bildschirm noch zwei (" + full + " und " + low + " Punkte)",
                     full >= 4 * line && low >= 2 * line);
             empty.getDialog().dispose();
+            // so groß wie CTX_DEMO und deutlich größer: Die Zeile ist breiter als der Dialog
+            for (InfoReader.Counts big : new InfoReader.Counts[] {new InfoReader.Counts(115, 1410, 53, 329, 232, 600, 139, 640),
+                    new InfoReader.Counts(1234, 23456, 1234, 9999, 9999, 30000, 123456, 234567)}) {
+                ClaudeInfoDialog dlg2 = new ClaudeInfoDialog(null, "DEMO", true, big, start, refs);
+                taskHeight(dlg2, dlg2.getDialog().getHeight());
+                check("Der Umfang ist ganz zu lesen: " + dlg2.getEstimate(), dlg2.getEstimate().endsWith("in Bodies)") && dlg2.isEstimateWhole());
+                dlg2.getDialog().dispose();
+            }
         });
     }
 
