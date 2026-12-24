@@ -1,0 +1,15 @@
+[
+ ["s00", "Was steckt in einer Tabelle? Orrakel Developper zeigt es dir ohne eine einzige Abfrage.", "Was steckt in einer Tabelle? Oracle_Developer zeigt es dir ohne eine einzige Abfrage."],
+ ["s10", "Im Baum klappst du die Tabellen auf. Ein Doppelklick öffnet die gewünschte.", "Im Baum klappst du die Tabellen auf. Ein Doppelklick öffnet die gewünschte."],
+ ["s11", "Zuerst siehst du ihre Spalten mit Typ und Länge.", "Zuerst siehst du ihre Spalten mit Typ und Länge."],
+ ["s12", "Unter Daten stehen die Zeilen selbst, hier die einundzwanzig Leucht-Türme.", "Unter Daten stehen die Zeilen selbst, hier die einundzwanzig Leuchttürme."],
+ ["s20", "Das Profil beschreibt jede Spalte: wie viele verschiedene Werte, wie viele leere, der kleinste und der größte.", "Das Profil beschreibt jede Spalte: wie viele verschiedene Werte, wie viele leere, der kleinste und der größte."],
+ ["s21", "Bis hierhin sind das Schätzungen aus der Statistik. Genau zählen liest die Tabelle selbst.", "Bis hierhin sind das Schätzungen aus der Statistik. „Genau zählen“ liest die Tabelle selbst."],
+ ["s22", "Danach hat jede Spalte ein Bild. Gebaut wurde vor allem zwischen achtzehnhundertfünfzig und neunzehnhundertfünfzig.", "Danach hat jede Spalte ein Bild. Gebaut wurde vor allem zwischen 1850 und 1950."],
+ ["s23", "Und beim Meer liegen Ostsee und Nordsee fast gleichauf.", "Und beim Meer liegen Ostsee und Nordsee fast gleichauf."],
+ ["s30", "Das ganze Schema zeigt das Schema-Profil im Menü Ansicht.", "Das ganze Schema zeigt das Schema-Profil im Menü Ansicht."],
+ ["s31", "Jede Boje ist eine Tabelle. Je mehr Zeilen, desto tiefer liegt sie im Wasser. Eine rote hat viele leere Felder.", "Jede Boje ist eine Tabelle. Je mehr Zeilen, desto tiefer liegt sie im Wasser. Eine rote hat viele leere Felder."],
+ ["s32", "Ein Klick auf eine Boje wählt ihre Zeile in der Liste.", "Ein Klick auf eine Boje wählt ihre Zeile in der Liste."],
+ ["s33", "Und ein Doppelklick führt zurück ins Profil dieser Tabelle.", "Und ein Doppelklick führt zurück ins Profil dieser Tabelle."],
+ ["s90", "Viel Freude beim Erkunden! Im nächsten Video geht es ins Worksheet.", "Viel Freude beim Erkunden! Im nächsten Video geht es ins Worksheet."]
+]

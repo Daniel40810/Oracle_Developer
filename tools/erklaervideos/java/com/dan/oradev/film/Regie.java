@@ -41,6 +41,7 @@ import javax.swing.AbstractButton;
 import javax.swing.JComboBox;
 import javax.swing.JList;
 import javax.swing.JRootPane;
+import javax.swing.JScrollBar;
 import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTree;
@@ -516,6 +517,44 @@ abstract class Regie {
         druecke();
         ruhe(350);
         bild(name);
+    }
+
+    /** Wie {@link #anklicken}, mit Doppelklick. */
+    protected void doppelt(String name, Rectangle r) throws Exception {
+        ort(name, r);
+        robot.mouseMove(r.x + r.width / 2, r.y + r.height / 2);
+        ruhe(450);
+        bild("vor_" + name);
+        for (int i = 0; i < 2; i++) {
+            robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+            robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+            ruhe(40);
+        }
+        ruhig();
+        ruhe(350);
+        bild(name);
+    }
+
+    /** Rollt weich um so viele Bildpunkte; der Zeiger steht dabei an der Stelle NAME_hier. */
+    protected void rollbalken(String name, Component ueber, JScrollBar balken, int weg, double sekunden) throws Exception {
+        Rectangle r = holen(() -> flaeche(ueber, null));
+        Rectangle hier = new Rectangle(r.x + r.width / 2, r.y + r.height / 2, 0, 0);
+        ort(name + "_hier", hier);
+        robot.mouseMove(hier.x, hier.y);
+        ruhe(300);
+        int von = holen(balken::getValue);
+        fahrt(name, sekunden, (a, b) -> edt(() -> balken.setValue(von + (int) Math.round(weg * b))));
+    }
+
+    /** Eine Reihe von Bildern im Takt des Films; {@code je} stellt vor jedem die Uhr weiter, von Sekunde zu Sekunde (etwa für Wellen). */
+    protected void lauf(String name, double sekunden, Schritt je) throws Exception {
+        int n = (int) Math.round(sekunden * TAKT);
+        reihen.put(name, 0);
+        for (int i = 0; i < n; i++) {
+            je.gehe((double) i / TAKT, (double) (i + 1) / TAKT);
+            aufnehmen(name);
+        }
+        System.out.println("Lauf " + name + ": " + n);
     }
 
     /** Schließt alle Fenster über dem Hauptfenster. */

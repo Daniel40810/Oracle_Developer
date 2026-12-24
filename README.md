@@ -904,7 +904,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 
 | Klasse | Prüft | Prüfungen |
 |---|---|---|
-| `Phase1SmokeTest` | Fenster, Dock (auch schmale Zonen: Rollpfeile im Thema, Schließen-Kreuz beim gerollten Reiter), Verbindungen | 78 |
+| `Phase1SmokeTest` | Fenster, Dock (auch schmale Zonen: Rollpfeile im Thema, Schließen-Kreuz beim gerollten Reiter), Rollbalken der Befehlspalette, Verbindungen | 79 |
 | `Phase2SmokeTest` | Worksheet, Ausführen, Ergebnis, Historie | 88 |
 | `Phase3SmokeTest` | Schemabaum, Objektansichten, Kompilieren | 73 |
 | `Phase4SmokeTest` | Geometrien, Karte, gekoppelte Auswahl | 82 |

@@ -17,6 +17,20 @@ python3 -c "import fontTools" 2>/dev/null || pip install --break-system-packages
 fc-list | grep -q 'Segoe UI' || { python3 - <<'P'
 import glob,os
 from fontTools.ttLib import TTFont
+from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.pens.cu2quPen import Cu2QuPen
+from fontTools.pens.transformPen import TransformPen
+def ergaenze(t,fett):
+    # Zeichen, die Segoe UI hat und Selawik nicht, aus Inter und DejaVu Sans
+    such=lambda n: TTFont(glob.glob('/usr/share/fonts/**/'+n,recursive=True)[0])
+    for q in(such('Inter-Bold.otf' if fett else 'Inter-Regular.otf'),such('DejaVuSans-Bold.ttf' if fett else 'DejaVuSans.ttf')):
+        g=q.getGlyphSet(); c=q.getBestCmap(); f=t['head'].unitsPerEm/q['head'].unitsPerEm
+        for z in '→○●↻≥≤✓✗─◀▶⚠':
+            if ord(z) in t.getBestCmap() or ord(z) not in c: continue
+            n='film%04X'%ord(z); stift=TTGlyphPen(None); g[c[ord(z)]].draw(TransformPen(Cu2QuPen(stift,1.,reverse_direction=q.sfntVersion=='OTTO'),(f,0,0,f,0,0)))
+            t.setGlyphOrder(t.getGlyphOrder()+[n]); b=stift.glyph(); t['glyf'].glyphs[n]=b; b.recalcBounds(t['glyf']); t['hmtx'].metrics[n]=(round(g[c[ord(z)]].width*f),getattr(b,'xMin',0))
+            for k in t['cmap'].tables:
+                if k.isUnicode(): k.cmap[ord(z)]=n
 os.makedirs('/usr/share/fonts/truetype/film',exist_ok=True)
 for datei,stil in(('selawk.ttf',''),('selawkb.ttf',' Bold')):
     t=TTFont(glob.glob('/usr/share/fonts/**/'+datei,recursive=True)[0])
@@ -24,7 +38,7 @@ for datei,stil in(('selawk.ttf',''),('selawkb.ttf',' Bold')):
         if n.nameID in(1,16): n.string='Segoe UI'
         if n.nameID==4: n.string='Segoe UI'+stil
         if n.nameID==6: n.string='SegoeUI'+stil.replace(' ','-')
-    t.save('/usr/share/fonts/truetype/film/film'+stil.strip()+'.ttf')
+    ergaenze(t,bool(stil)); t.save('/usr/share/fonts/truetype/film/film'+stil.strip()+'.ttf')
 P
   fc-cache -f; }
 echo "bereit; FILM_MODELLE=$M"

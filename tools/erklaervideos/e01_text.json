@@ -1,0 +1,13 @@
+[
+ ["s00", "Willkommen bei Orrakel Developper! Abfragen, Karten und Skripte arbeiten hier in einem Fenster.", "Willkommen bei Oracle_Developer! Abfragen, Karten und Skripte arbeiten hier in einem Fenster."],
+ ["s10", "Auf der Startseite liegt jede Verbindung als Karte. Ein Klick darauf, und du bist angemeldet.", "Auf der Startseite liegt jede Verbindung als Karte. Ein Klick darauf, und du bist angemeldet."],
+ ["s11", "Links zeigt ein Baum, was im Schema steckt: Tabellen, Indizes, Prozeduren und mehr.", "Links zeigt ein Baum, was im Schema steckt: Tabellen, Indizes, Prozeduren und mehr."],
+ ["s20", "In der Mitte schreibst du deine Abfrage. Darunter steht gleich das Ergebnis.", "In der Mitte schreibst du deine Abfrage. Darunter steht gleich das Ergebnis."],
+ ["s30", "Alles liegt auf Reitern. Zieh einen an den Rand, und ein neuer Bereich entsteht.", "Alles liegt auf Reitern. Zieh einen an den Rand, und ein neuer Bereich entsteht."],
+ ["s31", "So bleibt die Historie neben dem Ergebnis stehen.", "So bleibt die Historie neben dem Ergebnis stehen."],
+ ["s40", "Steuerung K öffnet die Befehlspalette. Jeder Befehl steht darin, viele mit ihrer Taste.", "Strg+K öffnet die Befehlspalette. Jeder Befehl steht darin, viele mit ihrer Taste."],
+ ["s41", "Ein paar Buchstaben genügen, zum Beispiel für das Thema Nautik.", "Ein paar Buchstaben genügen, zum Beispiel für das Thema Nautik."],
+ ["s42", "Die Eingabetaste, und das Programm trägt Gold auf dunklem Blau.", "Die Eingabetaste, und das Programm trägt Gold auf dunklem Blau."],
+ ["s43", "Deine Anordnung ist beim nächsten Start wieder da.", "Deine Anordnung ist beim nächsten Start wieder da."],
+ ["s90", "Viel Freude beim Entdecken! Im nächsten Video zeigt eine Abfrage drei Ansichten.", "Viel Freude beim Entdecken! Im nächsten Video zeigt eine Abfrage drei Ansichten."]
+]

@@ -1,0 +1,64 @@
+KENNUNG: E01
+TITEL: Rundgang
+REIHE: Oracle_Developer - Erklärvideos
+STAFFEL: 1 - Einstieg
+DATEI: e01_oracledev_rundgang.mp4
+DATEI_OHNE_STIMME: e01_oracledev_rundgang_ohne_stimme.mp4
+DAUER: 1:03
+DAUER_S: 63.0
+FORMAT: MP4, H.264 und AAC, 1920 x 1080, 30 Bilder/s
+SPRACHE: de
+STAND: Oracle_Developer, Dezember 2026
+ERSTELLT: 2026-12-24
+SCHLAGWORTE: Rundgang, Verbindung, Startseite, Schemabaum, Worksheet, Ergebnis, Reiter, Dock, Historie, Befehlspalette, Thema, Labor, Nautik
+
+== KURZBESCHREIBUNG ==
+Das Video zeigt den ersten Weg durch Oracle_Developer: anmelden, abfragen, die Fläche einrichten.
+Dazu die Befehlspalette, die jeden Befehl findet, und das Thema Nautik.
+
+== KAPITEL ==
+0:00  Vorspann
+0:08  Verbinden
+0:19  Arbeiten
+0:34  Befehle
+0:44  Aussehen
+0:53  Kurz gemerkt
+
+== SCHRITTE ==
+1. Auf der Startseite die Karte der Verbindung anklicken. Ist kein Passwort gemerkt, fragt das Programm danach.
+2. Links im Baum steht das Schema; eine Gruppe lädt ihren Inhalt erst beim Aufklappen.
+3. Im Worksheet eine Abfrage schreiben und mit Strg+Eingabe ausführen. Das Ergebnis erscheint darunter.
+4. Einen Reiter mit gedrückter Maustaste ziehen. Die Fläche, auf der er landet, leuchtet auf; am leeren rechten Rand entsteht ein neuer Bereich.
+5. Strg+K öffnet die Befehlspalette. Ein paar Buchstaben eingeben und mit der Eingabetaste ausführen, zum Beispiel „nautik“.
+6. Strg+T wechselt zwischen den Themen Labor und Nautik.
+
+== TASTEN ==
+Strg+Eingabe  Anweisung an der Schreibmarke ausführen
+Strg+K        Befehlspalette
+Strg+T        Thema wechseln
+F8            Historie
+
+== GESPROCHENER TEXT ==
+0:01  Willkommen bei Oracle_Developer! Abfragen, Karten und Skripte arbeiten hier in einem Fenster.
+0:08  Auf der Startseite liegt jede Verbindung als Karte. Ein Klick darauf, und du bist angemeldet.
+0:13  Links zeigt ein Baum, was im Schema steckt: Tabellen, Indizes, Prozeduren und mehr.
+0:19  In der Mitte schreibst du deine Abfrage. Darunter steht gleich das Ergebnis.
+0:26  Alles liegt auf Reitern. Zieh einen an den Rand, und ein neuer Bereich entsteht.
+0:31  So bleibt die Historie neben dem Ergebnis stehen.
+0:34  Strg+K öffnet die Befehlspalette. Jeder Befehl steht darin, viele mit ihrer Taste.
+0:40  Ein paar Buchstaben genügen, zum Beispiel für das Thema Nautik.
+0:44  Die Eingabetaste, und das Programm trägt Gold auf dunklem Blau.
+0:48  Deine Anordnung ist beim nächsten Start wieder da.
+0:54  Viel Freude beim Entdecken! Im nächsten Video zeigt eine Abfrage drei Ansichten.
+
+== SIEHE AUCH ==
+E02 Eine Abfrage, drei Ansichten
+E03 Tabellen verstehen
+E04 Das Worksheet
+
+== NACHWEISE ==
+Bilder: Oracle_Developer, Stand Dezember 2026; die Antworten der Datenbank sind ein Mitschnitt aus dem Schema CTX_DEMO
+(Oracle Database 21c). Die Angaben zu den Leuchttürmen sind Beispieldaten.
+Musik: G. Verdi, La Traviata, „Amami, Alfredo“ (1853). Noten: Mutopia Project (Mutopia-2008/04/21-1401, Satz Alberto
+Corella), CC0 1.0; für diese Videos neu besetzt und mit FluidSynth und MuseScore_General eingespielt.
+Stimme: Piper, deutsche Stimme „Thorsten“ (CC0). Computerstimme.

@@ -22,6 +22,7 @@ import com.dan.ficons.custom.FIconCustomStop;
 import com.dan.ficons.custom.FIconCustomUndo;
 import com.dan.ficons.custom.FIconCustomUnplug;
 import com.dan.foptionpane.FOptionPane;
+import com.dan.fscrollpane.FScrollBarUI;
 import com.dan.fscrollpane.FScrollPane;
 import com.dan.ftoast.FToast;
 import com.dan.oradev.conn.ConnectionDialog;
@@ -101,6 +102,8 @@ import com.dan.steuerhaus.ui.Menueleiste;
 import com.dan.steuerhaus.ui.Tasten;
 
 import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.Container;
 import java.awt.Dialog;
 import java.awt.Dimension;
 import java.awt.GraphicsEnvironment;
@@ -123,6 +126,7 @@ import javax.swing.AbstractAction;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
+import javax.swing.JScrollBar;
 import javax.swing.KeyStroke;
 
 /**
@@ -1727,6 +1731,7 @@ public final class MainWindow implements ConnectionsView.Actions {
         // Tasten und Palette brauchen einen Bildschirm; ohne (reine Prüfläufe) bleiben sie weg.
         if (!GraphicsEnvironment.isHeadless()) {
             palette = new Befehlspalette(frame, befehle);
+            tintScrollBars(palette);
             tasten = Tasten.anmelden(befehle);
         }
         // F9 führt wie im SQL Developer ebenfalls die Anweisung aus.
@@ -1905,9 +1910,27 @@ public final class MainWindow implements ConnectionsView.Actions {
             menu.bauen();
         }
         Faerber.faerbe(frame.getRootPane());
+        if (palette != null) {
+            tintScrollBars(palette);
+        }
         startScroll.setBodyColor(OraLook.bg());
         status.setThemeName(t.name);
         frame.repaint();
+    }
+
+    /** Gibt gewöhnlichen Rollbalken das Aussehen der übrigen; Swing malt sie hell, die Befehlspalette bringt so einen mit. */
+    private static void tintScrollBars(Container c) {
+        for (Component child : c.getComponents()) {
+            if (child instanceof JScrollBar) {
+                JScrollBar bar = (JScrollBar) child;
+                boolean upright = bar.getOrientation() == JScrollBar.VERTICAL;
+                bar.setUI(new FScrollBarUI(OraLook.primary()));
+                bar.setBackground(OraLook.surface());
+                bar.setPreferredSize(upright ? new Dimension(10, 0) : new Dimension(0, 10));
+            } else if (child instanceof Container) {
+                tintScrollBars((Container) child);
+            }
+        }
     }
 
     private void refreshProfiles() {

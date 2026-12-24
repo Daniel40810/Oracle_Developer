@@ -13,7 +13,9 @@ Baut die Videos in `docs/videos/`. Nichts davon gehört zum Programm; `build.xml
 
 | Folge | Name | Dauer |
 |---|---|---|
+| E01 Rundgang | `e01_oracledev_rundgang` | 1:03 |
 | E02 Eine Abfrage, drei Ansichten | `e02_oracledev_ansichten` | 1:14 |
+| E03 Tabellen verstehen | `e03_oracledev_tabellen` | 1:15 |
 
 `stand.py e02 12.5` malt ein einzelnes Bild. Einen Abschnitt neu: `bauen.py e02 NAME 4`. Was die Drehbücher teilen, steht in `helfer.py`.
 
@@ -33,10 +35,11 @@ Beim Filmen antwortet `Abspieler.java` aus dieser Datei. Fehlt dort eine Antwort
 
 **Die Regie** (`Regie.java`) startet das Programm mit leeren Einstellungen und bedient es mit Maus und Tastatur. Ein Dreh dauert
 ein bis zwei Minuten und schreibt nebenbei `kacheln.txt`: die Liste der Kacheln, die dabei zu sehen waren.
+In E03 beginnt das Programm mit einem höheren mittleren Bereich, und die Wellen des Bojenfelds laufen im Takt des Films.
 
 **Umgebung:** `einrichten.sh` holt alles Nötige unter Ubuntu: JDK 21, Xvfb (`-screen 0 3072x1728x24`, Oberfläche mit
 `uiScale=2`), ffmpeg, fluidsynth, die Schriften Inter und Selawik, die Python-Bibliotheken und im Ordner `FILM_MODELLE` die Stimme
-und die Spracherkennung. Das Programm malt mit Segoe UI; unter Ubuntu vertritt sie die maßgleiche Selawik unter diesem Namen.
+und die Spracherkennung. Das Programm malt mit Segoe UI; unter Ubuntu vertritt sie die maßgleiche Selawik unter diesem Namen, ergänzt um Zeichen wie ≥ und →, die ihr fehlen.
 Name der App, Musik und Klasse stehen in `reihe.json`.
 
 **Rechte**

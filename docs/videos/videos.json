@@ -4,6 +4,78 @@
   "hinweis": "Je Video eine MP4 und eine Textdatei gleichen Namens (UTF-8 ohne BOM, LF).",
   "videos": [
     {
+      "id": "E01",
+      "titel": "Rundgang",
+      "staffel": "1 - Einstieg",
+      "dauer_ms": 63033,
+      "breite": 1920,
+      "hoehe": 1080,
+      "bildrate": 30,
+      "sprache": "de",
+      "stand": "Oracle_Developer, Dezember 2026",
+      "erstellt": "2026-12-24",
+      "schlagworte": [
+        "Rundgang",
+        "Verbindung",
+        "Startseite",
+        "Schemabaum",
+        "Worksheet",
+        "Ergebnis",
+        "Reiter",
+        "Dock",
+        "Historie",
+        "Befehlspalette",
+        "Thema",
+        "Labor",
+        "Nautik"
+      ],
+      "kapitel": [
+        {
+          "ab_ms": 0,
+          "titel": "Vorspann"
+        },
+        {
+          "ab_ms": 8205,
+          "titel": "Verbinden"
+        },
+        {
+          "ab_ms": 19885,
+          "titel": "Arbeiten"
+        },
+        {
+          "ab_ms": 34909,
+          "titel": "Befehle"
+        },
+        {
+          "ab_ms": 44578,
+          "titel": "Aussehen"
+        },
+        {
+          "ab_ms": 53081,
+          "titel": "Kurz gemerkt"
+        }
+      ],
+      "video": {
+        "datei": "e01_oracledev_rundgang.mp4",
+        "mime": "video/mp4",
+        "bytes": 9863040,
+        "sha256": "dfbc75fec844383b061ef40235f501e39505e534f5523aea3b7edc95a2e7bfdc"
+      },
+      "beschreibung": {
+        "datei": "e01_oracledev_rundgang.txt",
+        "mime": "text/plain",
+        "zeichensatz": "UTF-8",
+        "bytes": 3102,
+        "sha256": "7f3fabaee9b61062366c7c11464923f5e5702417781e5ed15a54c94c921de9a3"
+      },
+      "ohne_stimme": {
+        "datei": "e01_oracledev_rundgang_ohne_stimme.mp4",
+        "mime": "video/mp4",
+        "bytes": 9789766,
+        "sha256": "031717e597626827baa1c8438760f8d51bb44cb90b2598ea7533d5a3c3dd05f8"
+      }
+    },
+    {
       "id": "E02",
       "titel": "Eine Abfrage, drei Ansichten",
       "staffel": "1 - Einstieg",
@@ -71,6 +143,74 @@
         "mime": "video/mp4",
         "bytes": 18014992,
         "sha256": "8538aed47c4755d5c0d7ca0fc6ebeae119b46b916b7a4e95ddcdb422ba0a5fac"
+      }
+    },
+    {
+      "id": "E03",
+      "titel": "Tabellen verstehen",
+      "staffel": "1 - Einstieg",
+      "dauer_ms": 75000,
+      "breite": 1920,
+      "hoehe": 1080,
+      "bildrate": 30,
+      "sprache": "de",
+      "stand": "Oracle_Developer, Dezember 2026",
+      "erstellt": "2026-12-24",
+      "schlagworte": [
+        "Tabelle",
+        "Schemabaum",
+        "Objektansicht",
+        "Spalten",
+        "Daten",
+        "Profil",
+        "Spaltenprofil",
+        "Statistik",
+        "Histogramm",
+        "NULL",
+        "Schema-Profil",
+        "Bojenfeld",
+        "DBMS_STATS"
+      ],
+      "kapitel": [
+        {
+          "ab_ms": 0,
+          "titel": "Vorspann"
+        },
+        {
+          "ab_ms": 7748,
+          "titel": "Öffnen"
+        },
+        {
+          "ab_ms": 21987,
+          "titel": "Profil"
+        },
+        {
+          "ab_ms": 45280,
+          "titel": "Überblick"
+        },
+        {
+          "ab_ms": 66075,
+          "titel": "Kurz gemerkt"
+        }
+      ],
+      "video": {
+        "datei": "e03_oracledev_tabellen.mp4",
+        "mime": "video/mp4",
+        "bytes": 16276635,
+        "sha256": "921e9b7ad697ab8a7cf3b516eec52d876ab0690c62f4a50b2c7a4c77ab8e25a5"
+      },
+      "beschreibung": {
+        "datei": "e03_oracledev_tabellen.txt",
+        "mime": "text/plain",
+        "zeichensatz": "UTF-8",
+        "bytes": 3517,
+        "sha256": "936389baa8a63b4df747169e7a7416e65bbda57bde4784f30b7b694415b81b5e"
+      },
+      "ohne_stimme": {
+        "datei": "e03_oracledev_tabellen_ohne_stimme.mp4",
+        "mime": "video/mp4",
+        "bytes": 16183252,
+        "sha256": "f9617bcb137e554e35b8a6aaad0852cf8d8f6ff5ffb918c140da8d08e30df96f"
       }
     }
   ]

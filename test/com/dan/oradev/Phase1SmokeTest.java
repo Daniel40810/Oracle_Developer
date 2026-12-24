@@ -619,6 +619,23 @@ public final class Phase1SmokeTest {
         check("Das Schließen-Kreuz rollt mit seinem Reiter mit: " + bright, bright > 8);
     }
 
+    /** Swing malt Rollbalken hell; die der Befehlspalette folgen dem Thema. */
+    private static boolean darkPaletteBars() {
+        int dark = 0;
+        for (java.awt.Window w : java.awt.Window.getWindows()) {
+            javax.swing.JScrollPane pane = w instanceof com.dan.steuerhaus.ui.Befehlspalette ? find(w, javax.swing.JScrollPane.class) : null;
+            if (pane != null) {
+                java.awt.Color c = pane.getVerticalScrollBar().getBackground();
+                if (Math.max(c.getRed(), Math.max(c.getGreen(), c.getBlue())) > 90
+                        || !(pane.getVerticalScrollBar().getUI() instanceof com.dan.fscrollpane.FScrollBarUI)) {
+                    return false;
+                }
+                dark++;
+            }
+        }
+        return dark > 0;
+    }
+
     private static void layoutDeep(Container c) {
         c.doLayout();
         for (Component child : c.getComponents()) {
@@ -764,6 +781,7 @@ public final class Phase1SmokeTest {
         check("Keine Taste ist doppelt vergeben: " + w.getBefehle().tastenFehler(), w.getBefehle().tastenFehler().isEmpty());
         w.getBefehle().finde("view.theme").ausfuehren();
         check("Themen-Befehl schaltet auf Nautik", Thema.aktuell() == Thema.NAUTIK);
+        check("Die Rollbalken der Befehlspalette sind dunkel wie das Thema", darkPaletteBars());
         w.getDock().removeView(MainWindow.VIEW_LOG);
         w.getBefehle().finde("view.log").ausfuehren();
         check("Ansicht-Befehl öffnet das Protokoll wieder", w.getDock().isOpen(MainWindow.VIEW_LOG));

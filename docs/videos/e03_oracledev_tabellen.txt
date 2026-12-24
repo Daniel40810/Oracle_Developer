@@ -1,0 +1,64 @@
+KENNUNG: E03
+TITEL: Tabellen verstehen
+REIHE: Oracle_Developer - Erklärvideos
+STAFFEL: 1 - Einstieg
+DATEI: e03_oracledev_tabellen.mp4
+DATEI_OHNE_STIMME: e03_oracledev_tabellen_ohne_stimme.mp4
+DAUER: 1:15
+DAUER_S: 75.0
+FORMAT: MP4, H.264 und AAC, 1920 x 1080, 30 Bilder/s
+SPRACHE: de
+STAND: Oracle_Developer, Dezember 2026
+ERSTELLT: 2026-12-24
+SCHLAGWORTE: Tabelle, Schemabaum, Objektansicht, Spalten, Daten, Profil, Spaltenprofil, Statistik, Histogramm, NULL, Schema-Profil, Bojenfeld, DBMS_STATS
+
+== KURZBESCHREIBUNG ==
+Das Video öffnet eine Tabelle aus dem Baum und liest aus ihrem Profil, was in den Spalten steckt.
+Danach zeigt das Schema-Profil alle Tabellen auf einmal, als Bojen auf dem Meer und als Liste.
+
+== KAPITEL ==
+0:00  Vorspann
+0:07  Öffnen
+0:21  Profil
+0:45  Überblick
+1:06  Kurz gemerkt
+
+== SCHRITTE ==
+1. Im Baum „Tabellen“ mit einem Doppelklick aufklappen und eine Tabelle mit einem Doppelklick öffnen, hier LEUCHTTURM.
+2. „Spalten“ nennt Namen, Typ und Länge, „Daten“ zeigt die Zeilen.
+3. „Profil“ wählen: je Spalte die Zahl verschiedener Werte, der Anteil NULL, der kleinste und der größte Wert. Diese Angaben kommen aus der Optimizer-Statistik.
+4. „Genau zählen“ liest die Tabelle selbst und ersetzt die Schätzungen.
+5. Eine Spalte anklicken: Darunter erscheint ihr Bild, bei Zahlen ein Histogramm, bei wenigen Werten die häufigsten.
+6. Im Menü Ansicht „Schema-Profil“ wählen. Jede Boje ist eine Tabelle: Der Tiefgang zeigt die Zeilen, die Farbe den Anteil leerer Felder, das Licht den Stand der Statistik.
+7. Eine Boje anklicken wählt ihre Zeile in der Liste; ein Doppelklick auf die Zeile öffnet das Profil dieser Tabelle.
+
+== TASTEN ==
+Doppelklick  Tabelle im Baum öffnen, Profil aus der Liste öffnen
+Strg+K       Befehlspalette, dort „Schema-Profil“ eingeben
+
+== GESPROCHENER TEXT ==
+0:01  Was steckt in einer Tabelle? Oracle_Developer zeigt es dir ohne eine einzige Abfrage.
+0:07  Im Baum klappst du die Tabellen auf. Ein Doppelklick öffnet die gewünschte.
+0:13  Zuerst siehst du ihre Spalten mit Typ und Länge.
+0:17  Unter Daten stehen die Zeilen selbst, hier die einundzwanzig Leuchttürme.
+0:21  Das Profil beschreibt jede Spalte: wie viele verschiedene Werte, wie viele leere, der kleinste und der größte.
+0:28  Bis hierhin sind das Schätzungen aus der Statistik. „Genau zählen“ liest die Tabelle selbst.
+0:33  Danach hat jede Spalte ein Bild. Gebaut wurde vor allem zwischen 1850 und 1950.
+0:41  Und beim Meer liegen Ostsee und Nordsee fast gleichauf.
+0:45  Das ganze Schema zeigt das Schema-Profil im Menü Ansicht.
+0:49  Jede Boje ist eine Tabelle. Je mehr Zeilen, desto tiefer liegt sie im Wasser. Eine rote hat viele leere Felder.
+0:56  Ein Klick auf eine Boje wählt ihre Zeile in der Liste.
+1:01  Und ein Doppelklick führt zurück ins Profil dieser Tabelle.
+1:07  Viel Freude beim Erkunden! Im nächsten Video geht es ins Worksheet.
+
+== SIEHE AUCH ==
+E01 Rundgang
+E02 Eine Abfrage, drei Ansichten
+E04 Das Worksheet
+
+== NACHWEISE ==
+Bilder: Oracle_Developer, Stand Dezember 2026; die Antworten der Datenbank sind ein Mitschnitt aus dem Schema CTX_DEMO
+(Oracle Database 21c). Die Angaben zu den Leuchttürmen sind Beispieldaten.
+Musik: G. Verdi, La Traviata, „Amami, Alfredo“ (1853). Noten: Mutopia Project (Mutopia-2008/04/21-1401, Satz Alberto
+Corella), CC0 1.0; für diese Videos neu besetzt und mit FluidSynth und MuseScore_General eingespielt.
+Stimme: Piper, deutsche Stimme „Thorsten“ (CC0). Computerstimme.
