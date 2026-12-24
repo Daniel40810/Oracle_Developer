@@ -229,7 +229,7 @@ ein Doppelklick (oder Enter, oder „Profil der Tabelle") öffnet.
 Enthält ein Ergebnis eine Spalte vom Typ `SDO_GEOMETRY`, legt F7 es als Ebene auf die Karte. Jede Abfrage wird eine
 eigene Ebene mit eigener Farbe.
 
-- Eine Zeile im Ergebnis wählt ihre Geometrie auf der Karte und umgekehrt.
+- Eine Zeile im Ergebnis wählt ihre Geometrie auf der Karte und umgekehrt; die Statuszeile nennt die auf der Karte gewählte Zeile.
 - Verschieben, Zoomen, „Alles zeigen", „Zur Auswahl", Messen von Strecken (Strg+M).
 - Punkte, Linien, Flächen mit Löchern, Rechtecke, Kreise und Bögen werden gelesen, ohne Oracle-Bibliotheken auf
   dem Klassenpfad.
@@ -904,7 +904,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 
 | Klasse | Prüft | Prüfungen |
 |---|---|---|
-| `Phase1SmokeTest` | Fenster, Dock, Verbindungen | 75 |
+| `Phase1SmokeTest` | Fenster, Dock (auch schmale Zonen: Rollpfeile im Thema, Schließen-Kreuz beim gerollten Reiter), Verbindungen | 78 |
 | `Phase2SmokeTest` | Worksheet, Ausführen, Ergebnis, Historie | 88 |
 | `Phase3SmokeTest` | Schemabaum, Objektansichten, Kompilieren | 73 |
 | `Phase4SmokeTest` | Geometrien, Karte, gekoppelte Auswahl | 82 |
@@ -915,7 +915,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase9SmokeTest` | Zellen lesen, Darstellung, GeoRaster und Datei als Quelle, Rasterebene, Karte, Kopplung ans Grid | 127 |
 | `Phase10SmokeTest` | Geometrien für Oracle, GeoJSON lesen, Felder und Spalten, Datei-Auskunft, Plan, Import auf beiden Wegen, Datei ansehen, Werkzeugkasten Vektor | 106 |
 | `Phase11SmokeTest` | Höhen im Geometrie-Leser, GeoJSON und CSV schreiben, Formate, Quellen, Plan, Export aus Abfrage und Speicher, Abschnitt Export | 88 |
-| `Phase12SmokeTest` | Vorschlag aus den Spalten, Rechenkern, die verdichtende Abfrage, Speicher oder Datenbank, Auswahl und Klick in den FStyle-Diagrammen, Diagramm-Ansicht, Kopplung an Grid und Karte | 70 |
+| `Phase12SmokeTest` | Vorschlag aus den Spalten, Rechenkern, die verdichtende Abfrage, Speicher oder Datenbank, Auswahl und Klick in den FStyle-Diagrammen, Diagramm-Ansicht, Kopplung an Grid und Karte, Statuszeile nennt die jüngste Auswahl | 75 |
 | `Phase13SmokeTest` | FScatterChart und FHistogram, Balken und Kurve unter null, Streuung und Histogramm im Rechenkern, die zählende Abfrage, Speicher oder Datenbank, beide Arten in der Diagramm-Ansicht, Diagramm als Bild | 73 |
 | `Phase14SmokeTest` | Auswahl und Klick in FRadarChart, FGravityBubbleChart, FDataTerrain und FPhongScatter3D, „Aufteilen" im Rechenkern, die Abfrage mit zwei Schlüsseln, Speicher oder Datenbank, Radar, Blasen, Gelände und Raum in der Diagramm-Ansicht | 58 |
 | `Phase15SmokeTest` | Auswahl, Klick und Test-Haken in FTubeRack, FDepthSounder, FIcebergChart und FNetworkGraph, ganzzahlige Achse in FBarChart; Verlauf, Eisberg-Abfrage, die sechs Bilder des Cockpits mit Kopplung ans Grid, Einklappen und Merken, eigene Sicht ohne DBA-Rechte | 69 |

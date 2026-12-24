@@ -1,0 +1,68 @@
+KENNUNG: E02
+TITEL: Eine Abfrage, drei Ansichten
+REIHE: Oracle_Developer - Erklärvideos
+STAFFEL: 1 - Einstieg
+DATEI: e02_oracledev_ansichten.mp4
+DATEI_OHNE_STIMME: e02_oracledev_ansichten_ohne_stimme.mp4
+DAUER: 1:14
+DAUER_S: 73.7
+FORMAT: MP4, H.264 und AAC, 1920 x 1080, 30 Bilder/s
+SPRACHE: de
+STAND: Oracle_Developer, Dezember 2026
+ERSTELLT: 2026-12-24
+SCHLAGWORTE: Worksheet, SELECT, Ergebnis, Datenbalken, Diagramm, Karte, SDO_GEOMETRY, OpenStreetMap, Dock, Auswahl, Leuchtturm
+
+== KURZBESCHREIBUNG ==
+Das Video führt eine Abfrage aus und zeigt ihr Ergebnis nebeneinander als Tabelle, als Diagramm und auf der Karte.
+Ein Klick in einer der drei Ansichten wählt dieselbe Zeile auch in den beiden anderen.
+
+== KAPITEL ==
+0:00  Vorspann
+0:09  Abfragen
+0:23  Diagramm
+0:35  Karte
+0:45  Zusammenspiel
+1:04  Kurz gemerkt
+
+== SCHRITTE ==
+1. Im Worksheet eine Abfrage schreiben, die einen Namen, eine Zahl und eine Spalte vom Typ SDO_GEOMETRY liefert.
+2. Mit Strg+Eingabe ausführen. Das Ergebnis erscheint unten; Balken in den Zahlenspalten zeigen die Größe der Werte.
+3. F6 drücken: Das Ergebnis erscheint als Diagramm. Die Art und die Spalten schlägt das Programm vor, beides lässt sich ändern.
+4. Den Reiter „Diagramm“ mit gedrückter Maustaste nach links ziehen und den Rand des Bereichs verschieben, bis alles Platz hat.
+5. F7 drücken: Dieselben Zeilen erscheinen auf der Karte.
+6. Unter der Karte das Kästchen vor „Hintergrund: OpenStreetMap“ anklicken. Die Kacheln kommen aus dem Internet; der Regler daneben dunkelt sie ab.
+7. Einen Balken, eine Zeile oder einen Punkt anklicken: Die beiden anderen Ansichten wählen dasselbe.
+8. Mit dem Mausrad die Karte vergrößern oder verkleinern.
+
+== TASTEN ==
+Strg+Eingabe  Anweisung an der Schreibmarke ausführen
+F6            Ergebnis als Diagramm
+F7            Ergebnis auf der Karte
+
+== GESPROCHENER TEXT ==
+0:01  Eine Abfrage, drei Ansichten: Oracle_Developer zeigt ein Ergebnis als Tabelle, als Diagramm und als Karte.
+0:09  Diese Abfrage sucht Leuchttürme in den Beispieldaten, und zwar die zwölf höchsten.
+0:15  Strg und Eingabe führen sie aus.
+0:17  Unten steht das Ergebnis. Ein kleiner Balken zeigt zu jeder Höhe, wie groß sie ist.
+0:23  Mit F6 wird daraus ein Diagramm. Was zu den Spalten passt, schlägt das Programm selbst vor.
+0:29  Jede Ansicht lässt sich am Reiter verschieben. So wandert das Diagramm nach links.
+0:35  F7 legt dieselben Zeilen auf die Karte. Dafür genügt eine Spalte mit Geometrie.
+0:40  Ein Klick auf das Kästchen holt den Hintergrund aus dem Internet dazu.
+0:45  Jetzt hängt alles zusammen. Ein Klick auf den Balken von Helgoland wählt auch die Zeile und den Punkt.
+0:52  Andersherum geht es genauso: Ein Klick auf Kap Arkona in der Karte, und Zeile und Balken folgen.
+0:59  Und mit dem Mausrad kommt die Karte näher.
+1:06  Viel Freude beim Entdecken! Im nächsten Video geht es um Tabellen.
+
+== SIEHE AUCH ==
+E01 Rundgang
+E03 Tabellen verstehen
+E05 Diagramme
+E06 Karte und Spatial
+
+== NACHWEISE ==
+Bilder: Oracle_Developer, Stand Dezember 2026; die Antworten der Datenbank sind ein Mitschnitt aus dem Schema CTX_DEMO
+(Oracle Database 21c). Die Angaben zu den Leuchttürmen sind Beispieldaten.
+Karte: © OpenStreetMap contributors, ODbL (openstreetmap.org/copyright).
+Musik: G. Verdi, La Traviata, „Amami, Alfredo“ (1853). Noten: Mutopia Project (Mutopia-2008/04/21-1401, Satz Alberto
+Corella), CC0 1.0; für diese Videos neu besetzt und mit FluidSynth und MuseScore_General eingespielt.
+Stimme: Piper, deutsche Stimme „Thorsten“ (CC0). Computerstimme.

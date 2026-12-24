@@ -564,8 +564,81 @@ public final class Phase1SmokeTest {
         Settings s = new Settings(f);
         dock.saveState(s);
         s.save();
+        narrowTabs();
         check("Zone einer Ansicht wird gemerkt", DockPane.storedZone(new Settings(f), "baum", DockZone.RIGHT) == DockZone.LEFT
                 && DockPane.storedZone(new Settings(f), "unbekannt", DockZone.RIGHT) == DockZone.RIGHT);
+    }
+
+    /** Zu viele Reiter für die Zone: Rollpfeile im Thema, Kreuz beim Reiter, der Klick aufs Kreuz trifft. */
+    private static void narrowTabs() {
+        DockPane dock = new DockPane();
+        for (String t : new String[] {"Verbindungen", "Diagramm", "Historie", "Protokoll"}) {
+            dock.addView(new DockView(t, t, new JPanel(), null, true), DockZone.CENTER);
+        }
+        dock.setSize(300, 200);
+        layoutDeep(dock);
+        javax.swing.JTabbedPane tabs = find(dock, javax.swing.JTabbedPane.class);
+        List<javax.swing.JButton> arrows = new ArrayList<javax.swing.JButton>();
+        for (Component c : tabs.getComponents()) {
+            if (c instanceof javax.swing.JButton && c.isVisible()) {
+                arrows.add((javax.swing.JButton) c);
+            }
+        }
+        boolean ours = arrows.size() == 2;
+        for (javax.swing.JButton b : arrows) {
+            BufferedImage img = new BufferedImage(b.getWidth(), b.getHeight(), BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = img.createGraphics();
+            b.paint(g);
+            g.dispose();
+            int rim = img.getRGB(b.getWidth() / 2, 4);
+            ours &= ((rim >> 16) & 255) < 90 && ((rim >> 8) & 255) < 90; // hell wie im Look-and-Feel wäre über 200
+        }
+        check("Passen die Reiter nicht nebeneinander, erscheinen zwei Rollpfeile in den Farben des Themas", ours);
+        int before = tabs.getBoundsAt(2).x;
+        for (javax.swing.JButton b : arrows) {
+            if (b.isEnabled()) {
+                b.doClick(0);
+                break;
+            }
+        }
+        java.awt.Rectangle rolled = tabs.getBoundsAt(2);
+        BufferedImage img = new BufferedImage(300, 200, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        dock.paint(g);
+        g.dispose();
+        check("Ein Rollpfeil verschiebt die Reiter; die Lage für die Maus stimmt auch nach dem Malen", rolled.x != before
+                && tabs.getBoundsAt(2).equals(rolled) && tabs.indexAtLocation(rolled.x + rolled.width / 2, rolled.y + rolled.height / 2) == 2);
+        // Das Kreuz: helle Striche rechts neben dem Namen, dort wo der Klick es erwartet
+        int bright = 0;
+        for (int x = rolled.x + rolled.width - 24; x < rolled.x + rolled.width - 4; x++) {
+            for (int y = rolled.y + 8; y < rolled.y + rolled.height - 8; y++) {
+                int rgb = x >= 0 && x < 300 ? img.getRGB(x, y) : 0;
+                bright += ((rgb >> 8) & 255) > 100 ? 1 : 0;
+            }
+        }
+        check("Das Schließen-Kreuz rollt mit seinem Reiter mit: " + bright, bright > 8);
+    }
+
+    private static void layoutDeep(Container c) {
+        c.doLayout();
+        for (Component child : c.getComponents()) {
+            if (child instanceof Container) {
+                layoutDeep((Container) child);
+            }
+        }
+    }
+
+    private static <T> T find(Container c, Class<T> kind) {
+        for (Component child : c.getComponents()) {
+            if (kind.isInstance(child)) {
+                return kind.cast(child);
+            }
+            T t = child instanceof Container ? find((Container) child, kind) : null;
+            if (t != null) {
+                return t;
+            }
+        }
+        return null;
     }
 
     private static boolean addAgain(DockPane dock) {

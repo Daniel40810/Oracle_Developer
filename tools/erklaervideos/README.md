@@ -5,6 +5,17 @@ Baut die Videos in `docs/videos/`. Nichts davon gehört zum Programm; `build.xml
 | Schritt | Datei | Ergebnis |
 |---|---|---|
 | 0 Mitschneiden | `mitschnitt.cmd` (Windows, Doppelklick) | `daten/mitschnitt.jsonl`, `daten/kacheln/` |
+| 1 Sprechen | `stimme.py e02` liest `e02_text.json` | `e02/ton/*.wav` (liegen bei) |
+| 2 Filmen | `drehen.sh E02` startet `java/com/dan/oradev/film/FilmE02.java` | `e02/platten/*.jpg`, `e02/aufnahme.json` |
+| 3 Drehbuch | `e02.py` | wann welches Bild, Zeiger, Zoom, Untertitel; dazu der Text der Beschreibung |
+| 4 Schneiden | `bauen.py e02 e02_oracledev_ansichten` | beide MP4, mit und ohne Stimme |
+| 5 Beschreiben | `beschreibung.py e02 NAME ../../docs/videos` | `NAME.txt`, Eintrag in `videos.json` |
+
+| Folge | Name | Dauer |
+|---|---|---|
+| E02 Eine Abfrage, drei Ansichten | `e02_oracledev_ansichten` | 1:14 |
+
+`stand.py e02 12.5` malt ein einzelnes Bild. Einen Abschnitt neu: `bauen.py e02 NAME 4`. Was die Drehbücher teilen, steht in `helfer.py`.
 
 **Der Mitschnitt** ersetzt beim Filmen die Datenbank. `Mitschnitt.java` startet Oracle_Developer unverändert und hängt sich zwischen
 Programm und JDBC-Treiber (`Aufnahme.java`): Jede Frage und jede Antwort steht danach als eine Zeile JSON in `daten/mitschnitt.jsonl`.
@@ -13,7 +24,24 @@ Programm und JDBC-Treiber (`Aufnahme.java`): Jede Frage und jede Antwort steht d
 - **Nur lesen:** Was nicht `SELECT`, `WITH` oder das Abholen von `DBMS_OUTPUT` ist, weist er ab, bevor es die Datenbank erreicht.
 - **Eigene Einstellungen:** Das Programm läuft mit einem leeren Datenordner unter `%TEMP%`; Layout, Historie und offene Worksheets
   bleiben, wie sie sind. Der Ordner verschwindet beim Beenden.
+- **Dauer:** Der erste Lauf brauchte 22 Minuten, weil er auch 126 Hilfstabellen von Data Mining und Oracle Text (`DM$…`, `DR$…`)
+  öffnete. Die lässt er jetzt aus.
 - **Karte:** Zum Schluss holt er die Kacheln aus `daten/kacheln.txt`, also die im Film gezeigten Ausschnitte, mit dem Kachelabruf des
-  Programms. © OpenStreetMap contributors (ODbL).
+  Programms.
 
 Beim Filmen antwortet `Abspieler.java` aus dieser Datei. Fehlt dort eine Antwort, meldet der Dreh „NICHT IM MITSCHNITT“.
+
+**Die Regie** (`Regie.java`) startet das Programm mit leeren Einstellungen und bedient es mit Maus und Tastatur. Ein Dreh dauert
+ein bis zwei Minuten und schreibt nebenbei `kacheln.txt`: die Liste der Kacheln, die dabei zu sehen waren.
+
+**Umgebung:** `einrichten.sh` holt alles Nötige unter Ubuntu: JDK 21, Xvfb (`-screen 0 3072x1728x24`, Oberfläche mit
+`uiScale=2`), ffmpeg, fluidsynth, die Schriften Inter und Selawik, die Python-Bibliotheken und im Ordner `FILM_MODELLE` die Stimme
+und die Spracherkennung. Das Programm malt mit Segoe UI; unter Ubuntu vertritt sie die maßgleiche Selawik unter diesem Namen.
+Name der App, Musik und Klasse stehen in `reihe.json`.
+
+**Rechte**
+- **Musik:** Giuseppe Verdi, La Traviata, „Amami, Alfredo“ (1853), gemeinfrei. Noten: Mutopia Project (Mutopia-2008/04/21-1401, Satz
+  Alberto Corella), CC0 1.0, in `traviata_amami.midi`; Klang MuseScore_General (MIT)
+- **Karte im Bild:** © OpenStreetMap contributors, ODbL. Die Namensnennung bleibt im Bild und steht in jeder Beschreibung mit Karte
+- **Daten im Bild:** Beispielschema CTX_DEMO
+- **Stimme:** Thorsten (CC0)

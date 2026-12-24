@@ -291,6 +291,11 @@ public class DockPane extends JPanel {
             private static final long serialVersionUID = 1L;
 
             @Override
+            public void updateUI() {
+                setUI(new DockTabUI());
+            }
+
+            @Override
             public void removeTabAt(int index) {
                 // Der Schließen-Knopf des Tabs landet hier: erst den Wächter fragen.
                 if (!internalChange && closeGuard != null && index >= 0 && index < getTabCount()) {

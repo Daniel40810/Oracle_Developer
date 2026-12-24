@@ -56,6 +56,13 @@ public class StatusBar extends JComponent {
         repaint();
     }
 
+    /** Nimmt eine überholte Meldung zurück, falls sie noch dasteht; jüngere Meldungen bleiben. */
+    public void clear(String outdated) {
+        if (outdated != null && !outdated.isEmpty() && outdated.equals(message)) {
+            setMessage("Bereit");
+        }
+    }
+
     /** Zeigt die aktive Sitzung an; {@code null} heißt „nicht verbunden". */
     public void setSession(OraSession session) {
         if (session == null) {

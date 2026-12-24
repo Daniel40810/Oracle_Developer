@@ -8,6 +8,7 @@ import com.dan.oradev.raster.GeoRasterSource;
 import com.dan.oradev.raster.RasterFile;
 import com.dan.oradev.raster.RasterRef;
 import com.dan.oradev.raster.RasterSource;
+import com.dan.oradev.sql.Cell;
 import com.dan.oradev.sql.ResultCursor;
 import com.dan.oradev.sql.SqlRunner;
 
@@ -39,6 +40,9 @@ public final class MapLink implements MapModel.Listener {
 
         void status(String text);
 
+        /** Diese Meldung über die Auswahl ist überholt; steht sie noch da, gehört sie weg. */
+        default void outdated(String text) { }
+
         /** Runner der aktiven Verbindung oder {@code null}; über ihn liest die Karte GeoRaster. */
         default SqlRunner runner() {
             return null;
@@ -58,6 +62,9 @@ public final class MapLink implements MapModel.Listener {
         default void exportResult(ResultCursor cursor, String name) { }
     }
 
+    /** Längere Texte taugen nicht als Name einer Zeile in der Statuszeile. */
+    private static final int NAME_LENGTH = 60;
+
     private final MapModel model;
     private final MapView view;
     private final Host host;
@@ -68,6 +75,8 @@ public final class MapLink implements MapModel.Listener {
     private final Map<ResultGrid, FButton> exportButtons = new IdentityHashMap<ResultGrid, FButton>();
     private final Set<String> pending = new HashSet<String>();
     private boolean syncing;
+    /** Die letzte Meldung über eine auf der Karte gewählte Geometrie. */
+    private String said = "";
 
     public MapLink(MapView view, Host host) {
         this.view = view;
@@ -119,6 +128,7 @@ public final class MapLink implements MapModel.Listener {
             if (syncing || e.getValueIsAdjusting()) {
                 return;
             }
+            host.outdated(said);
             MapLayer layer = model.layerOf(grid.getResult());
             int row = grid.getSelectedRow();
             if (layer != null && row >= 0) {
@@ -318,6 +328,7 @@ public final class MapLink implements MapModel.Listener {
 
     @Override
     public void selectionChanged(MapLayer layer, int row, Object source) {
+        boolean inGrid = false;
         syncing = true;
         try {
             for (ResultGrid g : new ArrayList<ResultGrid>(grids)) {
@@ -326,6 +337,7 @@ public final class MapLink implements MapModel.Listener {
                 }
                 if (layer != null && g.getResult() == layer.getCursor()) {
                     g.selectRow(row);
+                    inGrid = true;
                 } else if (model.layerOf(g.getResult()) != null) {
                     // Die Auswahl liegt woanders oder ist aufgehoben: kein Grid zeigt eine veraltete
                     g.getTable().clearSelection();
@@ -334,5 +346,34 @@ public final class MapLink implements MapModel.Listener {
         } finally {
             syncing = false;
         }
+        if (source == view.getCanvas()) {
+            said = layer == null ? "Auswahl aufgehoben" : (inGrid ? "Zeile " + (row + 1) + " im Grid gewählt"
+                    : layer.getName() + ": Zeile " + (row + 1) + " auf der Karte gewählt") + nameOf(layer.getCursor(), row);
+            host.status(said);
+        }
+    }
+
+    /** Woran man die Zeile erkennt: ihr erster kurzer Text, sonst ihr erster Wert, als „  ·  ORT = Kap Arkona“; sonst leer. */
+    private static String nameOf(ResultCursor cursor, int row) {
+        if (cursor == null || row < 0 || row >= cursor.getRowCount()) {
+            return "";
+        }
+        Cell[] cells = cursor.getRow(row);
+        int best = -1;
+        for (int i = 0; i < cells.length; i++) {
+            Cell c = cells[i];
+            boolean value = c.getKind() == Cell.Kind.TEXT || c.getKind() == Cell.Kind.NUMBER || c.getKind() == Cell.Kind.DATE;
+            if (!value || c.getText().isEmpty() || c.getText().length() > NAME_LENGTH || c.getText().indexOf('\n') >= 0) {
+                continue;
+            }
+            if (c.getKind() == Cell.Kind.TEXT) {
+                best = i;
+                break;
+            }
+            if (best < 0) {
+                best = i;
+            }
+        }
+        return best < 0 ? "" : "  ·  " + cursor.getColumns().get(best).getName() + " = " + cells[best].getText();
     }
 }

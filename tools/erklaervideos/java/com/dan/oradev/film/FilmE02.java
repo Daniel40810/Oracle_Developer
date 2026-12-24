@@ -77,8 +77,8 @@ final class FilmE02 extends Regie {
         FBarChart balken = holen(() -> alle(programm.getChartView(), FBarChart.class).stream().filter(FBarChart::isShowing).findFirst().orElseThrow());
         Rectangle b = holen(() -> flaeche(balken, balken.getCategoryBounds(8)));
         anklicken("balken", new Rectangle(b.x, b.y + b.height * 2 / 3, b.width, 20));
-        ruhe(600);
         parken();
+        ruhe(1800); // das Schildchen am Balken verblasst
         bild("gewaehlt");
         ort("zeile", tabellenzeile(tabelle, holen(tabelle::getSelectedRow)));
         ort("saeule", b);

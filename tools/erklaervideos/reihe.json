@@ -1,0 +1,15 @@
+{
+ "app": "Oracle_Developer",
+ "kopf": "ORACLE DEVELOPER",
+ "musik": {
+  "skript": "musik_amami.py",
+  "noten": "traviata_amami.midi"
+ },
+ "filmklasse": "com.dan.oradev.film.Film",
+ "ablage": ".oracle_developer",
+ "hoeren": {
+  "oracle": "orrakel",
+  "developer": "developper",
+  "strg": "steuerung"
+ }
+}

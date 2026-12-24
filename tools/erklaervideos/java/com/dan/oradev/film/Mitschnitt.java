@@ -24,6 +24,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.Callable;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import javax.swing.BorderFactory;
@@ -306,10 +307,16 @@ public final class Mitschnitt {
         }
     }
 
+    /** Tabellen, die Oracle selbst anlegt (Data Mining, Oracle Text, Spatial): zu Hunderten da, in keinem Film geöffnet. */
+    private static final Pattern HILFSTABELLE = Pattern.compile("(DM|DR|MDRT_|MDRS_|MDXT_|SYS_|BIN)\\w*\\$.*");
+
     private List<CatalogNode> objekte(String art) throws Exception {
         ConnectionsView v = programm.getConnectionsView();
         List<CatalogNode> l = new ArrayList<>();
         for (String name : holen(() -> v.childLabels(profil, art))) {
+            if (HILFSTABELLE.matcher(name).matches()) {
+                continue;
+            }
             CatalogNode n = holen(() -> v.find(profil, art, name));
             if (n != null && n.getKind() == CatalogNode.Kind.OBJECT) {
                 l.add(n);

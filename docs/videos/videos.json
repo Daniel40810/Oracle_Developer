@@ -1,0 +1,77 @@
+{
+  "reihe": "Oracle_Developer - Erklärvideos",
+  "version": 1,
+  "hinweis": "Je Video eine MP4 und eine Textdatei gleichen Namens (UTF-8 ohne BOM, LF).",
+  "videos": [
+    {
+      "id": "E02",
+      "titel": "Eine Abfrage, drei Ansichten",
+      "staffel": "1 - Einstieg",
+      "dauer_ms": 73700,
+      "breite": 1920,
+      "hoehe": 1080,
+      "bildrate": 30,
+      "sprache": "de",
+      "stand": "Oracle_Developer, Dezember 2026",
+      "erstellt": "2026-12-24",
+      "schlagworte": [
+        "Worksheet",
+        "SELECT",
+        "Ergebnis",
+        "Datenbalken",
+        "Diagramm",
+        "Karte",
+        "SDO_GEOMETRY",
+        "OpenStreetMap",
+        "Dock",
+        "Auswahl",
+        "Leuchtturm"
+      ],
+      "kapitel": [
+        {
+          "ab_ms": 0,
+          "titel": "Vorspann"
+        },
+        {
+          "ab_ms": 9908,
+          "titel": "Abfragen"
+        },
+        {
+          "ab_ms": 23451,
+          "titel": "Diagramm"
+        },
+        {
+          "ab_ms": 35453,
+          "titel": "Karte"
+        },
+        {
+          "ab_ms": 45835,
+          "titel": "Zusammenspiel"
+        },
+        {
+          "ab_ms": 64937,
+          "titel": "Kurz gemerkt"
+        }
+      ],
+      "video": {
+        "datei": "e02_oracledev_ansichten.mp4",
+        "mime": "video/mp4",
+        "bytes": 18105831,
+        "sha256": "9aa54eab91ca645c6343b78dde6b829dc78748bb4a4104633593445a02a0ecd6"
+      },
+      "beschreibung": {
+        "datei": "e02_oracledev_ansichten.txt",
+        "mime": "text/plain",
+        "zeichensatz": "UTF-8",
+        "bytes": 3577,
+        "sha256": "df4c49b38989dde06b1a2a3d712f356d862f011960a95b9b72872e937c71e990"
+      },
+      "ohne_stimme": {
+        "datei": "e02_oracledev_ansichten_ohne_stimme.mp4",
+        "mime": "video/mp4",
+        "bytes": 18014992,
+        "sha256": "8538aed47c4755d5c0d7ca0fc6ebeae119b46b916b7a4e95ddcdb422ba0a5fac"
+      }
+    }
+  ]
+}

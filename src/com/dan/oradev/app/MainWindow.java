@@ -261,6 +261,11 @@ public final class MainWindow implements ConnectionsView.Actions {
             }
 
             @Override
+            public void outdated(String text) {
+                status.clear(text);
+            }
+
+            @Override
             public SqlRunner runner() {
                 OraSession s = manager.getActive();
                 return s == null ? null : sheets.runner(s.getProfile().getId());
@@ -305,6 +310,11 @@ public final class MainWindow implements ConnectionsView.Actions {
             @Override
             public void status(String text) {
                 status.setMessage(text);
+            }
+
+            @Override
+            public void outdated(String text) {
+                status.clear(text);
             }
         });
         chartLink.attach(sheets.getResultView(),

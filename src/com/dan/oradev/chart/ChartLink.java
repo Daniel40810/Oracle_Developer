@@ -27,6 +27,9 @@ public final class ChartLink {
         void showChart();
 
         void status(String text);
+
+        /** Diese Meldung über die Auswahl ist überholt; steht sie noch da, gehört sie weg. */
+        default void outdated(String text) { }
     }
 
     private static final class Entry {
@@ -41,6 +44,8 @@ public final class ChartLink {
     private final Map<ResultGrid, Entry> grids = new IdentityHashMap<ResultGrid, Entry>();
     private ResultGrid current;
     private boolean syncing;
+    /** Die letzte Meldung über eine im Diagramm gewählte Kategorie. */
+    private String said = "";
 
     public ChartLink(ChartView view, Host host) {
         this.view = view;
@@ -80,6 +85,7 @@ public final class ChartLink {
             if (syncing || ev.getValueIsAdjusting() || grid != current || !linked()) {
                 return;
             }
+            host.outdated(said);
             if (view.getSpec() != null && view.getSpec().getBasis() == ChartBasis.AUSWAHL) {
                 view.refresh();
             } else {
@@ -143,6 +149,7 @@ public final class ChartLink {
         try {
             if (category < 0) {
                 current.getTable().clearSelection();
+                host.outdated(said);
                 return;
             }
             int[] rows = data.getRows(category);
@@ -155,17 +162,22 @@ public final class ChartLink {
                         + ChartBins.plain(data.getBins().edge(category + 1));
             } else if (data.getSpec().getKind().isRowLevel() && rows.length == 1) {
                 // ein Punkt ist eine Zeile
-                host.status("Zeile " + (rows[0] + 1) + " im Grid gewählt" + (data.getSpec().getCategory() < 0 ? "" : "  ·  " + what));
+                say("Zeile " + (rows[0] + 1) + " im Grid gewählt" + (data.getSpec().getCategory() < 0 ? "" : "  ·  " + what));
                 return;
             }
             if (rows.length == 0) {
-                host.status(what + ": Von diesen Zeilen ist noch keine geladen. „Alle laden“ im Grid holt sie.");
+                say(what + ": Von diesen Zeilen ist noch keine geladen. „Alle laden“ im Grid holt sie.");
             } else {
-                host.status(what + ": " + rows.length + (rows.length == 1 ? " Zeile" : " Zeilen") + " im Grid gewählt"
+                say(what + ": " + rows.length + (rows.length == 1 ? " Zeile" : " Zeilen") + " im Grid gewählt"
                         + (current.getResult().hasMore() ? " (von den geladenen)" : ""));
             }
         } finally {
             syncing = false;
         }
+    }
+
+    private void say(String text) {
+        said = text;
+        host.status(text);
     }
 }

@@ -1,0 +1,14 @@
+[
+ ["s00", "Eine Abfrage, drei Ansichten: Orrakel Developper zeigt ein Ergebnis als Tabelle, als Diagramm und als Karte.", "Eine Abfrage, drei Ansichten: Oracle_Developer zeigt ein Ergebnis als Tabelle, als Diagramm und als Karte."],
+ ["s10", "Diese Abfrage sucht Leucht-Türme in den Beispieldaten, und zwar die zwölf höchsten.", "Diese Abfrage sucht Leuchttürme in den Beispieldaten, und zwar die zwölf höchsten."],
+ ["s11", "Steuerung und Eingabe führen sie aus.", "Strg und Eingabe führen sie aus."],
+ ["s12", "Unten steht das Ergebnis. Ein kleiner Balken zeigt zu jeder Höhe, wie groß sie ist.", "Unten steht das Ergebnis. Ein kleiner Balken zeigt zu jeder Höhe, wie groß sie ist."],
+ ["s20", "Mit Eff sechs wird daraus ein Diagramm. Was zu den Spalten passt, schlägt das Programm selbst vor.", "Mit F6 wird daraus ein Diagramm. Was zu den Spalten passt, schlägt das Programm selbst vor."],
+ ["s21", "Jede Ansicht lässt sich am Reiter verschieben. So wandert das Diagramm nach links.", "Jede Ansicht lässt sich am Reiter verschieben. So wandert das Diagramm nach links."],
+ ["s30", "Eff sieben legt dieselben Zeilen auf die Karte. Dafür genügt eine Spalte mit Geometrie.", "F7 legt dieselben Zeilen auf die Karte. Dafür genügt eine Spalte mit Geometrie."],
+ ["s31", "Ein Klick auf das Kästchen holt den Hintergrund aus dem Internet dazu.", "Ein Klick auf das Kästchen holt den Hintergrund aus dem Internet dazu."],
+ ["s40", "Jetzt hängt alles zusammen. Ein Klick auf den Balken von Helgoland wählt auch die Zeile und den Punkt.", "Jetzt hängt alles zusammen. Ein Klick auf den Balken von Helgoland wählt auch die Zeile und den Punkt."],
+ ["s41", "Andersherum geht es genauso: Ein Klick auf Kap Arkohna in der Karte, und Zeile und Balken folgen.", "Andersherum geht es genauso: Ein Klick auf Kap Arkona in der Karte, und Zeile und Balken folgen."],
+ ["s42", "Und mit dem Mausrad kommt die Karte näher.", "Und mit dem Mausrad kommt die Karte näher."],
+ ["s90", "Viel Freude beim Entdecken! Im nächsten Video geht es um Tabellen.", "Viel Freude beim Entdecken! Im nächsten Video geht es um Tabellen."]
+]

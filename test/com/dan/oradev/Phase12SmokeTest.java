@@ -728,6 +728,24 @@ public final class Phase12SmokeTest {
         check("Karte → Grid → Diagramm: Die Geometrie der siebten Zeile hebt deren Straße hervor", grid.getSelectedRow() == 6
                 && view.getFace().getSelected() == view.getData().indexOf(grid.getResult().getRow(6)[1].getText()));
 
+        // Die Statuszeile nennt immer die jüngste Auswahl, gleich aus welcher Ansicht sie kam
+        final com.dan.oradev.map.MapCanvas canvas = w[0].getMapView().getCanvas();
+        ui(() -> view.simulatePickForTest(2));
+        ui(() -> map.select(layer[0], 6, canvas));
+        check("Ein Klick auf die Karte ersetzt die Meldung des Diagramms: " + w[0].getStatusBar().getMessage(),
+                w[0].getStatusBar().getMessage().equals("Zeile 7 im Grid gewählt  ·  STREET_NAME = " + grid.getResult().getRow(6)[1].getText()));
+        ui(() -> grid.selectRow(9));
+        check("Eine andere Zeile im Grid nimmt die Meldung der Karte zurück", w[0].getStatusBar().getMessage().equals("Bereit"));
+        ui(() -> view.simulatePickForTest(2));
+        ui(() -> grid.selectRow(9));
+        check("… ebenso die des Diagramms", w[0].getStatusBar().getMessage().equals("Bereit"));
+        ui(() -> map.clearSelection(canvas));
+        check("Ein Klick neben die Geometrien sagt, dass nichts mehr gewählt ist", grid.getTable().getSelectedRowCount() == 0
+                && w[0].getStatusBar().getMessage().equals("Auswahl aufgehoben"));
+        ui(() -> w[0].getStatusBar().setMessage("Andere Meldung"));
+        ui(() -> grid.selectRow(3));
+        check("Meldungen anderer Herkunft bleiben stehen", w[0].getStatusBar().getMessage().equals("Andere Meldung"));
+
         // andere Art, andere Vorgaben
         ui(() -> view.getKinds().select(ChartKind.PRISMA.ordinal()));
         check("Prisma: dieselben Zahlen, ohne neue Frage an die Datenbank", waitFor(() -> view.getFace().getKind() == ChartKind.PRISMA, 4000)

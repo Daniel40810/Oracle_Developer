@@ -33,7 +33,7 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo Oracle_Developer startet und verbindet sich mit CTX_DEMO. Der Rest laeuft von selbst, etwa zwei bis drei Minuten.
+echo Oracle_Developer startet und verbindet sich mit CTX_DEMO. Der Rest laeuft von selbst, etwa fuenf Minuten.
 echo Bitte warten, bis unten rechts "Fertig" steht. Dann das Programm schliessen.
 "%JDKDIR%\bin\java.exe" -cp "%KL%;%PROJ%\lib\*" com.dan.oradev.film.Mitschnitt "%DATEN%"
 rmdir /s /q "%KL%"
