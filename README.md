@@ -912,7 +912,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase4SmokeTest` | Geometrien, Karte, gekoppelte Auswahl | 82 |
 | `Phase5SmokeTest` | Spatial-Werkzeuge | 79 |
 | `Phase6SmokeTest` | PowerShell-Sitzung, Skripte, Konsole | 85 |
-| `Phase7SmokeTest` | Brücke, Plan-Graph, Cockpit | 76 |
+| `Phase7SmokeTest` | Brücke, Plan-Graph (auch Zoom am Touchpad), Cockpit | 78 |
 | `Phase8SmokeTest` | GDAL-Unterbau, Datei-Auskunft, Importwege, Werkzeugkasten Raster | 120 |
 | `Phase9SmokeTest` | Zellen lesen, Darstellung, GeoRaster und Datei als Quelle, Rasterebene, Karte, Kopplung ans Grid | 127 |
 | `Phase10SmokeTest` | Geometrien für Oracle, GeoJSON lesen, Felder und Spalten, Datei-Auskunft, Plan, Import auf beiden Wegen, Datei ansehen, Werkzeugkasten Vektor | 106 |

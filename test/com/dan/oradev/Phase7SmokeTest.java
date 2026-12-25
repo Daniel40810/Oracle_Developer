@@ -31,6 +31,9 @@ import com.dan.steuerhaus.thema.Thema;
 
 import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
+import java.awt.event.InputEvent;
+import java.awt.event.MouseEvent;
+import java.awt.event.MouseWheelEvent;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -545,7 +548,24 @@ public final class Phase7SmokeTest {
                     c.getPreferredSize().width >= 300 + 3 * 40 && warm > 20);
             c.setZoom(0.1);
             check("Die Verkleinerung hat eine Untergrenze", c.getZoom() == 0.4);
+            c.setZoom(1);
+            for (int i = 0; i < 10; i++) {
+                wheel(c, -0.1);
+            }
+            check("Strg und Touchpad: zehn Zehntel einer Rastung vergrößern um eine Stufe (" + c.getZoom() + ")",
+                    Math.abs(c.getZoom() - 1.1) < 1e-9);
+            wheel(c, 1);
+            double back = c.getZoom();
+            wheel(c, -2);
+            check("Ganze Rastungen am Mausrad zoomen je eine Stufe, in beide Richtungen", Math.abs(back - 1) < 1e-9
+                    && Math.abs(c.getZoom() - 1.21) < 1e-9);
         });
+    }
+
+    /** So meldet Windows das Rad: ganze Rastungen und daneben der genaue Bruchteil. */
+    private static void wheel(PlanCanvas c, double rotation) {
+        c.dispatchEvent(new MouseWheelEvent(c, MouseEvent.MOUSE_WHEEL, System.currentTimeMillis(), InputEvent.CTRL_DOWN_MASK,
+                50, 50, 50, 50, 0, false, MouseWheelEvent.WHEEL_UNIT_SCROLL, 3, (int) rotation, rotation));
     }
 
     // ------------------------------------------------------------------ Cockpit

@@ -102,7 +102,8 @@ public final class PlanCanvas extends JComponent {
             @Override
             public void mouseWheelMoved(MouseWheelEvent e) {
                 if (e.isControlDown()) {
-                    setZoom(zoom * (e.getWheelRotation() < 0 ? 1.1 : 1 / 1.1));
+                    // eine Rastung ist eine Stufe; feine Räder und Touchpads melden Bruchteile und zoomen anteilig
+                    setZoom(zoom * Math.pow(1.1, -e.getPreciseWheelRotation()));
                 } else if (getParent() != null) {
                     // normales Rollen dem Rollbereich überlassen
                     getParent().dispatchEvent(SwingUtilities.convertMouseEvent(PlanCanvas.this, e, getParent()));
