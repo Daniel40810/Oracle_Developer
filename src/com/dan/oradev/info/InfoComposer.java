@@ -42,7 +42,7 @@ public final class InfoComposer {
     public static final String HINTS = "Hinweise für Claude";
 
     /** Die üblichen CREATE-Rechte für ein Projekt. */
-    static final List<String> NEEDED = Arrays.asList("CREATE TABLE", "CREATE VIEW", "CREATE SEQUENCE",
+    public static final List<String> NEEDED = Arrays.asList("CREATE TABLE", "CREATE VIEW", "CREATE SEQUENCE",
             "CREATE TRIGGER", "CREATE PROCEDURE", "CREATE TYPE", "CREATE MATERIALIZED VIEW", "CREATE SYNONYM",
             "CREATE JOB");
 
@@ -60,7 +60,7 @@ public final class InfoComposer {
             "SYSKM")));
 
     /** Tablespaces, in die keine Anwendungsobjekte gehören. */
-    static final List<String> SYSTEM_TABLESPACES = Arrays.asList("SYSTEM", "SYSAUX");
+    public static final List<String> SYSTEM_TABLESPACES = Arrays.asList("SYSTEM", "SYSAUX");
 
     private final InfoReader.Data d;
     private final InfoOptions opt;

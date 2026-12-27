@@ -19,7 +19,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 /**
  * Die SQL-Historie: jede ausgeführte Anweisung mit Zeit, Verbindung, Dauer
  * und Erfolg. Liegt als lesbare Textdatei ({@code history.log}) lokal, eine
- * Zeile je Eintrag, Tabulator-getrennt.
+ * Zeile je Eintrag, Tabulator-getrennt. Passwörter stehen maskiert darin
+ * ({@link SecretMask}), auch in Einträgen aus früheren Versionen.
  */
 public final class SqlHistory {
 
@@ -38,7 +39,7 @@ public final class SqlHistory {
             this.ok = ok;
             this.millis = millis;
             this.rows = rows;
-            this.sql = sql == null ? "" : sql;
+            this.sql = sql == null ? "" : SecretMask.mask(sql);
         }
 
         public long getTime() { return time; }
@@ -153,6 +154,7 @@ public final class SqlHistory {
         if (!file.isFile()) {
             return;
         }
+        boolean secrets = false;
         try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
             String line;
             while ((line = r.readLine()) != null) {
@@ -161,14 +163,26 @@ public final class SqlHistory {
                     continue;
                 }
                 try {
-                    entries.add(new Entry(Long.parseLong(p[0]), unescape(p[1]), "1".equals(p[2]),
-                            Long.parseLong(p[3]), Integer.parseInt(p[4]), unescape(p[5])));
+                    String sql = unescape(p[5]);
+                    Entry e = new Entry(Long.parseLong(p[0]), unescape(p[1]), "1".equals(p[2]),
+                            Long.parseLong(p[3]), Integer.parseInt(p[4]), sql);
+                    entries.add(e);
+                    secrets |= !sql.equals(e.sql);
                 } catch (NumberFormatException ex) {
                     // beschädigte Zeile überspringen
                 }
             }
         } catch (IOException ex) {
             entries.clear();
+            return;
+        }
+        if (secrets) {
+            // Passwörter aus früheren Versionen: die Datei gleich maskiert neu schreiben
+            try {
+                save();
+            } catch (IOException ex) {
+                // beim Beenden wird die Historie ohnehin noch einmal geschrieben
+            }
         }
     }
 

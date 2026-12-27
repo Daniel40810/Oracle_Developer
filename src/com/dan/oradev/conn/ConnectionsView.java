@@ -85,6 +85,9 @@ public class ConnectionsView extends JPanel {
 
         /** Ein GRANT-Skript für fehlende Rechte eines Schemas ins Worksheet legen (nicht ausführen). */
         default void grantScript(String profileId, String owner) { }
+
+        /** Den Wizard „Neuer Benutzer“ öffnen, mit diesem DBA-Profil vorbelegt. */
+        default void newUser(String profileId) { }
     }
 
     /** Antwort auf eine Katalogabfrage (auf dem EDT). */
@@ -641,6 +644,9 @@ public class ConnectionsView extends JPanel {
     /** Beschriftung des Menüeintrags für das GRANT-Skript. */
     public static final String GRANT_SCRIPT = "GRANT-Skript …";
 
+    /** Menüpunkt am Profil eines DBA (SYSTEM, SYS oder Rolle SYSDBA). */
+    public static final String NEW_USER = "Neuer Benutzer …";
+
     private void maybePopup(MouseEvent e) {
         if (!e.isPopupTrigger() || actions == null) {
             return;
@@ -694,6 +700,14 @@ public class ConnectionsView extends JPanel {
                     @Override
                     public void run() {
                         actions.grantScript(p.getId(), schemaOf(open));
+                    }
+                }));
+            }
+            if (p.isDba()) {
+                menu.add(item(NEW_USER, new Runnable() {
+                    @Override
+                    public void run() {
+                        actions.newUser(p.getId());
                     }
                 }));
             }

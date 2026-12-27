@@ -73,7 +73,7 @@ public final class GrantScript {
     }
 
     /** Projektrechte in der Reihenfolge der Liste; Kommentar im Skript. */
-    static final String[][] PROJECT = {
+    public static final String[][] PROJECT = {
         {"CREATE SESSION", "anmelden"}, {"CREATE TABLE", "Tabellen anlegen"}, {"CREATE VIEW", "Views anlegen"},
         {"CREATE SEQUENCE", "Sequenzen anlegen"}, {"CREATE TRIGGER", "Trigger anlegen"},
         {"CREATE PROCEDURE", "Packages, Prozeduren, Funktionen"}, {"CREATE TYPE", "Objekttypen"},
@@ -356,7 +356,7 @@ public final class GrantScript {
     }
 
     /** Bezeichner wie gespeichert: groß ohne Anführungszeichen, sonst in Anführungszeichen. */
-    static String ident(String name) {
+    public static String ident(String name) {
         if (name == null) {
             return "\"\"";
         }

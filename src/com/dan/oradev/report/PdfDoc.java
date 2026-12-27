@@ -165,6 +165,7 @@ public final class PdfDoc {
     private String subject = "";
     private String creator = "Oracle_Developer";
     private Date created = new Date();
+    private char[] openPassword;
 
     /** Hängt eine Seite an. */
     public Page addPage(float width, float height) {
@@ -195,6 +196,14 @@ public final class PdfDoc {
         this.created = created == null ? new Date() : created;
     }
 
+    /**
+     * Kennwort zum Öffnen: Inhalt, Titel und Lesezeichen werden mit AES-256 verschlüsselt ({@link PdfCrypt}).
+     * {@code null} oder leer: ohne Schutz.
+     */
+    public void setOpenPassword(char[] password) {
+        this.openPassword = password == null || password.length == 0 ? null : password.clone();
+    }
+
     // ------------------------------------------------------------------ Schreiben
 
     /** Die fertige Datei als Bytes. */
@@ -209,7 +218,8 @@ public final class PdfDoc {
         if (pages.isEmpty()) {
             addPage(A4_SHORT, A4_LONG);
         }
-        Writer w = new Writer();
+        PdfCrypt crypt = openPassword == null ? null : new PdfCrypt(openPassword);
+        Writer w = new Writer(crypt);
         int fonts = PdfFont.values().length;
         // Nummern vergeben: 1 Katalog, 2 Seitenbaum, Schriften, je Seite Seite + Inhalt (+ Verweise), Info, Lesezeichen
         int next = 3;
@@ -234,10 +244,11 @@ public final class PdfDoc {
         for (int i = 0; i < flat.size(); i++) {
             outlineObj[i] = next++;
         }
+        int cryptObj = crypt == null ? 0 : next++;
         int size = next;
 
-        w.raw("%PDF-1.4\n%âãÏÓ\n");
-        w.obj(1, "<< /Type /Catalog /Pages 2 0 R" + (outlineRoot > 0 ? " /Outlines " + outlineRoot
+        w.raw((crypt == null ? "%PDF-1.4" : "%PDF-1.7") + "\n%âãÏÓ\n");
+        w.obj(1, "<< /Type /Catalog /Pages 2 0 R" + (crypt == null ? "" : " " + PdfCrypt.EXTENSION) + (outlineRoot > 0 ? " /Outlines " + outlineRoot
                 + " 0 R /PageMode /UseOutlines" : "") + " >>");
         StringBuilder kids = new StringBuilder();
         for (int i = 0; i < pages.size(); i++) {
@@ -280,6 +291,10 @@ public final class PdfDoc {
             writeOutlines(w, outlines, outlineRoot, flat, outlineObj, pageObj);
         }
 
+        if (crypt != null) {
+            w.plain(cryptObj, crypt.dictionary());
+        }
+
         long xref = w.size();
         StringBuilder x = new StringBuilder();
         x.append("xref\n0 ").append(size).append('\n');
@@ -288,8 +303,8 @@ public final class PdfDoc {
             x.append(String.format(Locale.ROOT, "%010d 00000 n \n", w.offset(i)));
         }
         String id = documentId();
-        x.append("trailer\n<< /Size ").append(size).append(" /Root 1 0 R /Info ").append(infoObj).append(" 0 R /ID [<")
-                .append(id).append("> <").append(id).append(">] >>\nstartxref\n").append(xref).append("\n%%EOF\n");
+        x.append("trailer\n<< /Size ").append(size).append(" /Root 1 0 R /Info ").append(infoObj).append(" 0 R")
+                .append(crypt == null ? "" : " /Encrypt " + cryptObj + " 0 R").append(" /ID [<").append(id).append("> <").append(id).append(">] >>\nstartxref\n").append(xref).append("\n%%EOF\n");
         w.raw(x.toString());
         target.write(w.bytes());
         target.flush();
@@ -467,12 +482,24 @@ public final class PdfDoc {
             out.write(b, 0, b.length);
         }
 
+        private final PdfCrypt crypt;
+
+        Writer(PdfCrypt crypt) {
+            this.crypt = crypt;
+        }
+
         void obj(int id, String body) {
+            plain(id, crypt == null ? body : crypt.strings(body));
+        }
+
+        /** Ein Objekt, dessen Zeichenketten unverschlüsselt bleiben (das Encrypt-Objekt selbst). */
+        void plain(int id, String body) {
             offsets.put(id, (long) out.size());
             raw(id + " 0 obj\n" + body + "\nendobj\n");
         }
 
-        void stream(int id, String dict, byte[] data) {
+        void stream(int id, String dict, byte[] content) {
+            byte[] data = crypt == null ? content : crypt.encrypt(content);
             offsets.put(id, (long) out.size());
             raw(id + " 0 obj\n<< " + dict + " /Length " + data.length + " >>\nstream\n");
             out.write(data, 0, data.length);

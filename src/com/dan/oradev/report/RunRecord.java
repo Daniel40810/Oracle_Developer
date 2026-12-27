@@ -2,6 +2,7 @@ package com.dan.oradev.report;
 
 import com.dan.oradev.sql.ResultCursor;
 import com.dan.oradev.sql.RunListener;
+import com.dan.oradev.sql.SecretMask;
 import com.dan.oradev.sql.SqlStatement;
 
 import java.util.ArrayList;
@@ -68,14 +69,14 @@ public final class RunRecord {
         private ResultCursor result;
 
         Step(SqlStatement statement, int line, long startedAt) {
-            this.sql = statement.getText();
+            this.sql = SecretMask.mask(statement.getText());
             this.kind = statement.getKind();
             this.verb = statement.getVerb() == null ? "" : statement.getVerb();
             this.line = line;
             this.startedAt = startedAt;
         }
 
-        /** Der ausgeführte Text der Anweisung. */
+        /** Der ausgeführte Text der Anweisung, Passwörter maskiert. */
         public String getSql() { return sql; }
         public SqlStatement.Kind getKind() { return kind; }
         public String getVerb() { return verb; }

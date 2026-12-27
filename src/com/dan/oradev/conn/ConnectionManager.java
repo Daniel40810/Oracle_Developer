@@ -144,6 +144,26 @@ public final class ConnectionManager {
     }
 
     /**
+     * Öffnet eine Sitzung, die nur der Aufrufer kennt: Sie steht nicht im Baum, wird nicht aktiv und muss vom
+     * Aufrufer selbst geschlossen werden. Für Werkzeuge, deren DDL keine offene Transaktion eines Worksheets
+     * festschreiben darf. Synchron; nicht vom EDT aus rufen.
+     */
+    public OraSession openPrivate(ConnectionProfile profile, char[] password) throws SQLException {
+        Properties props = buildProperties(profile, password);
+        Connection con;
+        try {
+            con = factory.open(profile.buildUrl(), props);
+        } finally {
+            props.remove("password");
+        }
+        if (con == null) {
+            throw new SQLException("Kein Treiber für " + profile.buildUrl());
+        }
+        con.setAutoCommit(false);
+        return new OraSession(profile.copy(), con);
+    }
+
+    /**
      * Baut eine Verbindung nur zur Probe auf und schließt sie sofort wieder.
      * Synchron; nicht vom EDT aus rufen.
      */

@@ -64,6 +64,12 @@ public final class ConnectionProfile {
         return role == ConnectionRole.DEFAULT ? base : base + " (" + role.getLabel() + ")";
     }
 
+    /** Meldet sich dieses Profil als DBA an: SYSTEM, SYS oder mit der Rolle SYSDBA? */
+    public boolean isDba() {
+        String u = user == null ? "" : user.trim().toUpperCase(java.util.Locale.ROOT);
+        return role == ConnectionRole.SYSDBA || "SYSTEM".equals(u) || "SYS".equals(u);
+    }
+
     /** Liefert, was am Profil fehlt, oder {@code null}, wenn es vollständig ist. */
     public String validate() {
         if (isBlank(name)) {

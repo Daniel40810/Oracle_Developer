@@ -41,6 +41,8 @@ import com.dan.oradev.dock.DockView;
 import com.dan.oradev.dock.DockZone;
 import com.dan.oradev.info.ClaudeInfo;
 import com.dan.oradev.info.GrantScript;
+import com.dan.oradev.user.UserCreator;
+import com.dan.oradev.user.UserWizard;
 import com.dan.oradev.meta.Catalog;
 import com.dan.oradev.meta.CatalogNode;
 import com.dan.oradev.meta.ObjectView;
@@ -740,6 +742,9 @@ public final class MainWindow implements ConnectionsView.Actions {
                 disconnect(p);
             }
         });
+        neu("conn.newuser", "Verbindung", "Neuer Benutzer …", null, () -> newUser(null))
+                .hilfe("Wizard für einen neuen Datenbank-Benutzer: Passwort, Tablespace, Rollen und Rechte; schreibt ein PDF mit"
+                        + " den Zugangsdaten und richtet auf Wunsch die Verbindung ein. Braucht eine DBA-Verbindung (SYSTEM oder SYS)");
         neu("conn.edit", "Verbindung", "Bearbeiten …", null, () -> {
             ConnectionProfile p = requireSelection();
             if (p != null) {
@@ -2111,6 +2116,150 @@ public final class MainWindow implements ConnectionsView.Actions {
         claudeInfo.grantScript(profileId, owner);
     }
 
+    /** Öffnet den Wizard „Neuer Benutzer“; {@code profileId}: das DBA-Profil zur Vorbelegung, sonst passend zur aktiven Verbindung. */
+    @Override
+    public void newUser(String profileId) {
+        String dba = profileId;
+        if (dba == null) {
+            ConnectionProfile p = connectionsView.getSelectedProfile();
+            if (p == null && manager.getActive() != null) {
+                p = manager.getActive().getProfile();
+            }
+            ConnectionProfile best = p == null ? null : GrantScript.dbaProfile(store.list(), p);
+            dba = p != null && p.isDba() ? p.getId() : best == null ? null : best.getId();
+        }
+        UserWizard.show(frame, manager, userHost, dba);
+    }
+
+    private final UserWizard.Host userHost = new UserHost();
+
+    /** Was der Wizard „Neuer Benutzer“ vom Hauptfenster braucht. */
+    private final class UserHost implements UserWizard.Host {
+        @Override
+        public List<ConnectionProfile> profiles() {
+            return store.list();
+        }
+
+        @Override
+        public char[] password(Window owner, ConnectionProfile profile) {
+            if (profile.isSavePassword()) {
+                try {
+                    char[] pw = vault.load(profile.getId());
+                    if (pw != null && pw.length > 0) {
+                        return pw;
+                    }
+                } catch (Exception ex) {
+                    AppLog.warn("Gemerktes Passwort nicht lesbar: " + ConnectionManager.describeError(ex));
+                }
+            }
+            return PasswordPrompt.ask(owner == null ? frame : owner, profile);
+        }
+
+        @Override
+        public boolean isNameTaken(String connectionName) {
+            return store.isNameTaken(connectionName, null);
+        }
+
+        @Override
+        public String setting(String key, String def) {
+            return settings.get(key, def);
+        }
+
+        @Override
+        public void putSetting(String key, String value) {
+            settings.put(key, value);
+        }
+
+        @Override
+        public File chooseFolder(java.awt.Component parent, File current) {
+            return FileChoice.directory(parent, "benutzer", "Ordner für die Zugangsdaten");
+        }
+
+        @Override
+        public void openFile(final File file) {
+            Thread t = new Thread(() -> {
+                try {
+                    java.awt.Desktop.getDesktop().open(file);
+                } catch (java.io.IOException | RuntimeException ex) {
+                    javax.swing.SwingUtilities.invokeLater(() -> hint("PDF nicht geöffnet: " + ex.getMessage()));
+                }
+            }, "oradev-benutzer-oeffnen");
+            t.setDaemon(true);
+            t.start();
+        }
+
+        @Override
+        public void status(String text) {
+            status.setMessage(text);
+            AppLog.info(text);
+        }
+
+        @Override
+        public java.awt.Color accent() {
+            return OraLook.primary();
+        }
+
+        @Override
+        public void testLogin(ConnectionProfile profile, char[] password) throws Exception {
+            manager.test(profile, password);
+        }
+
+        @Override
+        public void saveConnection(ConnectionProfile profile, char[] password) throws Exception {
+            store.save(profile);
+            try {
+                vault.store(profile.getId(), password);
+            } catch (Exception ex) {
+                store.delete(profile.getId());
+                throw ex;
+            }
+        }
+
+        @Override
+        public void removeConnection(ConnectionProfile profile) throws Exception {
+            store.delete(profile.getId());
+            vault.remove(profile.getId());
+        }
+
+        @Override
+        public void created(UserCreator run, boolean claude) {
+            refreshProfiles();
+            if (!run.isConnectionSaved()) {
+                return;
+            }
+            final String id = run.getProfile().getId();
+            connectionsView.selectProfile(id);
+            if (claude) {
+                afterConnect(id, () -> claudeInfo.open(id, null));
+                connect(store.find(id));
+            }
+        }
+    }
+
+    /** Führt etwas aus, sobald diese Verbindung offen ist (einmal). */
+    private void afterConnect(final String profileId, final Runnable then) {
+        final long until = System.currentTimeMillis() + 120000;
+        manager.addConnectionListener(new ConnectionListener() {
+            @Override
+            public void sessionOpened(OraSession session) {
+                if (System.currentTimeMillis() > until) {
+                    // die erste Anmeldung scheiterte; später von Hand verbunden gilt der Wunsch nicht mehr
+                    manager.removeConnectionListener(this);
+                } else if (profileId.equals(session.getProfile().getId())) {
+                    manager.removeConnectionListener(this);
+                    // erst nach den übrigen Hörern: Baum und Worksheet gehören schon zur neuen Sitzung
+                    javax.swing.SwingUtilities.invokeLater(() -> javax.swing.SwingUtilities.invokeLater(then));
+                }
+            }
+
+            @Override
+            public void sessionClosed(OraSession session) { }
+
+            @Override
+            public void activeSessionChanged(OraSession session) { }
+        });
+    }
+
     @Override
     public void insertText(String text) {
         sheets.insertText(text);
@@ -2245,6 +2394,8 @@ public final class MainWindow implements ConnectionsView.Actions {
     public ObjectViews getObjects() { return objects; }
     public SchemaProfiles getSchemaProfiles() { return schemaProfiles; }
     public ClaudeInfo getClaudeInfo() { return claudeInfo; }
+    /** Anschluss des Wizards „Neuer Benutzer“ (Tests). */
+    public UserWizard.Host getUserHost() { return userHost; }
     public TextBenches getTextBenches() { return textBenches; }
     public MapView getMapView() { return mapView; }
     public MapLink getMapLink() { return mapLink; }

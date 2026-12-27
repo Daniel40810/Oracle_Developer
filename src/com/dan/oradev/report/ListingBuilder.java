@@ -1,6 +1,7 @@
 package com.dan.oradev.report;
 
 import com.dan.oradev.ps.PsTokenizer;
+import com.dan.oradev.sql.SecretMask;
 import com.dan.oradev.sql.SqlScriptSplitter;
 import com.dan.oradev.sql.SqlStatement;
 
@@ -161,6 +162,9 @@ public final class ListingBuilder {
             int b = sel[1] < starts.length ? starts[sel[1]] - 1 : text.length();
             text = text.substring(a, Math.max(a, b));
             firstLine = sel[0];
+        }
+        if (src.getLanguage() == Language.SQL) {
+            text = SecretMask.mask(text);
         }
         int lines = countLines(trimEnd(text));
 

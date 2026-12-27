@@ -167,6 +167,57 @@ ausführen“), je Recht ein GRANT mit Kommentar, eine Kontrolle über die DBA-S
 zurücknehmen“. Es kommt in ein Worksheet mit einem DBA-Profil auf derselben Datenbank (Benutzer SYSTEM, sonst eine
 SYSDBA-Anmeldung), sonst ohne Verbindung, und läuft erst, wenn man es ausführt.
 
+### Rollen für Spatial, Multimedia und Text
+
+`db/rollen` legt drei Rollen für eigene Benutzer an, jede mit `CREATE SESSION` und dem, was ihr Thema braucht – ohne
+ANY-Rechte und ohne Quote:
+
+| Rolle | für | enthält außer `CREATE SESSION` |
+|---|---|---|
+| `DB_MDSYS` | Oracle Spatial | `CREATE TABLE`, `CREATE SEQUENCE` (räumlicher Index), `CREATE TRIGGER` (GeoRaster) |
+| `DB_ORDSYS` | Oracle Multimedia | die öffentlichen Pakete der Ersatz-Engine ORDX aus dem Projekt ORD_DEMO, wenn sie installiert ist |
+| `DB_CTXSYS` | Oracle Text | `CTXAPP`, `CREATE JOB` (`SYNC EVERY`) und CTX-Pakete, die CTXAPP nicht mitbringt |
+
+Die Skripte laufen als DBA im Worksheet: `00_pruefung.sql` liest nur, `10_rollen.sql` legt an (beliebig oft),
+`90_kontrolle.sql` vergleicht Soll und Ist. In eigenen Packages gelten Rechte aus Rollen nicht; dort braucht es sie
+zusätzlich direkt. Einzelheiten in [`db/rollen/LIESMICH.md`](db/rollen/LIESMICH.md).
+
+### Neuer Benutzer
+
+<p align="center">
+  <img src="docs/bilder/benutzer_wizard.png" width="720" alt="Wizard „Neuer Benutzer“, Schritt Rechte mit der Vorlage „Alles“">
+</p>
+
+„Neuer Benutzer …" (Menü Verbindung, Kontextmenü an einem DBA-Profil) führt in sechs Schritten zu einem fertigen
+Datenbank-Benutzer. Erst „Anlegen" am Ende führt etwas aus; bis dahin liest der Wizard nur. Er arbeitet auf einer eigenen
+DBA-Sitzung, damit seine DDL keine offene Transaktion eines Worksheets festschreibt.
+
+1. **Ziel:** DBA-Verbindung (SYSTEM oder SYS), Name und Zweck. Ob der Name frei und erlaubt ist, prüft die Datenbank.
+2. **Passwort:** 20 zufällige Zeichen ohne 0, O, 1, l und I oder ein eigenes. Dazu, wann es abläuft: nach dem
+   Oracle-Profil DEFAULT meist nach 180 Tagen; `ORADEV_APP` ohne Ablauf legt der Wizard bei Bedarf an.
+3. **Speicherplatz:** ein vorhandener Tablespace oder ein eigener (`NAME_DATA`), Quota, temporärer Tablespace. SYSTEM und
+   SYSAUX stehen nicht zur Wahl.
+4. **Rechte:** Vorlagen für Spatial, Text, Multimedia, alles zusammen, „Nur lesen" oder „Wie ein vorhandener Benutzer";
+   danach ist jedes Häkchen frei. Projektrechte gehen direkt an den Benutzer. Beim Übernehmen bleiben ANY-Rechte,
+   andere weitreichende Rechte und Rollen, die solche enthalten, weg – der Wizard nennt sie. Auf Wunsch darf der Benutzer
+   die Tabellen und Views eines Schemas lesen (`READ`, ohne Sperren).
+5. **Ablage:** auf Häkchen eine dauerhafte Verbindung (Passwort im Windows-Tresor), danach gleich eine Claude-Info; der
+   Ordner für das PDF, wahlweise mit einem Kennwort geschützt (AES-256).
+6. **Anlegen:** alle Anweisungen zum Nachlesen, dann Schritt für Schritt mit Probeanmeldung. Scheitert etwas, hält der
+   Lauf an: nochmal versuchen, den Schritt auslassen oder alles wieder entfernen.
+
+<p align="center">
+  <img src="docs/bilder/zugang_pdf.png" width="460" alt="PDF mit den Zugangsdaten eines erfundenen Benutzers">
+</p>
+
+Das **PDF mit den Zugangsdaten** (im Bild ein erfundenes Beispiel) kommt nach `zugangsdaten` im Projektordner. Weil das
+Passwort darin steht, schreibt der Wizard nur, wenn Git den Ordner ausblendet oder er in keinem Repository liegt; sonst
+bietet er an, ihn in `.gitignore` einzutragen. Das schützt vor Git, nicht vor Sicherungen und Cloud-Ordnern.
+
+**Passwörter in SQL** zeigen Historie, Ausgabe und Exporte nur noch als `***`: hinter `IDENTIFIED BY`, in
+`manage_user('NAME', '…')`, in benannten Parametern wie `p_password => '…'` und in `CONNECT benutzer/…`. Ausgeführt wird
+immer das Original. Einträge aus früheren Versionen maskiert das Programm beim ersten Start.
+
 ### Schemabaum und Objektansichten
 
 <p align="center">
@@ -890,9 +941,13 @@ Alles liegt lokal unter `%APPDATA%\OracleDeveloper`, damit das Programm auch ohn
 | `vault.properties` | Passwörter, nur bei „Passwort merken", verschlüsselt über Windows DPAPI für den angemeldeten Benutzer |
 | `settings.properties` | Fenster, Zonen, Thema, offene Ansichten und der vordere Reiter je Zone (`dock.front.LEFT`, `dock.front.BOTTOM`, `dock.front.RIGHT`), Gruppe der Schnipsel-Ansicht (`schnipsel.gruppe`), Datenbalken an oder aus, Bild im Schema-Profil an oder aus, von Hand genannte GDAL-Ordner (`gdal.dirs`), zuletzt benutzte Ordner der Dateiauswahl je Zweck (`dateiwahl.sql`, `dateiwahl.csv` …, `dateiwahl.letzte`), ihre Größe, Sortierung und Schalter (`ffilechooser.…`); Bericht: Ordner, Format, Seitenformat und Öffnen danach (`export.ordner`, `export.format`, `export.seitenformat`, `export.oeffnen`); Cockpit: Bild an oder aus, seine Höhe, Reagenzgläser oder Echolot (`cockpit.bild`, `cockpit.bild.anteil`, `cockpit.speicher`); Kachelhintergrund: Schalter, Stärke, Adresse (`karte.kacheln`, `karte.kacheln.dunkel`, `karte.kacheln.adresse`); Werkbank: Name der Erklär-Tabelle (`werkbank.erklaertabelle`) und Verlauf je Profil und Index (`werkbank.verlauf.<Profil>.<Schema>.<Index>`); Claude-Info: Ordner, Häkchen und Öffnen (`claudeinfo.ordner`, `claudeinfo.bodies`, `claudeinfo.beispiele`, `claudeinfo.oeffnen`), Projekt und Auftrag je Profil und Schema (`claudeinfo.projekt.<Profil>.<Schema>`, `claudeinfo.auftrag.<Profil>.<Schema>`) |
 | `claudeinfo\<Profil-ID>\<Schema>` | Schnappschüsse der Claude-Info (eine Textdatei je Lauf, die letzten 20) für „Seit der letzten Claude-Info“ |
-| `history.log` | Historie der Anweisungen |
+| `history.log` | Historie der Anweisungen, Passwörter maskiert |
 | `sheets`, `scripts` | ungespeicherte Worksheets und Skripte der letzten Sitzung |
 | `snippets` | eigene Schnipsel |
+
+Die PDFs mit Zugangsdaten liegen nicht dort, sondern in `zugangsdaten` im Projektordner (nicht im Repository); ohne
+Projektordner unter `%APPDATA%\OracleDeveloper\zugangsdaten`. Einen anderen Ordner merkt sich `benutzer.ordner` in den
+Einstellungen.
 
 Die System-Property `oradev.home` lenkt den Ordner um, `oradev.powershell` legt ein bestimmtes PowerShell fest.
 
@@ -938,8 +993,11 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `SnippetSmokeTest` | Schnipsel und Programmsymbol | 36 |
 | `Phase32SmokeTest` | Schnipsel „GeoRaster einrichten“ in der Gruppe „Raster“ (Prüfung und Einschalten, Rastertabelle, RDT; vier Anweisungen als Skript; Gruppe in der Ansicht hinter „Spatial“); Hauptfenster über drei Neustarts: vorderer Reiter je Zone und Gruppe der Ansicht gemerkt, unbekannte Gruppe zurück auf „Alle Schnipsel“; Nachtrag 32b: „manage_user (Schema anlegen)“ in der Gruppe „Verwaltung“ (Text wörtlich, ein PL/SQL-Block bis zum „/“, letzte SQL-Gruppe) | 18 |
 | `Phase33SmokeTest` | Worksheet als Bericht: Anweisungen mit Nummer, Art und Zeile (auch zwei in einer Zeile, `/` unter DDL und PL/SQL, Kommentar dahinter), Kommentare an ihrer Stelle, PROMPT als Überschrift, REM, nichts geht verloren, Windows-Zeilenenden; Markierung mit echten Nummern; PowerShell mit `#region`; PDF (Kopf, Plaketten, Zeilennummern lückenlos über Seiten, Umbruch mit „»“, Tabulator, WinAnsi, Übersicht mit Verweisen, Lesezeichen unter der Überschrift, hoch/quer/automatisch, Kommentare zählen nicht); HTML; Dialog nur mit PDF und HTML; Hauptfenster mit Strg+Alt+P, Knopf „PDF“, Datei unberührt, Markierung, PowerShell-Skript, leeres Worksheet. Legt Beispiele nach `build/phase33` | 66 |
+| `Phase34SmokeTest` | Skripte in `db/rollen`: genau die vorgesehenen Rechte, nichts Weitreichendes, wiederholbar, Prüfung und Kontrolle lesen nur, Abbauen auskommentiert; Ablauf von `Phase34Check` mit einem Stellvertreter: Rolle reicht nicht, Abbruch mittendrin, Reste eines früheren Laufs, noch angemeldeter Benutzer, CDB-Root, fehlende Rollen, ohne ORDX – kein Wegwerf-Benutzer bleibt, kein Passwort in der Ausgabe | 33 |
+| `Phase35SmokeTest` | Wizard „Neuer Benutzer“ mit einem Stellvertreter von Schritt 1 bis zum PDF: Namen, Passwort, Tablespace, Vorlagen, „Wie ein vorhandener Benutzer“, Ordner erst nach dem Eintrag in `.gitignore`, Anweisungen, Probeanmeldung, Verbindung; anhalten, nochmal versuchen, auslassen, wieder entfernen; kein DBA, CDB-Root, fehlende Rollen; Passwörter in Historie (auch alten Einträgen) und Exporten maskiert; Passwort-Erzeuger; PDF mit Kennwort; Hauptfenster mit Befehl, Kontextmenü und Tresor | 86 |
 
-**Gegen die echte Umgebung** – das Passwort wird abgefragt, Profile mit SYSDBA-Rolle werden abgelehnt:
+**Gegen die echte Umgebung** – das Passwort wird abgefragt, Profile mit SYSDBA-Rolle werden abgelehnt (außer von
+`Phase34Check` und `Phase35Check`, die einen DBA brauchen):
 
 | Klasse | Prüft | Ändert |
 |---|---|---|
@@ -970,6 +1028,8 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase28Check` | Klassifikation, Clustering und Entitäten gegen CTX_DEMO samt Nachtrag: Policies und Fremdschlüssel (`81` neu ausführen); Objektansicht beider Policies gegen die CTX_USER_EXTRACT-Sichten, Probe mit und ohne Umschrift gegen `CTX_DEMO_LERNEN.ENTITAETEN`, Skript gegen `83`; Werkbank auf MELDUNG_IX: KATEGORIE.NAME als Anzeigespalte gegen einen JOIN, Entitäten der ersten zehn Treffer gegen das Paket, beste Kategorie gegen MATCHES im SQL, Blasen gegen CLUSTER_GRUPPE, Klick gegen CLUSTER_DOK, SQL im Worksheet nachgezählt; übrige Text-Indizes ohne Gruppen; KLASSE_SVM_IX mit „Modell“, KLASSE_REGEL_IX mit „Regel“ | nichts (EXTRACT, FILTER und MARKUP als autonome Blöcke); ohne Angabe nimmt der Lauf das Profil CTX_DEMO; legt `docs/bilder/policy_probe.png`, `werkbank_entitaeten.png` und `werkbank_gruppen.png` ab |
 | `Phase30Check` | Claude-Info des eigenen Schemas (mit Bodies) gegen `USER_TABLES`, `USER_TAB_COLS`, `USER_SEQUENCES`, `USER_VIEWS`, `USER_CONSTRAINTS`, `USER_TRIGGERS`, Packages, `SESSION_PRIVS`, `USER_SDO_GEOM_METADATA` und `CTX_USER_INDEXES`; DDL je Tabelle ohne Speicherangaben, `DBMS_METADATA` danach wieder im Ausgangszustand; Schätzung gegen die geschriebene Größe; Hinweise auf weitreichende Rechte, Quota auf SYSTEM/SYSAUX, NLS und Systemnamen genau dann, wenn die Datenbank sie hergibt; ein fremdes Schema | nichts; schreibt PDF, Markdown und alle Zeiten je Abfrage (`Zeiten <SCHEMA>.txt`) nach `build/phase30`; ohne Angabe nimmt der Lauf das Profil `DB02`, als zweite Angabe ein fremdes Schema |
 | `Phase31Check` | Zweimal gelesen ohne Änderungen (eigenes und fremdes Schema); jede Tabelle aus `USER_TABLES` und jede PL/SQL-Einheit mit Prüfsumme im Schnappschuss; ein gezielt verfälschter Schnappschuss ergibt genau die eingebauten Änderungen, mit Abschnitt, Marke und Kurzfassung; GRANT-Skript: vorbelegt genau die fehlenden Projektrechte (gegen `SESSION_PRIVS`), „vorhanden“ genau bei `USER_SYS_PRIVS` | nichts – `SESSION_PRIVS` vorher und nachher gleich; schreibt Info mit Vergleich, Kurzfassung, GRANT-Skripte und Schnappschüsse nach `build/phase31`; Profil wie `Phase30Check` |
+| `Phase34Check` | die Rollen aus `db/rollen`: Inhalt Soll gegen Ist; je Rolle ein Wegwerf-Benutzer, der nur diese Rolle hat und damit arbeitet (Tabelle, räumlicher Index und GeoRaster; ORDX samt Java-Engine; Präferenz, Text-Index mit `SYNC EVERY`, `CONTAINS`); in einer eigenen Prozedur gilt die Rolle nicht, ein direktes Recht schon; ohne Rolle keine Anmeldung (ORA-01045) | braucht ein DBA-Profil (SYSTEM oder SYSDBA); fragt vor dem Schreiben; legt dann `ORADEV_P34_MD`, `ORADEV_P34_ORD` und `ORADEV_P34_CTX` an und entfernt sie wieder |
+| `Phase35Check` | Der Wizard legt zwei Benutzer an: „Alles“ mit eigenem Tablespace (Tablespaces, Quota, Rollen, System- und Paketrechte Soll gegen Ist; als Benutzer Tabelle und eigene Prozedur mit `CTX_DDL`) und „Nur lesen“ auf CTX_DEMO (liest, sperrt und ändert nichts); „Wie ein vorhandener Benutzer“ für alle eigenen Benutzer gelesen; Historie ohne lesbare Passwörter | braucht ein DBA-Profil; fragt vor dem Schreiben; legt dann `ORADEV_P35_A`, `ORADEV_P35_B`, den Tablespace `ORADEV_P35_DATA` und bei Bedarf das Oracle-Profil `ORADEV_APP` an und entfernt alles wieder; legt `docs/bilder/benutzer_wizard.png` ab |
 
 **In der Datenbank** – der Prüflauf des Übungsschemas, als CTX_DEMO im Worksheet:
 
@@ -987,6 +1047,7 @@ Alles liegt unter `com.dan.oradev`; Bezeichner sind englisch, Kommentare und Obe
 |---|---|
 | `app` | Hauptfenster, Befehle, Statuszeile, Startseite, Programmsymbol |
 | `conn` | Profile, Verbindungsverwaltung, Passwort-Tresor, Schemabaum |
+| `user` | Wizard „Neuer Benutzer“: Lesen der Datenbank, Rechte und Vorlagen, Plan mit Anweisungen, Anlegen Schritt für Schritt, Passwort-Erzeuger, Ordner mit Git-Prüfung, PDF |
 | `dock` | Zonen mit verschiebbaren Reitern |
 | `sql` | Ausführung auf einem Faden je Sitzung, Skriptzerlegung, Ergebnis, Fehler, Bindevariablen |
 | `editor`, `grid`, `sheet` | Editor mit Hervorhebung, Ergebnis-Grid mit Datenbalken, Worksheets, Ausgabe, Historie |
@@ -1081,6 +1142,10 @@ und Schnipsel, die etwas ändern, erzeugen Text; PowerShell-Rezepte dieser Art t
 - **Cockpit:** nur lesend; ohne DBA-Rechte bleiben Sperren und teure Anweisungen leer, und „Oracle Text“ zeigt nur
   die eigenen Text-Indizes. Fehlt `ORADEV_MON` nur das Leserecht auf die CTXSYS-Sichten, sagt das die Zeile unter den
   Pillen.
+- **Neuer Benutzer:** legt nur Benutzer der PDB an, keine gemeinsamen (`C##`). DDL lässt sich nicht zurückrollen;
+  „Wieder entfernen" gibt es nur im selben Lauf und nur, solange der Benutzer keine Objekte hat. „Nur lesen" gilt für
+  die Tabellen und Views, die es beim Anlegen gibt; Views auf Tabellen Dritter, die ihr Besitzer nicht weitergeben darf,
+  bleiben aus. Ein ungespeichertes Worksheet liegt unter `sheets` im Wortlaut, auch mit einem Passwort darin.
 - **Oracle Text:** `CTX_ENTITY.EXTRACT` kennt nur Englisch; deutsche Funde gibt es nur über eigene Regeln, und nach
   ä, ö, ü, ß oder ° verschluckt EXTRACT den folgenden Leerraum – darum die Umschrift, in der auch die Regeln stehen
   müssen. Eine Koordinate direkt vor dem Satzpunkt und Monatsnamen im Datum finden die Regeln von CTX_DEMO nicht.
