@@ -554,8 +554,8 @@ public final class Phase15SmokeTest {
         boolean loaded = waitFor(() -> !v.isLoading(), 6000);
         final CockpitPictures.Sessions ses = (CockpitPictures.Sessions) v.getPicture(CockpitSection.Kind.SESSIONS);
         // seit Phase 26: Die erste Auffrischung fragt für „Oracle Text“ auch die DBA-Sichten und die Probe (zwei mehr)
-        check("Eine Auffrischung: sieben Abfragen (beim ersten Mal neun), keine weitere für ein Bild, ein Messpunkt im Verlauf",
-                loaded && executed(db) == before + 9 && v.getHistory().size() == 1 && ses.getNote() == null);
+        check("Eine Auffrischung: acht Abfragen (beim ersten Mal zehn), keine weitere für ein Bild, ein Messpunkt im Verlauf",
+                loaded && executed(db) == before + 10 && v.getHistory().size() == 1 && ses.getNote() == null);
         ui(() -> {
             FParticleGaugeModel g = ses.getGauge().getModel();
             check("Sitzungen: Nixie-Röhren zählen 3, das Instrument zeigt 2 aktive auf einer Skala bis 3: " + ses.describe(),
@@ -682,8 +682,8 @@ public final class Phase15SmokeTest {
         ui(() -> {
             FIcebergChartModel m = seg.getChart().getModel();
             // seit Phase 26 fragt „Aktualisieren“ für „Oracle Text“ auch die DBA-Sichten und die Probe (zwei mehr)
-            check("Auffrischen bei gezeigtem Bild: sieben Abfragen (+2 für Oracle Text) und die Eisberge dazu",
-                    executed(db) == beforeRefresh + 10
+            check("Auffrischen bei gezeigtem Bild: acht Abfragen (+2 für Oracle Text) und die Eisberge dazu",
+                    executed(db) == beforeRefresh + 11
                     && icebergQueries(db) == 2);
             check("Je Tabelle ein Eisberg: Tabelle über Wasser, Indizes (auch der räumliche) und LOBs darunter: " + seg.describe(),
                     m.getIcebergCount() == 2 && m.getIceberg(0).getLabel().equals("NETWORK_EDGES") && m.getIceberg(0).getVisibleValue() == 310.5
@@ -764,7 +764,7 @@ public final class Phase15SmokeTest {
         ui(v::refresh);
         waitFor(() -> !v.isLoading(), 6000);
         Thread.sleep(200);
-        check("Eingeklappt fragt das Bild nichts: nur die sieben Abfragen (+2 für Oracle Text)", executed(db) == before + 9
+        check("Eingeklappt fragt das Bild nichts: nur die acht Abfragen (+2 für Oracle Text)", executed(db) == before + 10
                 && icebergQueries(db) == icebergsBefore);
         ui(() -> v.setPictureVisible(true));
         waitFor(() -> !v.isIcebergLoading() && icebergQueries(db) == icebergsBefore + 1, 6000);

@@ -6,9 +6,14 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 /**
  * Der Ordner für die Zugangsdaten: {@code zugangsdaten} im Projekt. Weil Passwörter darin stehen, wird erst
@@ -200,6 +205,50 @@ public final class AccessFolder {
         if (!probe.delete()) {
             probe.deleteOnExit();
         }
+    }
+
+    /** Wie {@link #prepare()}, mit einem Satz dazu für die Liste. */
+    String ready() throws IOException {
+        prepare();
+        return state() == State.IGNORED ? "von Git ausgeblendet" : "in keinem Git-Repository";
+    }
+
+    // ------------------------------------------------------------------ Blätter
+
+    /** Zusatz im Namen eines Blatts, dessen Passwort nicht mehr gilt. */
+    static final String OLD = " (alt)";
+
+    /** Name der PDF-Datei, z. B. {@code Zugang HAFEN 2026-12-27 2250.pdf}. */
+    static String pdfName(String user, long now) {
+        return "Zugang " + user.replaceAll("[^A-Z0-9_$#]", "_") + " "
+                + new SimpleDateFormat("yyyy-MM-dd HHmm", Locale.GERMANY).format(new Date(now)) + ".pdf";
+    }
+
+    /** Die Blätter eines Benutzers in diesem Ordner, nach Namen; {@code valid}: ohne die alten. */
+    List<File> sheets(String user, boolean valid) {
+        Pattern p = Pattern.compile("Zugang " + Pattern.quote(user.replaceAll("[^A-Z0-9_$#]", "_"))
+                + " \\d{4}-\\d\\d-\\d\\d \\d{4}( \\(\\d+\\))?" + (valid ? "" : "( \\(alt\\)( \\(\\d+\\))?)?") + "\\.pdf");
+        List<File> out = new ArrayList<File>();
+        File[] all = dir.listFiles();
+        if (all != null) {
+            for (File f : all) {
+                if (f.isFile() && p.matcher(f.getName()).matches()) {
+                    out.add(f);
+                }
+            }
+        }
+        Collections.sort(out);
+        return out;
+    }
+
+    /** Kennzeichnet ein Blatt mit „(alt)“: Es bleibt liegen, sein Passwort gilt aber nicht mehr. */
+    static File retire(File sheet) throws IOException {
+        String n = sheet.getName();
+        File to = new AccessFolder(sheet.getParentFile()).file(n.substring(0, n.length() - 4) + OLD + ".pdf");
+        if (!sheet.renameTo(to)) {
+            throw new IOException(n + " lässt sich nicht umbenennen. Ist das PDF noch geöffnet?");
+        }
+        return to;
     }
 
     /** Eine noch freie Datei mit diesem Namen, sonst mit „ (2)“, „ (3)“ … */

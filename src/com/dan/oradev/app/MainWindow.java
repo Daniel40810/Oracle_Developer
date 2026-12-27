@@ -42,6 +42,8 @@ import com.dan.oradev.dock.DockZone;
 import com.dan.oradev.info.ClaudeInfo;
 import com.dan.oradev.info.GrantScript;
 import com.dan.oradev.user.UserCreator;
+import com.dan.oradev.user.PasswordView;
+import com.dan.oradev.user.RemoveView;
 import com.dan.oradev.user.UserWizard;
 import com.dan.oradev.meta.Catalog;
 import com.dan.oradev.meta.CatalogNode;
@@ -69,6 +71,7 @@ import com.dan.oradev.sql.ResultCursor;
 import com.dan.oradev.sql.RunListener;
 import com.dan.oradev.sql.Sql;
 import com.dan.oradev.editor.SqlEditor;
+import com.dan.oradev.dba.CockpitSection;
 import com.dan.oradev.dba.CockpitText;
 import com.dan.oradev.dba.CockpitView;
 import com.dan.oradev.plan.PlanView;
@@ -439,6 +442,36 @@ public final class MainWindow implements ConnectionsView.Actions {
                 ws.getEditor().insert(sql);
                 status.setMessage(title + ": Das Skript steht in " + ws.getName() + ". Es läuft erst, wenn du es ausführst.");
             }
+
+            @Override
+            public void newUser() {
+                MainWindow.this.newUser(dbaFor(null));
+            }
+
+            @Override
+            public void changePassword(String user, boolean locked) {
+                OraSession s = manager.getActive();
+                if (s == null) {
+                    return;
+                }
+                // Benutzer aus der Liste, Datenbank der aktiven Verbindung; gibt es ein Profil dafür, dieses
+                ConnectionProfile p = CockpitText.profileFor(store.list(), s.getProfile(), user);
+                if (p == null) {
+                    p = new ConnectionProfile();
+                    p.setName(user);
+                    p.setHost(s.getProfile().getHost());
+                    p.setPort(s.getProfile().getPort());
+                    p.setService(s.getProfile().getService());
+                    p.setSid(s.getProfile().isSid());
+                    p.setUser(user);
+                }
+                PasswordView.show(frame, manager, userHost, p, locked);
+            }
+
+            @Override
+            public void removeUser(String user) {
+                MainWindow.this.removeUser(user);
+            }
         });
         cockpitView.restoreState(settings);
         DataBars.setEnabled(settings.getInt("grid.datenbalken", 1) == 1);
@@ -745,6 +778,21 @@ public final class MainWindow implements ConnectionsView.Actions {
         neu("conn.newuser", "Verbindung", "Neuer Benutzer …", null, () -> newUser(null))
                 .hilfe("Wizard für einen neuen Datenbank-Benutzer: Passwort, Tablespace, Rollen und Rechte; schreibt ein PDF mit"
                         + " den Zugangsdaten und richtet auf Wunsch die Verbindung ein. Braucht eine DBA-Verbindung (SYSTEM oder SYS)");
+        neu("conn.password", "Verbindung", "Passwort ändern …", null, () -> {
+            ConnectionProfile p = connectionsView.getSelectedProfile();
+            if (p == null && manager.getActive() != null) {
+                p = manager.getActive().getProfile();
+            }
+            if (p == null) {
+                hint("Bitte zuerst eine Verbindung auswählen");
+            } else {
+                changePassword(p);
+            }
+        }).hilfe("Neues Passwort für den Benutzer der gewählten Verbindung: in der Datenbank, im Windows-Tresor und als neues PDF"
+                + " mit den Zugangsdaten");
+        neu("conn.removeuser", "Verbindung", "Benutzer entfernen …", null, () -> removeUser(null))
+                .hilfe("Zeigt, was einem Datenbank-Benutzer gehört und wer davon abhängt, und entfernt ihn nach Bestätigung samt"
+                        + " Verbindung und PDF. Braucht eine DBA-Verbindung (SYSTEM oder SYS)");
         neu("conn.edit", "Verbindung", "Bearbeiten …", null, () -> {
             ConnectionProfile p = requireSelection();
             if (p != null) {
@@ -1770,6 +1818,7 @@ public final class MainWindow implements ConnectionsView.Actions {
                 AppLog.ok("Verbunden: " + session.describe());
                 refreshProfiles();
                 loadNames(session);
+                warnExpiry(session);
             }
 
             @Override
@@ -2068,6 +2117,44 @@ public final class MainWindow implements ConnectionsView.Actions {
     }
 
     /** Holt die Tabellen- und View-Namen des Schemas, damit der Editor sie hervorhebt. */
+    /** So viele Tage vorher sagt das Programm beim Verbinden, dass ein Passwort abläuft. */
+    private static final int WARN_DAYS = CockpitSection.WARN_DAYS;
+
+    /** Läuft das Passwort dieses Benutzers bald ab? Dann ein Hinweis beim Verbinden. */
+    private void warnExpiry(final OraSession session) {
+        final ConnectionProfile p = session.getProfile();
+        SqlRunner r = sheets.runner(p.getId());
+        if (r == null || !PasswordView.isFor(p)) {
+            return;
+        }
+        r.query("SELECT TRUNC(expiry_date) - TRUNC(SYSDATE) FROM user_users WHERE expiry_date < SYSDATE + " + WARN_DAYS, 1, new SqlRunner.RowsCallback() {
+            @Override
+            public void rows(List<String[]> rows) {
+                String text = rows.isEmpty() ? null : expiryText(p.getUser().toUpperCase(java.util.Locale.ROOT), rows.get(0)[0]);
+                if (text != null) {
+                    AppLog.warn(text);
+                    status.setMessage(text);
+                    FToast.warning(frame, text);
+                }
+            }
+
+            @Override
+            public void failed(OraError error) {
+                // nur ein Hinweis: Ohne Antwort bleibt er aus
+            }
+        });
+    }
+
+    /** Text zum Ablauf in {@code days} Tagen; {@code null}, wenn die Angabe keine Zahl ist. */
+    static String expiryText(String user, String days) {
+        if (days == null || !days.trim().matches("-?\\d+")) {
+            return null;
+        }
+        int d = Integer.parseInt(days.trim());
+        return "Das Passwort von " + user + (d < 0 ? " ist abgelaufen" : d == 0 ? " läuft heute ab" : d == 1 ? " läuft morgen ab"
+                : " läuft in " + d + " Tagen ab") + ". Menü Verbindung, „Passwort ändern …“";
+    }
+
     private void loadNames(OraSession session) {
         final String id = session.getProfile().getId();
         SqlRunner r = sheets.runner(id);
@@ -2119,21 +2206,36 @@ public final class MainWindow implements ConnectionsView.Actions {
     /** Öffnet den Wizard „Neuer Benutzer“; {@code profileId}: das DBA-Profil zur Vorbelegung, sonst passend zur aktiven Verbindung. */
     @Override
     public void newUser(String profileId) {
-        String dba = profileId;
-        if (dba == null) {
-            ConnectionProfile p = connectionsView.getSelectedProfile();
-            if (p == null && manager.getActive() != null) {
-                p = manager.getActive().getProfile();
-            }
-            ConnectionProfile best = p == null ? null : GrantScript.dbaProfile(store.list(), p);
-            dba = p != null && p.isDba() ? p.getId() : best == null ? null : best.getId();
+        UserWizard.show(frame, manager, userHost, profileId != null ? profileId : dbaFor(connectionsView.getSelectedProfile()));
+    }
+
+    /** Id des DBA-Profils zur Datenbank dieses Profils, ohne Angabe zu der der aktiven Verbindung; {@code null}, wenn es keins gibt. */
+    private String dbaFor(ConnectionProfile profile) {
+        ConnectionProfile p = profile == null && manager.getActive() != null ? manager.getActive().getProfile() : profile;
+        ConnectionProfile best = p == null ? null : GrantScript.dbaProfile(store.list(), p);
+        return p != null && p.isDba() ? p.getId() : best == null ? null : best.getId();
+    }
+
+    /** Öffnet „Passwort ändern“ für den Benutzer eines Profils. */
+    @Override
+    public void changePassword(ConnectionProfile profile) {
+        if (!PasswordView.isFor(profile)) {
+            hint("Konten von Oracle ändert dieser Dialog nicht. Bitte die Verbindung des eigenen Benutzers wählen.");
+            return;
         }
-        UserWizard.show(frame, manager, userHost, dba);
+        PasswordView.show(frame, manager, userHost, profile, false);
+    }
+
+    /** Öffnet „Benutzer entfernen“; {@code user}: vorbelegt, sonst der Benutzer der gewählten Verbindung. */
+    private void removeUser(String user) {
+        ConnectionProfile p = connectionsView.getSelectedProfile();
+        String name = user != null ? user : p != null && PasswordView.isFor(p) ? p.getUser().toUpperCase(java.util.Locale.ROOT) : null;
+        RemoveView.show(frame, manager, userHost, dbaFor(user != null ? null : p), name);
     }
 
     private final UserWizard.Host userHost = new UserHost();
 
-    /** Was der Wizard „Neuer Benutzer“ vom Hauptfenster braucht. */
+    /** Was die Dialoge der Benutzerverwaltung vom Hauptfenster brauchen. */
     private final class UserHost implements UserWizard.Host {
         @Override
         public List<ConnectionProfile> profiles() {
@@ -2173,6 +2275,11 @@ public final class MainWindow implements ConnectionsView.Actions {
         @Override
         public File chooseFolder(java.awt.Component parent, File current) {
             return FileChoice.directory(parent, "benutzer", "Ordner für die Zugangsdaten");
+        }
+
+        @Override
+        public File chooseFiles(java.awt.Component parent, File current) {
+            return FileChoice.directory(parent, "directory", "Ordner für Dateien (Directory)");
         }
 
         @Override
@@ -2219,6 +2326,29 @@ public final class MainWindow implements ConnectionsView.Actions {
         public void removeConnection(ConnectionProfile profile) throws Exception {
             store.delete(profile.getId());
             vault.remove(profile.getId());
+        }
+
+        @Override
+        public void updatePassword(ConnectionProfile profile, char[] password) throws Exception {
+            vault.store(profile.getId(), password);
+        }
+
+        @Override
+        public boolean isConnected(ConnectionProfile profile) {
+            return manager.isConnected(profile.getId());
+        }
+
+        @Override
+        public void disconnect(ConnectionProfile profile) {
+            manager.close(manager.getSession(profile.getId()));
+        }
+
+        @Override
+        public void usersChanged() {
+            refreshProfiles();
+            if (dock.isOpen(VIEW_COCKPIT)) {
+                cockpitView.refresh();
+            }
         }
 
         @Override

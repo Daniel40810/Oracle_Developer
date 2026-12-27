@@ -9,13 +9,12 @@ import com.dan.oradev.sql.Sql;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 /** Was der Wizard anlegen soll – und die Anweisungen dazu, in der Reihenfolge der Ausführung. */
 public final class UserPlan {
 
     /** Art einer Anweisung. */
-    public enum Kind { PROFILE, TABLESPACE, USER, GRANT }
+    public enum Kind { PROFILE, TABLESPACE, USER, GRANT, DIRECTORY }
 
     /** Eine Anweisung mit Beschriftung für Liste und Skript. */
     public static final class Stmt {
@@ -66,6 +65,13 @@ public final class UserPlan {
     final List<UserRights.Item> rights = new ArrayList<UserRights.Item>();
     /** Schema, dessen Tabellen und Views der Benutzer lesen darf; {@code null}: keins. */
     String readFrom;
+    /** Name des Directory für BFILE; {@code null}: keins. */
+    String directory;
+    /** Der Ordner dahinter, aus Sicht des Datenbank-Servers. */
+    String directoryPath = "";
+    boolean directoryWrite;
+    /** Läuft die Datenbank auf diesem Rechner? Nur dann kann der Lauf den Ordner anlegen und prüfen. */
+    boolean directoryLocal;
     boolean connection;
     String connectionName = "";
     String colorHex = "#00B5AD";
@@ -161,7 +167,16 @@ public final class UserPlan {
                     "SELECT (SELECT COUNT(*) FROM dba_tab_privs WHERE grantee = " + Sql.lit(name) + " AND owner = " + lit
                     + " AND privilege = 'READ') || ' von ' || (SELECT COUNT(*) FROM (" + list + ")) || ' lesbar' FROM dual"));
         }
+        if (directory != null) {
+            String d = GrantScript.ident(directory);
+            out.add(new Stmt(Kind.DIRECTORY, "Directory " + directory, "CREATE DIRECTORY " + d + " AS " + Sql.lit(directoryPath)));
+            out.add(new Stmt(Kind.DIRECTORY, directoryRights() + " auf " + directory, "GRANT " + directoryRights() + " ON DIRECTORY " + d + " TO " + user));
+        }
         return out;
+    }
+
+    String directoryRights() {
+        return directoryWrite ? "READ, WRITE" : "READ";
     }
 
     /** Das Skript zum Zeigen und fürs PDF: dieselben Anweisungen, das Passwort maskiert. */
@@ -186,7 +201,6 @@ public final class UserPlan {
 
     /** Name der PDF-Datei, z. B. {@code Zugang HAFEN 2026-12-27 2250.pdf}. */
     String pdfName(long now) {
-        return "Zugang " + name.replaceAll("[^A-Z0-9_]", "_") + " "
-                + new java.text.SimpleDateFormat("yyyy-MM-dd HHmm", Locale.GERMANY).format(new java.util.Date(now)) + ".pdf";
+        return AccessFolder.pdfName(name, now);
     }
 }

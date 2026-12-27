@@ -60,14 +60,13 @@ import javax.swing.SwingWorker;
 
 /**
  * Der Wizard „Neuer Benutzer“: Ziel und Name, Passwort, Speicherplatz, Rechte, Ablage, Anlegen. Er arbeitet auf einer
- * eigenen DBA-Sitzung, damit seine DDL nichts festschreibt, was in einem Worksheet noch offen ist, und führt erst nach
- * der Zusammenfassung etwas aus.
+ * eigenen DBA-Sitzung und führt erst nach der Zusammenfassung etwas aus.
  */
-public final class UserWizard extends JPanel {
+public final class UserWizard extends WorkPanel {
 
     private static final long serialVersionUID = 1L;
 
-    /** Was der Wizard vom Programm braucht. */
+    /** Was der Wizard und die übrigen Dialoge der Benutzerverwaltung vom Programm brauchen. */
     public interface Host extends UserCreator.Env {
         List<ConnectionProfile> profiles();
 
@@ -83,6 +82,11 @@ public final class UserWizard extends JPanel {
         /** Ordner wählen; {@code null} bei Abbruch. */
         File chooseFolder(Component parent, File current);
 
+        /** Den Ordner hinter einem Directory wählen; {@code null} bei Abbruch. */
+        default File chooseFiles(Component parent, File current) {
+            return chooseFolder(parent, current);
+        }
+
         /** Eine Datei im zugehörigen Programm öffnen. */
         void openFile(File file);
 
@@ -90,23 +94,31 @@ public final class UserWizard extends JPanel {
 
         /** Der Benutzer ist angelegt; {@code claudeInfo}: danach verbinden und den Steckbrief erstellen. */
         void created(UserCreator run, boolean claudeInfo);
+
+        /** Merkt sich das neue Passwort einer vorhandenen Verbindung. */
+        default void updatePassword(ConnectionProfile profile, char[] password) throws Exception {
+            throw new UnsupportedOperationException();
+        }
+
+        /** Ist diese Verbindung im Programm offen? */
+        default boolean isConnected(ConnectionProfile profile) { return false; }
+
+        /** Trennt eine offene Verbindung (offene Transaktion wird zurückgerollt). Synchron, nicht vom EDT. */
+        default void disconnect(ConnectionProfile profile) { }
+
+        /** An einem Benutzer hat sich etwas geändert: Baum und Cockpit auffrischen. */
+        default void usersChanged() { }
     }
 
     /** Einstellung: von Hand gewählter Ordner für die PDFs. */
     public static final String FOLDER = "benutzer.ordner";
+    /** Einstellung: der Ordner, unter dem die Datei-Ordner neuer Benutzer liegen. */
+    public static final String FILES = "benutzer.dateien";
 
     private static final String[] STEPS = {"Ziel", "Passwort", "Speicherplatz", "Rechte", "Ablage", "Anlegen"};
     private static final String NEW_TABLESPACE = "Neuer Tablespace …";
     private static final String NO_SCHEMA = "keinem Schema";
     private static final String[] COLORS = {"Türkis", "Weinrot", "Messing", "Blau", "Grün", "Violett"};
-    private static final Color WARN = new Color(0xE8A33D);
-    private static final Color ERR = new Color(0xE5534B);
-    private static final Color OK = new Color(0x4CC38A);
-
-    private final transient ConnectionManager manager;
-    private final transient Host host;
-    private transient Runnable close = () -> { };
-
     private final DefaultFWizardModel model = new DefaultFWizardModel();
     private final FWizard wizard = new FWizard();
 
@@ -128,6 +140,13 @@ public final class UserWizard extends JPanel {
     private final JLabel fileHint = small(" ");
     private final FComboBox quotaBox = new FComboBox(new Object[] {"unbegrenzt", "100 MB", "500 MB", "1000 MB", "5000 MB", "keine Quota"});
     private final FComboBox tempBox = new FComboBox();
+    private final Check directoryBox = new Check("Einen Ordner für Dateien freigeben (Directory für BFILE)");
+    private final Check directoryWrite = new Check("auch schreiben");
+    private final FTextfield directoryName = field("Name des Directory");
+    private final FTextfield directoryPath = field("Ordner auf dem Datenbank-Server");
+    private final FButton directoryChoose = new FButton("Wählen …");
+    private final JLabel directoryHint = small(" ");
+    private final JPanel directory = clear(new BorderLayout(0, 4));
     private final JPanel newTablespace = clear(new BorderLayout(0, 4));
     // 4 Rechte
     private final FComboBox templateBox = new FComboBox(UserRights.Template.values());
@@ -135,58 +154,44 @@ public final class UserWizard extends JPanel {
     private final FComboBox readBox = new FComboBox();
     private final JLabel likeHint = small(" ");
     private final JPanel rightsList = new Column();
-    private final transient Map<UserRights.Item, FCheckBox> boxes = new LinkedHashMap<UserRights.Item, FCheckBox>();
+    private final transient Map<UserRights.Item, Check> boxes = new LinkedHashMap<UserRights.Item, Check>();
     // 5 Ablage
-    private final FCheckBox connectionBox = new FCheckBox("Verbindung dauerhaft in Oracle_Developer einrichten");
+    private final Check connectionBox = new Check("Verbindung dauerhaft in Oracle_Developer einrichten");
     private final FTextfield connectionName = field("Name der Verbindung");
     private final FComboBox colorBox = new FComboBox(COLORS);
-    private final FCheckBox claudeBox = new FCheckBox("Danach verbinden und eine Claude-Info erstellen");
-    private final JLabel folderLabel = new JLabel(" ");
-    private final JLabel folderState = small(" ");
-    private final FButton folderButton = new FButton("Anderer Ordner …");
-    private final FButton ignoreButton = new FButton("In .gitignore eintragen");
-    private final FCheckBox protectBox = new FCheckBox("PDF mit einem Kennwort schützen");
+    private final Check claudeBox = new Check("Danach verbinden und eine Claude-Info erstellen");
+    private final FolderBox folderBox;
+    private final Check protectBox = new Check("PDF mit einem Kennwort schützen");
     private final FPasswordfield pdfPassword = new FPasswordfield();
     // 6 Anlegen
     private final CardLayout lastCards = new CardLayout();
     private final JPanel last = clear(lastCards);
     private final JLabel summary = new JLabel(" ");
     private final SqlEditor preview = new SqlEditor();
-    private final JPanel taskList = new Column();
+    private final TaskList taskList = new TaskList();
     private final JLabel outcome = new JLabel(" ");
     private final FButton openPdf = new FButton("PDF öffnen");
     private final FButton copyPassword = new FButton("Passwort kopieren");
     private final FButton skip = new FButton("Schritt auslassen");
     private final FButton undo = new FButton("Wieder entfernen");
     // Fuß
-    private final JLabel message = new JLabel(" ");
     private final FButton cancel = new FButton("Abbrechen");
     private final FButton back = new FButton("Zurück");
     private final FButton next = new FButton("Weiter");
 
-    private transient OraSession session;
-    private transient SqlRunner runner;
-    private String sessionProfile;
     private transient UserCatalog catalog;
     private transient UserCatalog.Copy copy;
     private transient UserCreator creator;
-    private transient AccessFolder folder;
-    private boolean busy;
+    private String suggestedPath;
     private boolean started;
     private boolean finished;
-    private boolean closed;
 
     /**
      * @param preferred Id des DBA-Profils zur Vorbelegung oder {@code null}
      */
     public UserWizard(ConnectionManager manager, Host host, String preferred) {
-        super(new BorderLayout());
-        this.manager = manager;
-        this.host = host;
-        String saved = host.setting(FOLDER, "");
-        File project = AccessFolder.findProject();
-        folder = new AccessFolder(!saved.isEmpty() ? new File(saved) : project != null ? new File(project, AccessFolder.NAME)
-                : new File(com.dan.oradev.store.AppPaths.dataDir(), AccessFolder.NAME));
+        super(manager, host);
+        folderBox = new FolderBox(this);
         build();
         fillProfiles(preferred);
         password.setText(new String(PasswordMaker.create()));
@@ -196,68 +201,19 @@ public final class UserWizard extends JPanel {
     /** Zeigt den Wizard als Dialog; kehrt zurück, wenn er geschlossen ist. */
     public static void show(Window owner, ConnectionManager manager, Host host, String preferred) {
         final UserWizard w = new UserWizard(manager, host, preferred);
-        final FDialog dialog = new FDialog(owner, "Neuer Benutzer", true) {
-            private static final long serialVersionUID = 1L;
-
-            @Override
-            public void dispose() {
-                // auch das Kreuz oben fragt nach, wenn der Benutzer erst halb angelegt ist
-                if (w.mayClose()) {
-                    super.dispose();
-                }
-            }
-        };
-        dialog.setLogoType(FIconType.DATABASE);
-        w.close = dialog::dispose;
-        dialog.getComponentPane().setLayout(new BorderLayout());
-        dialog.getComponentPane().add(w, BorderLayout.CENTER);
-        dialog.setComponentPaneColor(FTheme.getInstance().getBackground());
-        dialog.setPreferredDialogSize(new Dimension(880, 720));
-        Faerber.faerbe(dialog.getRootPane());
-        w.paintTheme();
-        dialog.pack();
-        dialog.setLocationRelativeTo(owner);
-        dialog.setVisible(true);
-        w.dispose();
+        w.showDialog(owner, "Neuer Benutzer", FIconType.DATABASE, new Dimension(880, 720));
         if (w.finished) {
             host.created(w.creator, w.creator.getPlan().claudeInfo);
         }
     }
 
-    /** Schließt die eigene Sitzung und löscht die Passwörter aus dem Speicher; läuft noch etwas, danach. */
-    public void dispose() {
-        closed = true;
-        if (busy) {
-            return;
-        }
-        closeSession();
+    @Override
+    void wipe() {
         if (creator != null) {
             Arrays.fill(creator.getPlan().password, '\0');
         }
         password.setText("");
         pdfPassword.setText("");
-    }
-
-    private void closeSession() {
-        final OraSession s = session;
-        final SqlRunner r = runner;
-        session = null;
-        runner = null;
-        sessionProfile = null;
-        if (r != null) {
-            r.shutdown();
-        }
-        if (s != null) {
-            Thread t = new Thread(() -> {
-                try {
-                    s.getConnection().close();
-                } catch (Exception ex) {
-                    // beim Schließen gibt es nichts mehr zu retten
-                }
-            }, "oradev-benutzer-schliessen");
-            t.setDaemon(true);
-            t.start();
-        }
     }
 
     // ------------------------------------------------------------------ Vorbelegung
@@ -272,7 +228,7 @@ public final class UserWizard extends JPanel {
         int at = 0;
         for (int i = 0; i < dbaProfiles.size(); i++) {
             ConnectionProfile p = dbaProfiles.get(i);
-            m.addElement(p.getName() + "  ·  " + p.shortLabel());
+            m.addElement(label(p));
             if (p.getId().equals(preferred)) {
                 at = i;
             }
@@ -333,8 +289,17 @@ public final class UserWizard extends JPanel {
         if (connectionName.getText().trim().isEmpty()) {
             connectionName.setText(user);
         }
+        if (directoryName.getText().trim().isEmpty() || directoryName.getText().endsWith("_DATEIEN")) {
+            directoryName.setText(user + "_DATEIEN");
+        }
+        if (directoryPath.getText().trim().isEmpty() || directoryPath.getText().equals(suggestedPath)) {
+            String base = host.setting(FILES, "C:\\OracleDaten");
+            suggestedPath = base + (base.contains("/") ? "/" : "\\") + user;
+            directoryPath.setText(suggestedPath);
+        }
         updateTablespace();
         updateProfileHint();
+        updateDirectory();
     }
 
     private static String life(String days) {
@@ -412,44 +377,7 @@ public final class UserWizard extends JPanel {
             say(form, ERR);
             return;
         }
-        final ConnectionProfile p = dbaProfiles.get(i);
-        if (session != null && p.getId().equals(sessionProfile)) {
-            readCatalog();
-            return;
-        }
-        final char[] pw = host.password(SwingUtilities.getWindowAncestor(this), p);
-        if (pw == null || pw.length == 0) {
-            say("Ohne Passwort für " + p.getName() + " geht es nicht weiter.", WARN);
-            return;
-        }
-        closeSession();
-        begin("Verbinde mit " + p.shortLabel() + " …");
-        new SwingWorker<OraSession, Void>() {
-            @Override
-            protected OraSession doInBackground() throws Exception {
-                try {
-                    return manager.openPrivate(p, pw);
-                } finally {
-                    Arrays.fill(pw, '\0');
-                }
-            }
-
-            @Override
-            protected void done() {
-                try {
-                    session = get();
-                    runner = new SqlRunner(session);
-                    sessionProfile = p.getId();
-                    end();
-                    if (!closed) {
-                        readCatalog();
-                    }
-                } catch (Exception ex) {
-                    end();
-                    say("Anmeldung gescheitert: " + ConnectionManager.describeError(ex.getCause() != null ? ex.getCause() : ex), ERR);
-                }
-            }
-        }.execute();
+        connect(dbaProfiles.get(i), pw -> readCatalog());
     }
 
     private void readCatalog() {
@@ -466,7 +394,7 @@ public final class UserWizard extends JPanel {
             }
             fillFromCatalog();
             forward();
-        }, text -> text.contains("ORA-00942") ? "Dieser Benutzer darf die DBA-Sichten nicht lesen. Bitte SYSTEM oder SYS (Rolle SYSDBA) nehmen." : text);
+        }, WorkPanel::needsDba);
     }
 
     private boolean newTablespaceChosen() {
@@ -489,7 +417,62 @@ public final class UserWizard extends JPanel {
                 return;
             }
         }
+        String problem = directoryBox.isSelected() ? directoryProblem() : null;
+        if (problem != null) {
+            say(problem, ERR);
+            return;
+        }
         forward();
+    }
+
+    private String chosenDirectory() {
+        return directoryName.getText().trim().toUpperCase(Locale.ROOT);
+    }
+
+    /** Der Ordner ohne Schrägstrich am Ende. */
+    private String chosenPath() {
+        String p = directoryPath.getText().trim();
+        return p.length() > 3 && (p.endsWith("\\") || p.endsWith("/")) ? p.substring(0, p.length() - 1) : p;
+    }
+
+    /** Was am Directory nicht geht; {@code null}, wenn es passt. */
+    private String directoryProblem() {
+        String d = chosenDirectory();
+        if (!d.matches("[A-Z][A-Z0-9_$#]*") || d.length() > 30) {
+            return "Das Directory braucht einen Namen aus A–Z, 0–9 und _, höchstens 30 Zeichen.";
+        }
+        if (catalog.hasDirectory(d)) {
+            return "Ein Directory " + d + " gibt es schon – bitte anders nennen.";
+        }
+        String p = chosenPath();
+        if (!p.matches("[A-Za-z]:\\\\[^\\\\/:*?\"<>|].*|/[^/].*|\\\\\\\\[^\\\\]+\\\\[^\\\\]+.*")) {
+            return "Bitte einen vollständigen Pfad zu einem eigenen Ordner angeben, z. B. C:\\OracleDaten\\" + userName() + ".";
+        }
+        return p.indexOf('\'') >= 0 || p.contains("..") ? "Der Pfad darf weder ' noch .. enthalten." : null;
+    }
+
+    /** Läuft die Datenbank auf diesem Rechner? */
+    private boolean local() {
+        return session != null && isLocal(session.getProfile().getHost());
+    }
+
+    static boolean isLocal(String host) {
+        String h = host == null ? "" : host.trim();
+        if (h.isEmpty() || h.equalsIgnoreCase("localhost") || h.equals("127.0.0.1") || h.equals("::1") || h.equals("[::1]")) {
+            return true;
+        }
+        String own = System.getenv("COMPUTERNAME");
+        return own != null && h.equalsIgnoreCase(own);
+    }
+
+    private void updateDirectory() {
+        boolean on = directoryBox.isSelected();
+        directory.setVisible(on);
+        directoryWrite.setVisible(on);
+        directoryChoose.setVisible(local());
+        directoryHint.setText(local() ? "Fehlt der Ordner, legt ihn der Wizard an und fragt Oracle, ob es ihn lesen kann. Am besten nicht unter C:\\Users."
+                : "Der Pfad gilt auf " + (session == null ? "dem Server" : session.getProfile().getHost()) + "; dort muss der Ordner schon da sein.");
+        revalidate();
     }
 
     private void leaveRights() {
@@ -497,7 +480,7 @@ public final class UserWizard extends JPanel {
             say("Erst einen Benutzer wählen, dessen Rechte übernommen werden.", ERR);
             return;
         }
-        for (Map.Entry<UserRights.Item, FCheckBox> e : boxes.entrySet()) {
+        for (Map.Entry<UserRights.Item, Check> e : boxes.entrySet()) {
             if (e.getValue().isSelected() && (e.getKey().getKey().equals("CREATE SESSION") || e.getKey().getGroup() == UserRights.Group.ROLES)) {
                 forward();
                 return;
@@ -522,64 +505,15 @@ public final class UserWizard extends JPanel {
             say("Das Kennwort für das PDF braucht mindestens 6 Zeichen.", ERR);
             return;
         }
-        checkFolder(() -> {
-            if (folderKind == AccessFolder.State.VISIBLE) {
+        folderBox.check(() -> {
+            if (folderBox.isVisibleToGit()) {
                 say("Git nähme das PDF mit. Erst den Ordner in .gitignore eintragen oder einen anderen wählen.", ERR);
                 return;
             }
-            creator = new UserCreator(plan(), folder, host, System.currentTimeMillis());
+            creator = new UserCreator(plan(), folderBox.getFolder(), host, System.currentTimeMillis());
             showSummary();
             forward();
         });
-    }
-
-    private transient AccessFolder.State folderKind;
-
-    /** Fragt im Hintergrund, ob Git den Ordner ausblendet (das kann einen Aufruf von Git kosten). */
-    private void checkFolder(final Runnable then) {
-        final AccessFolder f = folder;
-        begin("Prüfe den Ordner …");
-        new SwingWorker<AccessFolder.State, Void>() {
-            @Override
-            protected AccessFolder.State doInBackground() {
-                return f.state();
-            }
-
-            @Override
-            protected void done() {
-                AccessFolder.State s;
-                try {
-                    s = get();
-                } catch (Exception ex) {
-                    s = AccessFolder.State.VISIBLE;
-                }
-                folderKind = s;
-                showFolder();
-                end();
-                say(" ", null);
-                if (then != null) {
-                    then.run();
-                }
-            }
-        }.execute();
-    }
-
-    private void showFolder() {
-        folderLabel.setText(folder.getDir().getPath());
-        folderLabel.setToolTipText(folder.getDir().getPath());
-        ignoreButton.setVisible(folderKind == AccessFolder.State.VISIBLE);
-        if (folderKind == null) {
-            folderState.setText(" ");
-        } else if (folderKind == AccessFolder.State.IGNORED) {
-            folderState.setText("✓ Git blendet den Ordner aus; das Passwort kommt nicht ins Repository");
-            folderState.setForeground(OK);
-        } else if (folderKind == AccessFolder.State.NO_GIT) {
-            folderState.setText("✓ Der Ordner liegt in keinem Git-Repository");
-            folderState.setForeground(OK);
-        } else {
-            folderState.setText("Git nähme den Inhalt mit – so schreibt der Wizard dort nichts");
-            folderState.setForeground(WARN);
-        }
     }
 
     /** Baut den Plan aus den Eingaben. */
@@ -598,12 +532,18 @@ public final class UserWizard extends JPanel {
         p.quotaMb = quotaBox.getSelectedIndex() == 0 ? UserPlan.UNLIMITED : quotaBox.getSelectedIndex() == quotaBox.getItemCount() - 1 ? 0
                 : number(quotaBox, 500);
         p.temp = String.valueOf(tempBox.getSelectedItem());
-        for (Map.Entry<UserRights.Item, FCheckBox> e : boxes.entrySet()) {
+        for (Map.Entry<UserRights.Item, Check> e : boxes.entrySet()) {
             if (e.getValue().isSelected() && e.getKey().isAvailable()) {
                 p.rights.add(e.getKey());
             }
         }
         p.readFrom = readBox.getSelectedIndex() > 0 ? String.valueOf(readBox.getSelectedItem()) : null;
+        if (directoryBox.isSelected()) {
+            p.directory = chosenDirectory();
+            p.directoryPath = chosenPath();
+            p.directoryWrite = directoryWrite.isSelected();
+            p.directoryLocal = local();
+        }
         p.connection = connectionBox.isSelected();
         p.connectionName = p.connection ? connectionName.getText().trim() : p.name;
         p.colorHex = ConnectionForm.TAG_COLORS[Math.max(0, colorBox.getSelectedIndex())];
@@ -630,7 +570,7 @@ public final class UserWizard extends JPanel {
             grants += s.getKind() == UserPlan.Kind.GRANT ? 1 : 0;
         }
         summary.setText("<html><b>" + html(p.name) + "</b> in " + html(p.container) + " · Tablespace " + html(p.tablespace) + ", Quota "
-                + p.quotaText() + " · " + grants + (grants == 1 ? " Recht" : " Rechte") + " · PDF in " + html(folder.getDir().getName())
+                + p.quotaText() + (p.directory == null ? "" : " · Directory " + html(p.directory)) + " · " + grants + (grants == 1 ? " Recht" : " Rechte") + " · PDF in " + html(folderBox.getFolder().getDir().getName())
                 + (p.pdfPassword == null ? "" : ", mit Kennwort") + (p.connection ? " · Verbindung „" + html(p.connectionName) + "“" : "")
                 + "<br>Erst „Anlegen“ führt das aus. *** steht für das Passwort.</html>");
         preview.setText(p.script(System.currentTimeMillis()));
@@ -649,9 +589,18 @@ public final class UserWizard extends JPanel {
             finished = done;
             showTasks();
             if (done) {
+                rememberFiles(c.getPlan());
                 host.status("Benutzer " + c.getPlan().getName() + " angelegt" + (c.getPdf() == null ? "" : " · " + c.getPdf().getName()));
             }
         }, text -> text);
+    }
+
+    /** Liegt der Datei-Ordner nicht am vorgeschlagenen Ort, schlägt der nächste Wizard dessen Elternordner vor. */
+    private void rememberFiles(UserPlan p) {
+        int cut = Math.max(p.directoryPath.lastIndexOf('\\'), p.directoryPath.lastIndexOf('/'));
+        if (p.directory != null && cut > 2) {
+            host.putSetting(FILES, p.directoryPath.substring(0, cut));
+        }
     }
 
     private void skipFailed() {
@@ -679,42 +628,7 @@ public final class UserWizard extends JPanel {
         if (creator == null) {
             return;
         }
-        FTheme th = FTheme.getInstance();
-        taskList.removeAll();
-        GridBagConstraints c = new GridBagConstraints();
-        c.gridy = 0;
-        c.anchor = GridBagConstraints.NORTHWEST;
-        Component current = null;
-        for (UserCreator.Task t : creator.getTasks()) {
-            JLabel mark = new JLabel(mark(t.getState()));
-            mark.setForeground(color(t.getState()));
-            mark.setFont(th.getFont(FFontRole.BODY).deriveFont(Font.BOLD));
-            JLabel label = text(t.getLabel(), false);
-            label.setForeground(t.getState() == UserCreator.State.OPEN ? th.getTextMuted() : th.getText());
-            JLabel detail = small(t.getDetail().isEmpty() ? " " : t.getState() == UserCreator.State.FAILED
-                    ? "<html><body style='width:330px'>" + html(t.getDetail()) + "</body></html>" : t.getDetail());
-            detail.setForeground(t.getState() == UserCreator.State.FAILED ? ERR : th.getTextMuted());
-            c.gridx = 0;
-            c.weightx = 0;
-            c.insets = new Insets(4, 4, 4, 10);
-            taskList.add(mark, c);
-            c.gridx = 1;
-            c.insets = new Insets(4, 0, 4, 18);
-            taskList.add(label, c);
-            c.gridx = 2;
-            c.weightx = 1;
-            c.fill = GridBagConstraints.HORIZONTAL;
-            taskList.add(detail, c);
-            c.fill = GridBagConstraints.NONE;
-            c.gridy++;
-            if (t.getState() == UserCreator.State.RUNNING || t.getState() == UserCreator.State.FAILED) {
-                current = label;
-            }
-        }
-        c.gridx = 0;
-        c.weightx = 0;
-        c.weighty = 1;
-        taskList.add(clear(new BorderLayout()), c);
+        taskList.show(creator);
         UserCreator.Task bad = creator.failed();
         if (finished) {
             outcome.setText(creator.getPlan().getName() + " ist angelegt." + (creator.getPdf() == null
@@ -733,25 +647,10 @@ public final class UserWizard extends JPanel {
         skip.setVisible(bad != null && bad.isSkippable());
         undo.setVisible(bad != null);
         afterStep();
-        taskList.revalidate();
-        taskList.repaint();
-        if (current instanceof JComponent) {
-            final JComponent j = (JComponent) current;
-            SwingUtilities.invokeLater(() -> j.scrollRectToVisible(new java.awt.Rectangle(0, 0, 10, j.getHeight() + 40)));
-        }
-    }
-
-    private static String mark(UserCreator.State s) {
-        return s == UserCreator.State.DONE ? "✓" : s == UserCreator.State.FAILED ? "✗" : s == UserCreator.State.SKIPPED ? "–"
-                : s == UserCreator.State.RUNNING ? "▸" : "·";
-    }
-
-    private static Color color(UserCreator.State s) {
-        return s == UserCreator.State.DONE ? OK : s == UserCreator.State.FAILED ? ERR : s == UserCreator.State.RUNNING ? WARN
-                : FTheme.getInstance().getTextMuted();
     }
 
     /** Darf das Fenster zu? Nicht mitten im Anlegen; bei einem halb angelegten Benutzer nur nach Rückfrage. */
+    @Override
     boolean mayClose() {
         if (!started || finished || closed) {
             return true;
@@ -765,59 +664,10 @@ public final class UserWizard extends JPanel {
                 "Neuer Benutzer", FOptionPane.YES_NO_OPTION) == FOptionPane.YES_OPTION;
     }
 
-    // ------------------------------------------------------------------ Hintergrund
+    // ------------------------------------------------------------------ Anzeige
 
-    private interface Job<T> {
-        T run(java.sql.Connection con) throws Exception;
-    }
-
-    private <T> void work(String what, final Job<T> job, final Consumer<T> then, final java.util.function.UnaryOperator<String> error) {
-        if (runner == null) {
-            say("Die DBA-Verbindung ist geschlossen.", ERR);
-            return;
-        }
-        begin(what);
-        runner.work((con, watch) -> job.run(con), false, new SqlRunner.WorkCallback<T>() {
-            @Override
-            public void done(T value) {
-                end();
-                say(" ", null);
-                if (!closed) {
-                    then.accept(value);
-                }
-                afterStep();
-            }
-
-            @Override
-            public void failed(OraError e) {
-                end();
-                say(error.apply(e.firstLine()), ERR);
-                afterStep();
-            }
-        });
-    }
-
-    private void begin(String what) {
-        busy = true;
-        say(what, null);
-        afterStep();
-    }
-
-    private void end() {
-        busy = false;
-        if (closed) {
-            dispose();
-        }
-        afterStep();
-    }
-
-    private void say(String text, Color color) {
-        message.setText(text == null || text.isEmpty() ? " " : text);
-        message.setToolTipText(color == null ? null : text);
-        message.setForeground(color == null ? FTheme.getInstance().getTextMuted() : color);
-    }
-
-    private void afterStep() {
+    @Override
+    void afterStep() {
         int i = model.getCurrentIndex();
         back.setEnabled(!busy && !started && i > 0);
         next.setEnabled(!busy);
@@ -826,8 +676,8 @@ public final class UserWizard extends JPanel {
         cancel.setText(started ? "Schließen" : "Abbrechen");
         skip.setEnabled(!busy);
         undo.setEnabled(!busy);
-        if (i == 4 && folderKind == null && !busy) {
-            checkFolder(null);
+        if (i == 4 && !folderBox.isKnown() && !busy) {
+            folderBox.check(null);
         }
     }
 
@@ -909,7 +759,7 @@ public final class UserWizard extends JPanel {
                 c.gridy++;
                 c.gridwidth = 1;
             }
-            FCheckBox box = new FCheckBox(it.getLabel());
+            Check box = new Check(it.getLabel());
             box.setSelected(it.isAvailable() && on.contains(it.getKey()));
             box.setEnabled(it.isAvailable());
             boxes.put(it, box);
@@ -948,108 +798,7 @@ public final class UserWizard extends JPanel {
 
     // ------------------------------------------------------------------ Aufbau
 
-    private static FTextfield field(String label) {
-        FTextfield f = new FTextfield();
-        f.setLabelText(label);
-        return f;
-    }
-
-    private static JLabel small(String text) {
-        JLabel l = new JLabel(text);
-        l.setFont(FTheme.getInstance().getFont(FFontRole.CAPTION));
-        l.setForeground(FTheme.getInstance().getTextMuted());
-        return l;
-    }
-
-    private static JPanel clear(java.awt.LayoutManager layout) {
-        JPanel p = new JPanel(layout);
-        p.setOpaque(false);
-        return p;
-    }
-
-    private static String html(String s) {
-        return s == null ? "" : s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
-    }
-
-    /** Liste im Rollbereich, so breit wie dieser: gerollt wird nur nach unten. */
-    private static final class Column extends JPanel implements Scrollable {
-        private static final long serialVersionUID = 1L;
-
-        Column() {
-            super(new GridBagLayout());
-            setOpaque(false);
-            setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
-        }
-
-        @Override
-        public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
-
-        @Override
-        public int getScrollableUnitIncrement(java.awt.Rectangle r, int o, int d) { return 18; }
-
-        @Override
-        public int getScrollableBlockIncrement(java.awt.Rectangle r, int o, int d) { return Math.max(18, r.height - 18); }
-
-        @Override
-        public boolean getScrollableTracksViewportWidth() { return true; }
-
-        @Override
-        public boolean getScrollableTracksViewportHeight() { return false; }
-    }
-
-    private static JLabel text(String t, boolean bold) {
-        JLabel l = new JLabel(t);
-        Font f = FTheme.getInstance().getFont(FFontRole.BODY);
-        l.setFont(bold ? f.deriveFont(Font.BOLD) : f);
-        l.setForeground(FTheme.getInstance().getText());
-        return l;
-    }
-
-    /** Eine Seite aus Zeilen; am Ende bleibt Luft. */
-    private static final class Page {
-        final JPanel panel = clear(new GridBagLayout());
-        private final GridBagConstraints c = new GridBagConstraints();
-
-        Page() {
-            panel.setBorder(BorderFactory.createEmptyBorder(16, 2, 0, 2));
-            c.gridx = 0;
-            c.gridy = 0;
-            c.weightx = 1;
-            c.fill = GridBagConstraints.HORIZONTAL;
-            c.anchor = GridBagConstraints.NORTHWEST;
-        }
-
-        Page head(String text) {
-            return add(text(text, true), c.gridy == 0 ? 0 : 16, 6);
-        }
-
-        Page add(JComponent x, int above, int below) {
-            c.insets = new Insets(above, 0, below, 0);
-            panel.add(x, c);
-            c.gridy++;
-            return this;
-        }
-
-        JPanel done() {
-            c.weighty = 1;
-            c.fill = GridBagConstraints.BOTH;
-            panel.add(clear(new BorderLayout()), c);
-            return panel;
-        }
-    }
-
-    private static JPanel pair(JComponent left, JComponent right) {
-        JPanel p = clear(new BorderLayout(12, 0));
-        p.add(left, BorderLayout.CENTER);
-        p.add(right, BorderLayout.EAST);
-        return p;
-    }
-
     private void build() {
-        setOpaque(true);
-        setBackground(FTheme.getInstance().getBackground());
-        setBorder(BorderFactory.createEmptyBorder(14, 22, 16, 22));
-
         JPanel one = new Page().head("Wer legt an?").add(dbaBox, 0, 4)
                 .add(small("Ein DBA auf der Datenbank, in der der Benutzer entstehen soll. Der Wizard öffnet dafür eine eigene Sitzung."), 0, 0)
                 .head("Wer entsteht?").add(name, 0, 4)
@@ -1067,10 +816,30 @@ public final class UserWizard extends JPanel {
         maxBox.setSelectedIndex(1);
         maxBox.setPreferredSize(new Dimension(170, 54));
         colorBox.setPreferredSize(new Dimension(170, 54));
+        JPanel quota = clear(new BorderLayout(0, 4));
+        quota.add(text("Quota", true), BorderLayout.NORTH);
+        quota.add(quotaBox, BorderLayout.CENTER);
+        JPanel temp = clear(new BorderLayout(0, 4));
+        temp.add(text("Temporärer Tablespace", true), BorderLayout.NORTH);
+        temp.add(tempBox, BorderLayout.CENTER);
+        directoryChoose.setVariant(FButtonVariant.GHOST);
+        directoryName.setPreferredSize(new Dimension(230, 54));
+        JPanel share = clear(new BorderLayout(12, 0));
+        share.add(directoryName, BorderLayout.WEST);
+        share.add(pair(directoryPath, directoryChoose), BorderLayout.CENTER);
+        directory.add(share, BorderLayout.CENTER);
+        directory.add(directoryHint, BorderLayout.SOUTH);
+        directory.setVisible(false);
+        JPanel open = clear(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        open.add(directoryBox);
+        open.add(javax.swing.Box.createHorizontalStrut(18));
+        open.add(directoryWrite);
+        directoryWrite.setVisible(false);
         JPanel three = new Page().head("Standard-Tablespace").add(tablespaceBox, 0, 4)
-                .add(small("Hier landen Tabellen und Indizes. SYSTEM und SYSAUX stehen nicht zur Wahl."), 0, 6).add(newTablespace, 4, 4)
-                .head("Quota").add(quotaBox, 0, 4).add(small("Wie viel Platz er dort belegen darf. Ohne Quota endet das erste INSERT mit ORA-01950."), 0, 0)
-                .head("Temporärer Tablespace").add(tempBox, 0, 0).done();
+                .add(small("Hier landen Tabellen und Indizes. SYSTEM und SYSAUX stehen nicht zur Wahl."), 0, 4).add(newTablespace, 4, 0)
+                .add(halves(quota, temp), 14, 4)
+                .add(small("Die Quota begrenzt, wie viel Platz er belegen darf. Ohne Quota endet das erste INSERT mit ORA-01950."), 0, 0)
+                .head("Dateien").add(open, 0, 6).add(directory, 0, 0).done();
 
         JPanel four = clear(new BorderLayout(0, 8));
         four.setBorder(BorderFactory.createEmptyBorder(14, 2, 0, 2));
@@ -1098,18 +867,12 @@ public final class UserWizard extends JPanel {
         four.add(read, BorderLayout.SOUTH);
         likeBox.setVisible(false);
 
-        folderButton.setVariant(FButtonVariant.GHOST);
-        ignoreButton.setVariant(FButtonVariant.PRIMARY);
-        ignoreButton.setVisible(false);
         pdfPassword.setLabelText("Kennwort zum Öffnen des PDFs");
         pdfPassword.setEnabled(false);
-        JPanel buttons = clear(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        buttons.add(ignoreButton);
-        buttons.add(folderButton);
         JPanel five = new Page().head("Verbindung").add(connectionBox, 0, 6).add(pair(connectionName, colorBox), 0, 4)
                 .add(small("Das Passwort liegt dann verschlüsselt im Windows-Tresor (DPAPI). Ohne Häkchen bleibt im Programm nichts zurück."), 0, 6)
                 .add(claudeBox, 0, 0)
-                .head("PDF mit den Zugangsdaten").add(pair(folderLabel, buttons), 0, 2).add(folderState, 0, 8)
+                .head("PDF mit den Zugangsdaten").add(folderBox, 0, 8)
                 .add(protectBox, 0, 6).add(pdfPassword, 0, 4)
                 .add(small("Im PDF steht das Passwort lesbar. .gitignore schützt vor Git, nicht vor Sicherungen und Cloud-Ordnern."), 0, 0).done();
         connectionBox.setSelected(true);
@@ -1181,26 +944,17 @@ public final class UserWizard extends JPanel {
             @Override
             public void changedUpdate(javax.swing.event.DocumentEvent e) { updateTablespace(); }
         });
+        directoryBox.addActionListener(e -> updateDirectory());
+        directoryChoose.addActionListener(e -> {
+            File f = host.chooseFiles(this, new File(chosenPath()));
+            if (f != null) {
+                directoryPath.setText(f.getPath());
+            }
+        });
         templateBox.addActionListener(e -> templateChosen());
         likeBox.addActionListener(e -> likeChosen());
         connectionBox.addActionListener(e -> updateConnection());
         protectBox.addActionListener(e -> pdfPassword.setEnabled(protectBox.isSelected()));
-        folderButton.addActionListener(e -> {
-            File f = host.chooseFolder(this, folder.getDir());
-            if (f != null) {
-                folder = new AccessFolder(f);
-                host.putSetting(FOLDER, folder.getDir().getPath());
-                checkFolder(null);
-            }
-        });
-        ignoreButton.addActionListener(e -> {
-            try {
-                folder.addRule();
-                checkFolder(null);
-            } catch (java.io.IOException ex) {
-                say(ConnectionManager.describeError(ex), ERR);
-            }
-        });
         openPdf.addActionListener(e -> host.openFile(creator.getPdf()));
         copyPassword.addActionListener(e -> {
             Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(new String(creator.getPlan().password)), null);
@@ -1232,23 +986,19 @@ public final class UserWizard extends JPanel {
         return false;
     }
 
-    private void paintTheme() {
+    @Override
+    void paintTheme() {
+        super.paintTheme();
         FTheme th = FTheme.getInstance();
-        setBackground(th.getBackground());
         summary.setForeground(th.getText());
-        folderLabel.setForeground(th.getText());
-        folderLabel.setFont(th.getFont(FFontRole.BODY));
         summary.setFont(th.getFont(FFontRole.BODY));
-        message.setFont(th.getFont(FFontRole.CAPTION));
         outcome.setFont(th.getFont(FFontRole.BODY).deriveFont(Font.BOLD));
     }
 
     // ------------------------------------------------------------------ Test-Haken
 
     public int getStep() { return model.getCurrentIndex(); }
-    public boolean isBusy() { return busy; }
     public boolean isFinished() { return finished; }
-    public String getMessage() { return message.getText(); }
     public String getOutcome() { return outcome.getText(); }
     public UserCreator getCreator() { return creator; }
     public UserCatalog getCatalog() { return catalog; }
@@ -1261,6 +1011,11 @@ public final class UserWizard extends JPanel {
     public FComboBox getProfileBox() { return profileBox; }
     public FComboBox getTablespaceBox() { return tablespaceBox; }
     public FComboBox getQuotaBox() { return quotaBox; }
+    public FCheckBox getDirectoryBox() { return directoryBox; }
+    public FCheckBox getDirectoryWriteBox() { return directoryWrite; }
+    public FTextfield getDirectoryField() { return directoryName; }
+    public FTextfield getDirectoryPathField() { return directoryPath; }
+    public String getDirectoryHint() { return directoryHint.getText(); }
     public FComboBox getTemplateBox() { return templateBox; }
     public FComboBox getLikeBox() { return likeBox; }
     public FComboBox getReadBox() { return readBox; }
@@ -1272,16 +1027,15 @@ public final class UserWizard extends JPanel {
     public FButton getBackButton() { return back; }
     public FButton getSkipButton() { return skip; }
     public FButton getUndoButton() { return undo; }
-    public FButton getIgnoreButton() { return ignoreButton; }
+    public FButton getIgnoreButton() { return folderBox.ignore; }
     public FButton getOpenButton() { return openPdf; }
     public String getPreview() { return preview.getText(); }
-    public String getFolderState() { return folderState.getText(); }
+    public String getFolderState() { return folderBox.getStateText(); }
     public String getLikeHint() { return likeHint.getText(); }
-    public void setCloser(Runnable r) { close = r; }
 
     /** Das Häkchen eines Rechts, z. B. {@code CREATE TABLE} oder {@code DB_MDSYS}; {@code null}, wenn es keins gibt. */
     public FCheckBox getBox(String key) {
-        for (Map.Entry<UserRights.Item, FCheckBox> e : boxes.entrySet()) {
+        for (Map.Entry<UserRights.Item, Check> e : boxes.entrySet()) {
             if (e.getKey().getKey().equals(key)) {
                 return e.getValue();
             }

@@ -35,7 +35,7 @@ import javax.swing.SwingUtilities;
  * <ul>
  *   <li>Rechte: genau CREATE SESSION, SELECT ANY DICTIONARY, READ ANY TABLE;
  *       die drei CTXSYS-Sichten lesbar; Zeilen sperren geht nicht (ORA-01031).</li>
- *   <li>Cockpit: alle sieben Abschnitte über die DBA-Sichten; „Oracle Text“ mit allen
+ *   <li>Cockpit: alle acht Abschnitte über die DBA-Sichten; „Oracle Text“ mit allen
  *       Text-Indizes außer in Oracles Schemata, je Index WARTEND gegen CTX_PENDING plus
  *       die $C-Tabellen des Besitzers, FEHLER gegen CTX_INDEX_ERRORS, DOKUMENTE gegen
  *       CTX_INDEXES, GROESSE_MB gegen DBA_SEGMENTS.</li>
@@ -368,7 +368,7 @@ public final class Phase26Check {
             sections.append(sections.length() == 0 ? "" : ", ").append(s.getTitle()).append(dba ? "" : " (eigene Sicht/Fehler: "
                     + v.getProblem(s.getKind()) + ")");
         }
-        check("Alle sieben Abschnitte über die DBA-Sichten: " + sections, allDba);
+        check("Alle acht Abschnitte über die DBA-Sichten: " + sections, allDba);
 
         final List<String[]> rows = v.getRows(CockpitSection.Kind.TEXT);
         long expected = count(runner, "SELECT COUNT(*) FROM dba_indexes WHERE ityp_owner = 'CTXSYS' AND index_type = 'DOMAIN'"

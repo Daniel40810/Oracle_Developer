@@ -1,59 +1,22 @@
 package com.dan.oradev.user;
 
-import com.dan.oradev.conn.ConnectionManager;
 import com.dan.oradev.conn.ConnectionProfile;
 import com.dan.oradev.info.GrantScript;
-import com.dan.oradev.sql.SecretMask;
+import com.dan.oradev.report.ReportBuilder;
 import com.dan.oradev.sql.Sql;
 
 import java.io.File;
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 /**
  * Legt einen Benutzer nach Plan an, Schritt für Schritt: Ordner prüfen, Anweisungen ausführen, probeweise anmelden,
- * PDF schreiben, Verbindung einrichten. DDL lässt sich nicht zurückrollen; darum hält der Lauf beim ersten Fehler an.
- * Danach geht es mit {@link #run} an derselben Stelle weiter, mit {@link #skip} ohne diesen Schritt, oder
- * {@link #undo} entfernt, was dieser Lauf angelegt hat.
- *
- * <p>Läuft nicht auf dem EDT. Die Anweisungen gehen an Historie und Protokoll vorbei: Im CREATE USER steht das
- * Passwort.</p>
+ * PDF schreiben, Verbindung einrichten. DDL lässt sich nicht zurückrollen; {@link #undo} entfernt, was dieser Lauf
+ * angelegt hat.
  */
-public final class UserCreator {
-
-    /** Stand eines Schritts. */
-    public enum State { OPEN, RUNNING, DONE, FAILED, SKIPPED }
-
-    /** Ein Schritt in der Liste. */
-    public final class Task {
-        private final String label;
-        private final boolean skippable;
-        private final Action action;
-        private volatile State state = State.OPEN;
-        private volatile String detail = "";
-
-        Task(String label, boolean skippable, Action action) {
-            this.label = label;
-            this.skippable = skippable;
-            this.action = action;
-        }
-
-        public String getLabel() { return label; }
-        public State getState() { return state; }
-        /** Ergebnis oder Fehlertext. */
-        public String getDetail() { return detail; }
-        /** Darf der Schritt entfallen, wenn er scheitert? Ein einzelnes Recht ja, der Benutzer selbst nicht. */
-        public boolean isSkippable() { return skippable; }
-    }
-
-    private interface Action {
-        /** Führt den Schritt aus; liefert einen kurzen Zusatz für die Liste oder {@code null}. */
-        String run() throws Exception;
-    }
+public final class UserCreator extends StepRun {
 
     /** Was der Lauf vom Programm braucht. */
     public interface Env {
@@ -70,22 +33,17 @@ public final class UserCreator {
         java.awt.Color accent();
     }
 
-    /** Hört auf Fortschritt; beliebiger Thread. */
-    public interface Listener {
-        void changed();
-    }
-
     private final UserPlan plan;
     private final AccessFolder folder;
     private final Env env;
     private final long now;
-    private final List<Task> tasks = new ArrayList<Task>();
     private final ConnectionProfile profile;
 
-    private Connection dba;
     private boolean userCreated;
     private boolean tablespaceCreated;
     private boolean connectionSaved;
+    private boolean directoryCreated;
+    private boolean folderCreated;
     private String expiry;
     private volatile File pdf;
 
@@ -99,7 +57,6 @@ public final class UserCreator {
     }
 
     public UserPlan getPlan() { return plan; }
-    public List<Task> getTasks() { return Collections.unmodifiableList(tasks); }
     public File getPdf() { return pdf; }
     /** Das Profil der neuen Verbindung (auch wenn sie nicht dauerhaft eingerichtet wird). */
     public ConnectionProfile getProfile() { return profile; }
@@ -109,12 +66,12 @@ public final class UserCreator {
     public String getExpiry() { return expiry; }
 
     private void build() {
-        tasks.add(new Task("Ordner für das PDF", false, () -> {
-            folder.prepare();
-            return folder.state() == AccessFolder.State.IGNORED ? "von Git ausgeblendet" : "in keinem Git-Repository";
-        }));
+        add("Ordner für das PDF", false, folder::ready);
         for (UserPlan.Stmt s : plan.statements()) {
-            tasks.add(new Task(s.getLabel(), s.getKind() == UserPlan.Kind.GRANT, () -> {
+            if (s.getKind() == UserPlan.Kind.DIRECTORY) {
+                continue;
+            }
+            add(s.getLabel(), s.getKind() == UserPlan.Kind.GRANT, () -> {
                 exec(s.getSql());
                 if (s.getKind() == UserPlan.Kind.USER) {
                     userCreated = true;
@@ -122,31 +79,159 @@ public final class UserCreator {
                     return expiry == null ? "Passwort läuft nicht ab" : "Passwort gilt bis " + expiry;
                 }
                 tablespaceCreated |= s.getKind() == UserPlan.Kind.TABLESPACE;
-                return s.getResult() == null ? null : UserCatalog.rows(dba, s.getResult(), 1).get(0)[0];
-            }));
+                return s.getResult() == null ? null : UserCatalog.rows(con, s.getResult(), 1).get(0)[0];
+            });
         }
-        tasks.add(new Task("Probeanmeldung als " + plan.getName(), true, () -> {
+        directory();
+        add("Probeanmeldung als " + plan.getName(), true, () -> {
             env.testLogin(profile, plan.password.clone());
             return "angemeldet und wieder abgemeldet";
-        }));
-        tasks.add(new Task("PDF mit den Zugangsdaten", true, () -> {
+        });
+        add("PDF mit den Zugangsdaten", true, () -> {
             File f = folder.file(plan.pdfName(now));
-            AccessPdf.write(plan, this, env.accent(), f, now);
+            AccessPdf.write(sheet(), env.accent(), f, now);
             pdf = f;
             return f.getName();
-        }));
+        });
         if (plan.isConnection()) {
-            tasks.add(new Task("Verbindung „" + profile.getName() + "“ einrichten", true, () -> {
+            add("Verbindung „" + profile.getName() + "“ einrichten", true, () -> {
                 env.saveConnection(profile, plan.password.clone());
                 connectionSaved = true;
                 return "Passwort im Windows-Tresor";
-            }));
+            });
         }
+    }
+
+    // ------------------------------------------------------------------ Directory
+
+    private static final String PROBE = "oradev_probe.txt";
+
+    private void directory() {
+        if (plan.directory == null) {
+            return;
+        }
+        final File dir = new File(plan.directoryPath);
+        if (plan.directoryLocal) {
+            add("Ordner " + plan.directoryPath, true, () -> {
+                if (dir.isDirectory()) {
+                    return "gibt es schon, bleibt unverändert";
+                }
+                if (!dir.mkdirs()) {
+                    throw new java.io.IOException("Der Ordner lässt sich nicht anlegen. Fehlen hier Schreibrechte?");
+                }
+                folderCreated = true;
+                return "angelegt";
+            });
+        }
+        for (UserPlan.Stmt s : plan.statements()) {
+            if (s.getKind() == UserPlan.Kind.DIRECTORY) {
+                add(s.getLabel(), true, () -> {
+                    if (s.getSql().startsWith("CREATE")) {
+                        exec(s.getSql());
+                        directoryCreated = true;
+                        return plan.directoryPath;
+                    }
+                    if (!directoryCreated) {
+                        return "entfällt: kein Directory";
+                    }
+                    exec(s.getSql());
+                    return null;
+                });
+            }
+        }
+        if (plan.directoryLocal) {
+            add("Oracle liest den Ordner", true, () -> {
+                if (!directoryCreated) {
+                    return "entfällt: kein Directory";
+                }
+                // eine Datei hineinlegen, Oracle danach fragen, Datei wieder löschen
+                File probe = new File(dir, PROBE);
+                if (probe.exists()) {
+                    throw new java.io.IOException("Im Ordner liegt schon eine Datei " + PROBE + "; bitte entfernen.");
+                }
+                java.nio.file.Files.write(probe.toPath(), new byte[] {'o', 'k'});
+                try {
+                    String seen = UserCatalog.rows(con, "SELECT DBMS_LOB.FILEEXISTS(BFILENAME(" + Sql.lit(plan.directory) + ", " + Sql.lit(PROBE)
+                            + ")) FROM dual", 1).get(0)[0];
+                    if (!"1".equals(seen)) {
+                        throw new SQLException("Oracle sieht die Dateien darin nicht. Das Windows-Konto des Datenbank-Dienstes braucht"
+                                + " Leserechte; am einfachsten geht ein Ordner außerhalb von C:\\Users.");
+                    }
+                    return "ja, eine Probedatei gefunden";
+                } finally {
+                    probe.delete();
+                }
+            });
+        }
+    }
+
+    // ------------------------------------------------------------------ Blatt
+
+    /** Der Inhalt des PDFs: was dieser Lauf angelegt hat. */
+    AccessSheet sheet() {
+        AccessSheet s = new AccessSheet(plan.getName(), plan.password, "Oracle-Benutzer" + (plan.container.isEmpty() ? "" : " in "
+                + plan.container) + " · angelegt mit Oracle_Developer");
+        s.openPassword = plan.pdfPassword;
+        s.login(profile).row("Passwort gilt", AccessSheet.validity(expiry, plan.profile))
+                .row("Verbindung", plan.isConnection() ? "„" + profile.getName() + "“ in Oracle_Developer, Passwort im Windows-Tresor"
+                        : "nicht dauerhaft eingerichtet");
+
+        AccessSheet.Section space = s.section("Speicherplatz").row("Tablespace", plan.tablespace
+                + (plan.createTablespace ? " (neu angelegt, bis " + plan.maxGb + " GB)" : ""));
+        if (plan.createTablespace && !plan.dataFile.isEmpty()) {
+            space.mono("Datendatei", plan.dataFile);
+        }
+        space.row("Quota", plan.quotaText()).row("Temporär", plan.temp);
+        if (directoryCreated) {
+            space.row("Directory", plan.directory + (plan.directoryWrite ? " (lesen und schreiben)" : " (lesen)")).mono("Ordner", plan.directoryPath);
+        }
+
+        List<String> roles = new ArrayList<String>();
+        List<String> direct = new ArrayList<String>();
+        List<String> objects = new ArrayList<String>();
+        List<String> skipped = new ArrayList<String>();
+        for (Task t : getTasks()) {
+            if (t.getState() == State.SKIPPED) {
+                skipped.add(t.getLabel());
+            }
+        }
+        for (UserRights.Item it : plan.rights) {
+            if (it.getGrants().size() == 1 && skipped.contains(it.grantLabel(it.getGrants().get(0)))) {
+                continue;
+            }
+            if (it.getGroup() == UserRights.Group.ROLES || it.getLabel().startsWith("Rolle ")) {
+                roles.add(it.getKey());
+            } else if (it.getGroup() == UserRights.Group.PACKAGES || it.getKey().equals(UserRights.KEY_OBJECTS)) {
+                objects.add(it.getLabel() + " (" + it.getGrants().size() + ")");
+            } else {
+                direct.add(it.getKey());
+            }
+        }
+        String read = "Tabellen und Views von " + plan.readFrom + " lesen";
+        if (plan.readFrom != null && !skipped.contains(read)) {
+            objects.add(read);
+        }
+        AccessSheet.Section rights = s.section("Rechte").row("Rollen", roles.isEmpty() ? "keine" : String.join(", ", roles))
+                .row("Direkt", direct.isEmpty() ? "keine" : String.join(", ", direct));
+        if (!objects.isEmpty()) {
+            rights.row("Objektrechte", String.join(", ", objects));
+        }
+        if (!skipped.isEmpty()) {
+            rights.row("Ausgelassen", String.join(", ", skipped));
+        }
+
+        AccessSheet.Section made = s.section("Angelegt");
+        if (!plan.purpose.isEmpty()) {
+            made.row("Zweck", plan.purpose);
+        }
+        made.row("Am", ReportBuilder.timestamp(now)).row("Von", plan.dba + (plan.container.isEmpty() ? "" : " in " + plan.container));
+        s.script = plan.script(now);
+        return s;
     }
 
     private void readExpiry() {
         try {
-            List<String[]> r = UserCatalog.rows(dba, "SELECT TO_CHAR(expiry_date, 'DD.MM.YYYY') FROM dba_users WHERE username = "
+            List<String[]> r = UserCatalog.rows(con, "SELECT TO_CHAR(expiry_date, 'DD.MM.YYYY') FROM dba_users WHERE username = "
                     + Sql.lit(plan.getName()), 1);
             expiry = r.isEmpty() ? null : r.get(0)[0];
         } catch (SQLException ex) {
@@ -154,67 +239,21 @@ public final class UserCreator {
         }
     }
 
-    // ------------------------------------------------------------------ Ablauf
-
-    /** Führt alle offenen Schritte aus; {@code true}, wenn keiner mehr offen ist. Hält beim ersten Fehler an. */
-    public boolean run(Connection con, Listener l) {
-        dba = con;
-        for (Task t : tasks) {
-            if (t.state == State.DONE || t.state == State.SKIPPED) {
-                continue;
-            }
-            t.state = State.RUNNING;
-            t.detail = "";
-            l.changed();
-            try {
-                String d = t.action.run();
-                t.detail = d == null ? "" : d;
-                t.state = State.DONE;
-                l.changed();
-            } catch (Exception ex) {
-                // Oracle zitiert in Fehlertexten keine Passwörter; die Maske ist die zweite Sicherung
-                t.detail = SecretMask.mask(ConnectionManager.describeError(ex)).replace(new String(plan.password), SecretMask.MASK);
-                t.state = State.FAILED;
-                l.changed();
-                return false;
-            }
-        }
-        return true;
+    @Override
+    List<char[]> secrets() {
+        List<char[]> l = new ArrayList<char[]>();
+        l.add(plan.password);
+        return l;
     }
 
-    /** Der Schritt, an dem der Lauf hält; {@code null}, wenn keiner. */
-    public Task failed() {
-        for (Task t : tasks) {
-            if (t.state == State.FAILED) {
-                return t;
-            }
-        }
-        return null;
-    }
-
-    public boolean isFinished() {
-        for (Task t : tasks) {
-            if (t.state != State.DONE && t.state != State.SKIPPED) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /** Lässt den gescheiterten Schritt aus; danach {@link #run} aufrufen. */
-    public void skip() {
-        Task t = failed();
-        if (t != null && t.skippable) {
-            t.state = State.SKIPPED;
-        }
-    }
+    // ------------------------------------------------------------------ Zurück
 
     /**
-     * Entfernt, was dieser Lauf angelegt hat: Verbindung, PDF, Benutzer, Tablespace. Der Benutzer geht nur, solange
+     * Entfernt, was dieser Lauf angelegt hat: Benutzer, Directory, Tablespace, Verbindung, PDF. Der Benutzer geht nur, solange
      * ihm nichts gehört; ein Oracle-Profil bleibt, weil es andere benutzen können. Liefert, was geschehen ist.
      */
-    public String undo(Connection con) throws Exception {
-        dba = con;
+    public String undo(Connection connection) throws Exception {
+        con = connection;
         List<String> done = new ArrayList<String>();
         if (userCreated) {
             String n = UserCatalog.rows(con, "SELECT COUNT(*) FROM dba_objects WHERE owner = " + Sql.lit(plan.getName()), 1).get(0)[0];
@@ -224,6 +263,18 @@ public final class UserCreator {
             exec("DROP USER " + GrantScript.ident(plan.getName()));
             userCreated = false;
             done.add("Benutzer " + plan.getName());
+        }
+        if (directoryCreated) {
+            exec("DROP DIRECTORY " + GrantScript.ident(plan.directory));
+            directoryCreated = false;
+            done.add("Directory " + plan.directory);
+        }
+        if (folderCreated) {
+            // geht nur, solange er leer ist
+            if (new File(plan.directoryPath).delete()) {
+                done.add("Ordner " + plan.directoryPath);
+            }
+            folderCreated = false;
         }
         if (tablespaceCreated) {
             exec("DROP TABLESPACE " + GrantScript.ident(plan.getTablespace()) + " INCLUDING CONTENTS AND DATAFILES");
@@ -241,17 +292,7 @@ public final class UserCreator {
             }
             pdf = null;
         }
-        for (Task t : tasks) {
-            t.state = State.OPEN;
-            t.detail = "";
-        }
+        reset();
         return done.isEmpty() ? "Es war noch nichts angelegt." : "Entfernt: " + String.join(", ", done) + ".";
-    }
-
-    private void exec(String sql) throws SQLException {
-        try (Statement st = dba.createStatement()) {
-            st.setEscapeProcessing(false);
-            st.execute(sql);
-        }
     }
 }

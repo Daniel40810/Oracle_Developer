@@ -88,6 +88,9 @@ public class ConnectionsView extends JPanel {
 
         /** Den Wizard „Neuer Benutzer“ öffnen, mit diesem DBA-Profil vorbelegt. */
         default void newUser(String profileId) { }
+
+        /** Das Passwort dieses Benutzers ändern: Datenbank, Tresor und PDF zusammen. */
+        default void changePassword(ConnectionProfile profile) { }
     }
 
     /** Antwort auf eine Katalogabfrage (auf dem EDT). */
@@ -646,6 +649,8 @@ public class ConnectionsView extends JPanel {
 
     /** Menüpunkt am Profil eines DBA (SYSTEM, SYS oder Rolle SYSDBA). */
     public static final String NEW_USER = "Neuer Benutzer …";
+    /** Beschriftung des Kontextmenüpunkts am Profil eines eigenen Benutzers. */
+    public static final String CHANGE_PASSWORD = "Passwort ändern …";
 
     private void maybePopup(MouseEvent e) {
         if (!e.isPopupTrigger() || actions == null) {
@@ -708,6 +713,13 @@ public class ConnectionsView extends JPanel {
                     @Override
                     public void run() {
                         actions.newUser(p.getId());
+                    }
+                }));
+            } else if (p.getRole() == ConnectionRole.DEFAULT) {
+                menu.add(item(CHANGE_PASSWORD, new Runnable() {
+                    @Override
+                    public void run() {
+                        actions.changePassword(p);
                     }
                 }));
             }

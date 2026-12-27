@@ -3,6 +3,12 @@ package com.dan.oradev.dba;
 import com.dan.fbarchart.DefaultFBarChartModel;
 import com.dan.fbarchart.FBarChart;
 import com.dan.fbarchart.FBarChartDataset;
+import com.dan.fbeaconcoast.DefaultFBeaconCoastModel;
+import com.dan.fbeaconcoast.FBeacon;
+import com.dan.fbeaconcoast.FBeaconCoast;
+import com.dan.fbeaconcoast.FBeaconCoastListener;
+import com.dan.fbeaconcoast.FBeaconRhythm;
+import com.dan.fbeaconcoast.FBeaconStatus;
 import com.dan.fcurvelinechart.DefaultCurveLineChartModel;
 import com.dan.fcurvelinechart.FCurveLineChart;
 import com.dan.fcurvelinechart.FCurveSeries;
@@ -41,6 +47,7 @@ import com.dan.ftuberack.FTubeRackListener;
 import com.dan.oradev.app.OraLook;
 import com.dan.oradev.chart.ChartColors;
 import com.dan.oradev.meta.PillBar;
+import com.dan.rayphong.Vec3;
 import com.dan.steuerhaus.thema.Thema;
 
 import java.awt.BorderLayout;
@@ -94,6 +101,7 @@ import javax.swing.SwingConstants;
  *   <li>Größte Objekte: Eisberge – die Tabelle über, Indizes und LOBs unter Wasser</li>
  *   <li>Ungültige Objekte: Balken je Objektart</li>
  *   <li>Teure Anweisungen: Balken der Laufzeit, daneben die CPU-Zeit</li>
+ *   <li>Benutzer: Leuchtfeuer an einer Bucht – erloschen, wo ein Passwort nicht mehr gilt</li>
  * </ul>
  */
 public final class CockpitPictures {
@@ -122,6 +130,8 @@ public final class CockpitPictures {
                 return new Invalid();
             case TEXT:
                 return new Text();
+            case USERS:
+                return new Users();
             default:
                 return new TopSql();
         }
@@ -1812,6 +1822,198 @@ public final class CockpitPictures {
             }
             return "Reagenzgläser: " + tubeNames.size() + " von " + rows.size() + " Text-Indizes, " + fmt(waiting)
                     + " wartend, " + withErrors + " mit Fehlern; Verlauf " + points + (points == 1 ? " Punkt" : " Punkte");
+        }
+    }
+
+    // ------------------------------------------------------------------ Benutzer
+
+    /**
+     * Benutzer: ein Leuchtfeuer je Benutzer an einer Bucht. Die Kennung sagt, wie es um das Passwort steht – Festfeuer:
+     * läuft nicht ab, Gleichtakt: läuft irgendwann ab, Funkelfeuer in Gelb: läuft in {@link CockpitSection#WARN_DAYS}
+     * Tagen ab, erloschen: abgelaufen oder gesperrt. Der Strahl reicht so weit, wie der Benutzer Platz belegt. Mehr als
+     * {@link #MAX_BEACONS}: die mit dem nächsten Ablauf, dann die größten.
+     */
+    public static final class Users extends Base {
+        /** So viele Leuchtfeuer stehen höchstens an der Bucht. */
+        public static final int MAX_BEACONS = 12;
+        private static final float ARC = 120f;
+
+        private final FBeaconCoast coast = new FBeaconCoast();
+        private final Legend legend = new Legend();
+        private final List<Integer> beaconRows = new ArrayList<Integer>();
+        private int soon;
+        private int out;
+
+        Users() {
+            coast.setShowTooltip(false);
+            coast.setShowHud(false);
+            coast.setArcDegrees(ARC);
+            coast.setPitch(8f);
+            coast.setDistance(15f);
+            // etwas höher gezielt: Über den Laternen bleibt Platz für die Namen, unten weniger leeres Wasser
+            coast.getCamera().setTarget(new Vec3(0f, 1.95f, -coast.getBayRadius() * 0.45f));
+            coast.setSlowPeriodSeconds(14f);
+            coast.setFastPeriodSeconds(4f);
+            coast.addComponentListener(new ComponentAdapter() {
+                @Override
+                public void componentResized(ComponentEvent e) {
+                    frame();
+                }
+            });
+            coast.addFBeaconCoastListener(new FBeaconCoastListener() {
+                @Override
+                public void coastRendered(int triangles, long millis) { }
+
+                @Override
+                public void beaconSelected(int index, FBeacon beacon) {
+                    if (index >= 0 && index < beaconRows.size()) {
+                        picked(new int[] {beaconRows.get(index)}, "Benutzer " + beacon.getLabel());
+                    }
+                }
+
+                @Override
+                public void beaconHovered(int index, FBeacon beacon) {
+                    coast.setToolTipText(beacon == null ? null : beacon.getInfo());
+                }
+
+                @Override
+                public void beamSweptViewer(int index, FBeacon beacon) { }
+            });
+            JPanel panel = new JPanel(new BorderLayout());
+            panel.setOpaque(false);
+            panel.add(coast, BorderLayout.CENTER);
+            panel.add(legend, BorderLayout.SOUTH);
+            body = panel;
+            applyTheme();
+        }
+
+        /** Der Bildwinkel folgt der Form: Die Bucht füllt die Breite; ist das Bild sehr flach, zählt die Höhe der Türme. */
+        private void frame() {
+            int w = coast.getWidth();
+            int h = coast.getHeight();
+            if (w > 0 && h > 0) {
+                double fov = Math.toDegrees(2 * Math.atan(0.64 * h / w));
+                coast.getCamera().setFovY((float) Math.max(2500.0 / h, Math.min(56, Math.max(13.5, fov))));
+                // ein kleiner Anstoß, damit neu gezeichnet wird
+                coast.setPitch(coast.getPitch());
+            }
+        }
+
+        @Override
+        public CockpitSection.Kind getKind() { return CockpitSection.Kind.USERS; }
+
+        public FBeaconCoast getCoast() { return coast; }
+        public Legend getLegend() { return legend; }
+
+        /** Die Benutzer der Leuchtfeuer von links nach rechts. */
+        public List<String> getNames() {
+            List<String> l = new ArrayList<String>();
+            for (int r : beaconRows) {
+                l.add(cell(r, "BENUTZER"));
+            }
+            return l;
+        }
+
+        private CockpitSection.Access access(int row) {
+            return CockpitSection.access(cell(row, "STATUS"), cell(row, "TAGE"));
+        }
+
+        private double megabytes(int row) {
+            double v = num(cell(row, "BELEGT_MB"));
+            return Double.isNaN(v) ? 0 : v;
+        }
+
+        @Override
+        void render(CockpitHistory history) {
+            beaconRows.clear();
+            soon = 0;
+            out = 0;
+            if (rows.isEmpty()) {
+                showNote("Keine eigenen Benutzer in dieser Datenbank.", OraLook.muted());
+                return;
+            }
+            List<Integer> order = new ArrayList<Integer>();
+            for (int i = 0; i < rows.size(); i++) {
+                order.add(i);
+                CockpitSection.Access a = access(i);
+                soon += a == CockpitSection.Access.SOON ? 1 : 0;
+                out += a.ordinal() > CockpitSection.Access.SOON.ordinal() ? 1 : 0;
+            }
+            // wer Aufmerksamkeit braucht, zuerst; sonst die größten
+            Collections.sort(order, (a, b) -> {
+                int c = Integer.compare(rank(b), rank(a));
+                return c != 0 ? c : Double.compare(megabytes(b), megabytes(a));
+            });
+            beaconRows.addAll(order.subList(0, Math.min(MAX_BEACONS, order.size())));
+            // an der Bucht wie im Grid, damit man sie wiederfindet
+            Collections.sort(beaconRows);
+            DefaultFBeaconCoastModel m = new DefaultFBeaconCoastModel();
+            for (int r : beaconRows) {
+                CockpitSection.Access a = access(r);
+                FBeacon b = new FBeacon(cell(r, "BENUTZER"), load(a), 1 + Math.log10(1 + megabytes(r)));
+                b.setRhythm(a == CockpitSection.Access.FOREVER ? FBeaconRhythm.STEADY : a == CockpitSection.Access.FINE ? FBeaconRhythm.ISO
+                        : a == CockpitSection.Access.SOON ? FBeaconRhythm.QUICK : FBeaconRhythm.OFF);
+                b.setStatus(a == CockpitSection.Access.SOON ? FBeaconStatus.WARNING : a.ordinal() > CockpitSection.Access.SOON.ordinal()
+                        ? FBeaconStatus.OUTAGE : FBeaconStatus.OPERATIONAL);
+                b.setInfo(cell(r, "BENUTZER") + ": " + sentence(a, cell(r, "ABLAUF"), cell(r, "TAGE")) + ", " + fmt(megabytes(r)) + " MB");
+                m.add(b);
+            }
+            m.layoutBay(ARC);
+            for (int i = 0; i < m.getBeaconCount(); i++) {
+                // abwechselnd niedrig und hoch: So stehen auch lange Namen nebeneinander nicht übereinander
+                m.getBeacon(i).setHeight(i % 2 == 0 ? 0.8f : 1.12f);
+            }
+            m.fireDataChanged();
+            coast.setModel(m);
+            frame();
+            String info = rows.size() + " Benutzer" + (rows.size() > beaconRows.size() ? " (" + beaconRows.size() + " im Bild)" : "")
+                    + " · " + soon + " bald fällig · " + out + " abgelaufen oder gesperrt";
+            legend.set(info, FBeaconStatus.OPERATIONAL.getColor(), "gültig (F: ohne Ablauf)", FBeaconStatus.WARNING.getColor(),
+                    "läuft in " + CockpitSection.WARN_DAYS + " Tagen ab", FBeaconStatus.OUTAGE.getColor(), "abgelaufen oder gesperrt");
+            showBody();
+        }
+
+        private int rank(int row) {
+            CockpitSection.Access a = access(row);
+            return a == CockpitSection.Access.SOON ? 2 : a.ordinal() > CockpitSection.Access.SOON.ordinal() ? 1 : 0;
+        }
+
+        private static float load(CockpitSection.Access a) {
+            return a == CockpitSection.Access.SOON ? 1f : a == CockpitSection.Access.FINE ? 0.35f : 0f;
+        }
+
+        static String sentence(CockpitSection.Access a, String date, String days) {
+            switch (a) {
+                case LOCKED:
+                    return "gesperrt";
+                case EXPIRED:
+                    return "Passwort abgelaufen" + (date == null ? "" : " am " + date);
+                case FOREVER:
+                    return "Passwort läuft nicht ab";
+                default:
+                    return "Passwort läuft in " + days + " Tagen ab, am " + date;
+            }
+        }
+
+        @Override
+        public void selectRow(int row) {
+            coast.setSelectedIndex(beaconRows.indexOf(row));
+        }
+
+        @Override
+        public void applyTheme() {
+            super.applyTheme();
+            legend.repaint();
+            coast.repaint();
+        }
+
+        @Override
+        public String describe() {
+            if (getNote() != null) {
+                return getNote();
+            }
+            return "Leuchtfeuer: " + beaconRows.size() + " von " + rows.size() + " Benutzern, " + soon + " bald fällig, " + out
+                    + " abgelaufen oder gesperrt";
         }
     }
 }

@@ -1873,6 +1873,41 @@ public final class FakeDb {
         return named(new String[] {"A", "B", "C", "D", "E", "F", "G", "H", "I", "J"}, rows.toArray(new String[0][]));
     }
 
+    /** Tage bis zum Ablauf des Passworts von DEMO, wie sie die Frage beim Verbinden sieht; {@code null}: läuft nicht bald ab. */
+    public String expiryDays;
+    private static final String[] USER_NAMES = {"BOJE", "DEICH", "FAEHRE", "HAFEN", "KUESTE", "MOLE", "PRIEL", "TONNE", "WATT"};
+    /** Weitere Benutzer im Cockpit-Abschnitt „Benutzer“. */
+    public int extraUsers;
+    /** Wie oft der Abschnitt „Benutzer“ gelesen wurde. */
+    public volatile int userReads;
+
+    /** Der Cockpit-Abschnitt „Benutzer“ und die Frage nach dem Ablauf beim Verbinden. */
+    private ResultSet usersAnswer(String u) {
+        String[] cols = {"A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"};
+        if (u.contains("FROM DBA_USERS U LEFT JOIN")) {
+            userReads++;
+            List<String[]> rows = new ArrayList<String[]>(Arrays.asList(new String[][] {
+                {"ALT_PROJEKT", "EXPIRED & LOCKED", "2026-03-02", "-300", "DEFAULT", "USERS", "keine", "12.5", null, "2025-09-02 11:20", "0", "2025-09-01"},
+                {"ORD_DEMO", "OPEN", "2026-12-20", "-7", "DEFAULT", "ORD_DEMO_DATA", "unbegrenzt", "260", "DB_CONNECT, DB_ORDSYS", "2026-12-25 20:14", "0", "2026-06-23"},
+                {"ALDI", "OPEN", "2027-01-08", "12", "DEFAULT", "USERS", "unbegrenzt", "1240.5", "DB_CONNECT", "2026-12-27 21:02", "2", "2026-07-12"},
+                {"CTX_DEMO", "OPEN", "2027-06-11", "166", "DEFAULT", "USERS", "500 MB", "38.2", "CTXAPP", "2026-12-26 09:41", "0", "2026-12-13"},
+                {"DEMO", "OPEN", "2027-05-01", "125", "DEFAULT", "USERS", "unbegrenzt", "3310", "DB_CONNECT", "2026-12-27 22:30", "1", "2026-07-02"},
+                {"ORADEV_MON", "OPEN", null, null, "ORADEV_APP", "USERS", "keine", "0", null, "2026-12-27 22:31", "1", "2026-12-13"}}));
+            for (int i = 0; i < extraUsers; i++) {
+                rows.add(new String[] {USER_NAMES[i % USER_NAMES.length] + (i < USER_NAMES.length ? "" : "_" + i), "OPEN", null, null, "ORADEV_APP", "USERS", "100 MB", String.valueOf(5 + i * 40), null, null,
+                    "0", "2026-12-01"});
+            }
+            return named(cols, rows.toArray(new String[0][]));
+        }
+        if (u.contains("FROM USER_USERS U LEFT JOIN")) {
+            return named(cols, new String[][] {{"DEMO", "OPEN", "2027-05-01", "125", null, "USERS", "unbegrenzt", "412", "DB_CONNECT", null, null, "2026-07-02"}});
+        }
+        if (u.contains("FROM USER_USERS WHERE EXPIRY_DATE")) {
+            return named(new String[] {"A"}, expiryDays == null ? new String[0][] : new String[][] {{expiryDays}});
+        }
+        return null;
+    }
+
     private ResultSet dictionary(String sql, String u) throws SQLException {
         ResultSet learned = learnAnswer(u);
         if (learned != null) {
@@ -1902,6 +1937,10 @@ public final class FakeDb {
         }
         if (!dba && (u.contains("V$") || u.contains("DBA_"))) {
             throw new SQLException("ORA-00942: Tabelle oder View nicht vorhanden", "42000", 942);
+        }
+        ResultSet users = usersAnswer(u);
+        if (users != null) {
+            return users;
         }
         ResultSet profile = profileAnswer(u);
         if (profile != null) {

@@ -51,7 +51,8 @@ import javax.swing.Timer;
  * Das DBA-Cockpit: Sitzungen, Sperren, Speicher, große und ungültige
  * Objekte, teure Anweisungen. Es liest über die offene Verbindung; wo dem
  * Benutzer die Rechte auf die DBA-Sichten fehlen, zeigt es die eigene Sicht.
- * Es führt selbst nichts Veränderndes aus: Eingriffe gehen als Skript ins Worksheet.
+ * Es führt selbst nichts Veränderndes aus: Eingriffe gehen als Skript ins Worksheet; für Benutzer öffnet es die
+ * Dialoge der Benutzerverwaltung, die erst nach Bestätigung etwas tun.
  *
  * <p>Über dem Grid steht das Bild des gewählten Abschnitts
  * ({@link CockpitPictures}); die Trennlinie lässt sich ziehen, der Knopf
@@ -92,6 +93,15 @@ public final class CockpitView extends JPanel {
         default void toWorksheet(String profileId, String title, String sql) {
             toWorksheet(title, sql);
         }
+
+        /** Öffnet den Wizard „Neuer Benutzer“. */
+        default void newUser() { }
+
+        /** Öffnet „Passwort ändern“ für einen Benutzer der aktiven Datenbank. */
+        default void changePassword(String user, boolean locked) { }
+
+        /** Öffnet „Benutzer entfernen“ für einen Benutzer der aktiven Datenbank. */
+        default void removeUser(String user) { }
     }
 
     /** Stand eines Abschnitts. */
@@ -118,6 +128,9 @@ public final class CockpitView extends JPanel {
     /** Bei „Auto“ fragt das Bild „Größte Objekte“ höchstens so oft nach den Eisbergen. */
     public static final long ICEBERG_AUTO_MS = 60000;
 
+    /** Bei „Auto“ liest der Abschnitt „Benutzer“ höchstens so oft neu. */
+    public static final long USERS_AUTO_MS = 60000;
+
     private static final long serialVersionUID = 1L;
     private static final int AUTO_MS = 10000;
 
@@ -134,6 +147,8 @@ public final class CockpitView extends JPanel {
     private final FButton action = new FButton(" ");
     private final FButton optimize = new FButton("Skript: OPTIMIZE");
     private final FButton errors = new FButton("Fehler ansehen");
+    private final FButton newUser = new FButton("Neuer Benutzer …");
+    private final FButton removeUser = new FButton("Entfernen …");
     private final FButton bild = new FButton("Bild: an");
     private final JPanel pictureHolder = new JPanel(new BorderLayout());
     private final FSplitPane split;
@@ -149,6 +164,7 @@ public final class CockpitView extends JPanel {
     private int icebergGen = -1;
     private boolean icebergLoading;
     private long icebergTime;
+    private long usersTime;
     private boolean autoTriggered;
     private boolean lastRefreshAuto;
     private final Timer timer;
@@ -181,6 +197,8 @@ public final class CockpitView extends JPanel {
         ghost(action, this::runAction);
         ghost(optimize, this::runOptimize);
         ghost(errors, this::runErrors);
+        ghost(newUser, () -> host.newUser());
+        ghost(removeUser, this::runRemoveUser);
         optimize.setToolTipText("CTX_DDL.OPTIMIZE_INDEX für den gewählten Text-Index als Skript ins Worksheet");
         errors.setToolTipText("Abfrage auf CTX_USER_INDEX_ERRORS für den gewählten Text-Index ins Worksheet");
         refresh.setToolTipText("Liest alle Abschnitte neu");
@@ -220,12 +238,12 @@ public final class CockpitView extends JPanel {
         grid.getTable().addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
-                textMenu(e);
+                rowMenu(e);
             }
 
             @Override
             public void mouseReleased(MouseEvent e) {
-                textMenu(e);
+                rowMenu(e);
             }
 
             @Override
@@ -314,6 +332,7 @@ public final class CockpitView extends JPanel {
             // eine andere Verbindung: Ihre Messwerte gehören nicht in denselben Verlauf
             history.clear();
             historyRunner = r;
+            data.get(CockpitSection.Kind.USERS).loaded = false;
         }
         final int gen = ++generation;
         lastRefreshAuto = autoTriggered;
@@ -323,9 +342,17 @@ public final class CockpitView extends JPanel {
             textOwnOnly = null;
             textHint = null;
         }
-        pending = CockpitSection.all().size();
+        List<CockpitSection> todo = new ArrayList<CockpitSection>(CockpitSection.all());
+        Data users = data.get(CockpitSection.Kind.USERS);
+        if (autoTriggered && users.loaded && users.problem == null && System.currentTimeMillis() - usersTime < USERS_AUTO_MS) {
+            // „Auto“ liest alle zehn Sekunden; Passwörter laufen langsamer ab, und die Abfrage zählt alle Segmente
+            todo.remove(CockpitSection.of(CockpitSection.Kind.USERS));
+        } else {
+            usersTime = System.currentTimeMillis();
+        }
+        pending = todo.size();
         pills.setInfo("liest …", false);
-        for (CockpitSection s : CockpitSection.all()) {
+        for (CockpitSection s : todo) {
             load(s, r, false, gen);
         }
     }
@@ -519,12 +546,18 @@ public final class CockpitView extends JPanel {
             case TEXT:
                 label = "Skript: SYNC";
                 break;
+            case USERS:
+                label = "Passwort ändern …";
+                break;
             default:
                 break;
         }
         boolean text = s.getKind() == CockpitSection.Kind.TEXT;
         optimize.setVisible(text);
         errors.setVisible(text);
+        boolean users = s.getKind() == CockpitSection.Kind.USERS;
+        newUser.setVisible(users);
+        removeUser.setVisible(users && !d.own);
         action.setVisible(label != null);
         if (label != null) {
             action.setText(label);
@@ -537,6 +570,8 @@ public final class CockpitView extends JPanel {
             pills.setInfo(host.runner() == null ? "Nicht verbunden" : "„Aktualisieren“ liest die Daten", false);
         } else if (text) {
             pills.setInfo(textInfo(d), false);
+        } else if (users && !d.own) {
+            pills.setInfo(usersInfo(d), false);
         } else if (d.own) {
             pills.setInfo("ohne DBA-Rechte: " + s.getOwnNote(), false);
         } else {
@@ -573,6 +608,34 @@ public final class CockpitView extends JPanel {
         }
         return what + " · " + waiting + " wartend · " + withErrors + " mit Fehlern"
                 + (d.own ? "" : " · über die DBA-Sichten") + " · Stand " + stamp + tail;
+    }
+
+    /** Die Zeile unter den Pillen für „Benutzer“: wessen Passwort als Nächstes abläuft. */
+    private String usersInfo(Data d) {
+        CockpitSection s = CockpitSection.of(CockpitSection.Kind.USERS);
+        String next = "keins läuft ab";
+        for (String[] r : d.rows) {
+            CockpitSection.Access a = CockpitSection.access(r[s.column("STATUS")], r[s.column("TAGE")]);
+            if (a == CockpitSection.Access.SOON || a == CockpitSection.Access.FINE) {
+                // die Zeilen kommen nach Ablauf sortiert
+                String days = number(r[s.column("TAGE")]);
+                next = "als Nächstes läuft " + r[0] + ("0".equals(days) ? " heute ab" : "1".equals(days) ? " morgen ab" : " in " + days + " Tagen ab");
+                break;
+            }
+        }
+        return d.rows.size() + " Benutzer · " + next + " · Stand " + stamp;
+    }
+
+    /** Passwörter, die in {@link CockpitSection#WARN_DAYS} Tagen ablaufen, und schon abgelaufene; gesperrte Konten zählen nicht. */
+    private int[] passwords() {
+        CockpitSection s = CockpitSection.of(CockpitSection.Kind.USERS);
+        int[] n = new int[2];
+        for (String[] r : data.get(CockpitSection.Kind.USERS).rows) {
+            CockpitSection.Access a = CockpitSection.access(r[s.column("STATUS")], r[s.column("TAGE")]);
+            n[0] += a == CockpitSection.Access.SOON ? 1 : 0;
+            n[1] += a == CockpitSection.Access.EXPIRED ? 1 : 0;
+        }
+        return n;
     }
 
     // ------------------------------------------------------------------ Verlauf
@@ -863,7 +926,12 @@ public final class CockpitView extends JPanel {
         }
         if (row < 0) {
             host.status(s.getKind() == CockpitSection.Kind.TEXT ? "Erst einen Text-Index im Cockpit wählen."
+                    : s.getKind() == CockpitSection.Kind.USERS ? "Erst einen Benutzer im Cockpit wählen."
                     : "Erst eine Zeile im Cockpit wählen.");
+            return;
+        }
+        if (s.getKind() == CockpitSection.Kind.USERS) {
+            host.changePassword(cellAt(s, row, "BENUTZER"), CockpitSection.access(cellAt(s, row, "STATUS"), null) == CockpitSection.Access.LOCKED);
             return;
         }
         if (s.getKind() == CockpitSection.Kind.TEXT) {
@@ -898,6 +966,16 @@ public final class CockpitView extends JPanel {
                             host.status("Die Anweisung ließ sich nicht lesen: " + error.firstLine());
                         }
                     });
+        }
+    }
+
+    /** Knopf „Entfernen …“ im Abschnitt „Benutzer“. */
+    public void runRemoveUser() {
+        String user = cellAt(CockpitSection.of(CockpitSection.Kind.USERS), grid.getSelectedRow(), "BENUTZER");
+        if (user == null) {
+            host.status("Erst einen Benutzer im Cockpit wählen.");
+        } else {
+            host.removeUser(user);
         }
     }
 
@@ -987,9 +1065,10 @@ public final class CockpitView extends JPanel {
         });
     }
 
-    /** Rechtsklick im Grid von „Oracle Text“: Objektansicht oder Werkbank. */
-    private void textMenu(MouseEvent e) {
-        if (!e.isPopupTrigger() || getSection().getKind() != CockpitSection.Kind.TEXT) {
+    /** Rechtsklick im Grid: Objektansicht oder Werkbank bei „Oracle Text“, Passwort oder Entfernen bei „Benutzer“. */
+    private void rowMenu(MouseEvent e) {
+        final CockpitSection.Kind kind = getSection().getKind();
+        if (!e.isPopupTrigger() || kind != CockpitSection.Kind.TEXT && kind != CockpitSection.Kind.USERS) {
             return;
         }
         int row = grid.getTable().rowAtPoint(e.getPoint());
@@ -999,6 +1078,18 @@ public final class CockpitView extends JPanel {
         grid.selectRow(grid.getTable().convertRowIndexToModel(row));
         final int r = grid.getSelectedRow();
         JPopupMenu menu = new JPopupMenu();
+        if (kind == CockpitSection.Kind.USERS) {
+            JMenuItem change = new JMenuItem("Passwort ändern …");
+            change.addActionListener(a -> runAction());
+            menu.add(change);
+            if (removeUser.isVisible()) {
+                JMenuItem remove = new JMenuItem("Benutzer entfernen …");
+                remove.addActionListener(a -> runRemoveUser());
+                menu.add(remove);
+            }
+            menu.show(e.getComponent(), e.getX(), e.getY());
+            return;
+        }
         JMenuItem view = new JMenuItem("Objektansicht");
         view.addActionListener(a -> openText(r, false));
         JMenuItem bench = new JMenuItem("In der Textsuche-Werkbank");
@@ -1024,6 +1115,8 @@ public final class CockpitView extends JPanel {
 
     public FButton getOptimizeButton() { return optimize; }
     public FButton getErrorsButton() { return errors; }
+    public FButton getNewUserButton() { return newUser; }
+    public FButton getRemoveUserButton() { return removeUser; }
 
     private void script(String sql) {
         if (sql == null) {
@@ -1147,6 +1240,12 @@ public final class CockpitView extends JPanel {
                 boolean inv = data.get(CockpitSection.Kind.INVALID).loaded;
                 x = tile(g2, x, y, h, "Ungültig", inv ? String.valueOf(invalid()) : "–", inv ? "Objekte" : "",
                         inv && invalid() > 0 ? OraLook.warn() : OraLook.ok());
+                Data users = data.get(CockpitSection.Kind.USERS);
+                int[] pw = passwords();
+                x = tile(g2, x, y, h, "Passwörter", users.loaded && users.problem == null ? String.valueOf(pw[0] + pw[1]) : "–",
+                        !users.loaded || users.problem != null ? "" : pw[0] + pw[1] == 0 ? "alle gültig" : pw[1] == 0 ? "bald fällig" : pw[0] == 0
+                                ? "abgelaufen" : "fällig, abgelaufen",
+                        pw[0] + pw[1] > 0 ? OraLook.warn() : OraLook.ok());
                 bars(g2, x + 6, y, getWidth() - x - 16, h);
             } finally {
                 g2.dispose();

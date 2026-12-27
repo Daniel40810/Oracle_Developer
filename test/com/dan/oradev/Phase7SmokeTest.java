@@ -610,8 +610,8 @@ public final class Phase7SmokeTest {
             shapes &= s.getColumns().length >= 4 && s.getDbaSql().startsWith("SELECT") && !s.getDbaSql().contains(";")
                     && (s.getOwnSql() == null || !s.getOwnSql().contains(";")) && s.getOwnNote() != null;
         }
-        check("Sieben Abschnitte (seit Phase 23 mit „Oracle Text“), jeder mit Abfrage und Auskunft für den Fall fehlender Rechte",
-                CockpitSection.all().size() == 7 && shapes);
+        check("Acht Abschnitte (seit Phase 23 mit „Oracle Text“, seit Phase 36 mit „Benutzer“), jeder mit Abfrage und Auskunft für den Fall fehlender Rechte",
+                CockpitSection.all().size() == 8 && shapes);
 
         final FakeDb db = new FakeDb();
         final CockpitHost host = new CockpitHost();
@@ -631,7 +631,7 @@ public final class Phase7SmokeTest {
                 && v[0].getRows(CockpitSection.Kind.INVALID).size() == 2 && v[0].getRows(CockpitSection.Kind.TOP_SQL).size() == 2
                 && v[0].getRows(CockpitSection.Kind.TEXT).isEmpty()
                 // seit Phase 26 liest „Oracle Text“ erst die DBA-Sichten; ohne Recht auf CTXSYS folgen Probe und eigene Sicht
-                && !v[0].isOwnView(CockpitSection.Kind.SESSIONS) && db.executed.size() == executedBefore + 9);
+                && !v[0].isOwnView(CockpitSection.Kind.SESSIONS) && db.executed.size() == executedBefore + 10);
         ui(() -> {
             check("Kennzahlen: " + v[0].getGaugeText(), v[0].getGaugeText().equals(
                     "Sitzungen 3 (2 aktiv), Blockiert 1, Ungültig 2, USERS 81 %, SYSTEM 4 %, TEMP 0 %"));

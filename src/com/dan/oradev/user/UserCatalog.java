@@ -54,6 +54,7 @@ public final class UserCatalog {
     private final List<String> users = new ArrayList<String>();
     private final Map<String, List<String>> roles = new LinkedHashMap<String, List<String>>();
     private final Map<String, String> profiles = new LinkedHashMap<String, String>();
+    private final Set<String> directories = new HashSet<String>();
     private final List<String> ordx = new ArrayList<String>();
     private final List<String> ctx = new ArrayList<String>();
 
@@ -120,6 +121,9 @@ public final class UserCatalog {
                 int p = Math.max(r[0].lastIndexOf('\\'), r[0].lastIndexOf('/'));
                 c.dataDir = p < 0 ? "" : r[0].substring(0, p + 1);
             }
+        }
+        for (String[] r : rows(con, "SELECT directory_name FROM dba_directories", 1)) {
+            c.directories.add(r[0]);
         }
         for (String[] r : rows(con, "SELECT owner, object_name FROM dba_objects WHERE (owner = 'CTXSYS' AND object_type = 'PACKAGE'"
                 + " AND object_name IN " + in(CTX_PACKAGES) + ") OR (owner = 'ORDX' AND ((object_type = 'PACKAGE' AND object_name IN "
@@ -268,6 +272,7 @@ public final class UserCatalog {
     public List<String> getTablespaces() { return Collections.unmodifiableList(tablespaces); }
     public List<String> getTemporary() { return Collections.unmodifiableList(temporary); }
     public boolean hasTablespace(String name) { return allTablespaces.contains(name); }
+    public boolean hasDirectory(String name) { return directories.contains(name); }
     /** Eigene Benutzer (nicht von Oracle mitgeliefert). */
     public List<String> getUsers() { return Collections.unmodifiableList(users); }
     public boolean hasRole(String role) { return roles.containsKey(role); }

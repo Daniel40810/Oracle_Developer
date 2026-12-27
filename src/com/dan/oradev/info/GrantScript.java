@@ -394,7 +394,8 @@ public final class GrantScript {
         return best;
     }
 
-    private static boolean sameTarget(ConnectionProfile a, ConnectionProfile b) {
+    /** Zeigen zwei Profile auf dieselbe Datenbank (Host, Port, Dienst)? */
+    public static boolean sameTarget(ConnectionProfile a, ConnectionProfile b) {
         return a.getPort() == b.getPort() && String.valueOf(a.getHost()).trim().equalsIgnoreCase(
                 String.valueOf(b.getHost()).trim()) && String.valueOf(a.getService()).trim().equalsIgnoreCase(
                 String.valueOf(b.getService()).trim());

@@ -196,7 +196,9 @@ DBA-Sitzung, damit seine DDL keine offene Transaktion eines Worksheets festschre
 2. **Passwort:** 20 zufällige Zeichen ohne 0, O, 1, l und I oder ein eigenes. Dazu, wann es abläuft: nach dem
    Oracle-Profil DEFAULT meist nach 180 Tagen; `ORADEV_APP` ohne Ablauf legt der Wizard bei Bedarf an.
 3. **Speicherplatz:** ein vorhandener Tablespace oder ein eigener (`NAME_DATA`), Quota, temporärer Tablespace. SYSTEM und
-   SYSAUX stehen nicht zur Wahl.
+   SYSAUX stehen nicht zur Wahl. Auf Häkchen ein Ordner für Dateien als Directory (`NAME_DATEIEN`), etwa für BFILE: Läuft
+   die Datenbank auf diesem Rechner, legt der Wizard den Ordner an und fragt Oracle mit einer Probedatei, ob der
+   Datenbank-Dienst ihn lesen kann.
 4. **Rechte:** Vorlagen für Spatial, Text, Multimedia, alles zusammen, „Nur lesen" oder „Wie ein vorhandener Benutzer";
    danach ist jedes Häkchen frei. Projektrechte gehen direkt an den Benutzer. Beim Übernehmen bleiben ANY-Rechte,
    andere weitreichende Rechte und Rollen, die solche enthalten, weg – der Wizard nennt sie. Auf Wunsch darf der Benutzer
@@ -217,6 +219,27 @@ bietet er an, ihn in `.gitignore` einzutragen. Das schützt vor Git, nicht vor S
 **Passwörter in SQL** zeigen Historie, Ausgabe und Exporte nur noch als `***`: hinter `IDENTIFIED BY`, in
 `manage_user('NAME', '…')`, in benannten Parametern wie `p_password => '…'` und in `CONNECT benutzer/…`. Ausgeführt wird
 immer das Original. Einträge aus früheren Versionen maskiert das Programm beim ersten Start.
+
+#### Passwort ändern, Benutzer entfernen
+
+<p align="center">
+  <img src="docs/bilder/benutzer_dialoge.png" width="920" alt="Dialoge „Passwort ändern“ und „Benutzer entfernen“ für einen erfundenen Benutzer">
+</p>
+
+**„Passwort ändern …"** (Menü Verbindung, Kontextmenü an der Verbindung, Cockpit) ändert alles zugleich: in der
+Datenbank, im Windows-Tresor bei jeder Verbindung mit diesem Benutzer auf dieser Datenbank und als neues PDF; ältere
+PDFs bleiben liegen und bekommen „(alt)" in den Namen. Der Benutzer ändert es selbst mit dem gemerkten Passwort; ist es
+abgelaufen, vergessen oder das Konto gesperrt, macht es der DBA, auf Häkchen samt Entsperren. Lehnt Oracle das neue
+Passwort ab, gilt das alte weiter und nichts ist geändert. Andere Programme, die sich mit diesem Benutzer anmelden,
+brauchen das neue Passwort danach auch.
+
+**„Benutzer entfernen …"** (Menü Verbindung, Cockpit; bewusst nicht im Kontextmenü neben „Löschen", das nur die
+Verbindung löscht) liest erst: Objekte und Größe, welche Schemata davon abhängen, wer gerade angemeldet ist. Dann wählt
+man, was mit weg soll – Tablespaces und Directories, die sonst niemand benutzt, Verbindungen, PDFs –, und tippt den Namen
+zur Bestätigung ein. Fremde Sitzungen beendet der Dialog nur auf Häkchen, sonst hält er an. Der Ordner hinter einem
+Directory bleibt mit seinen Dateien. Konten von Oracle rührt keiner der beiden Dialoge an.
+
+Beim Verbinden sagt das Programm, wenn das Passwort des Benutzers in höchstens 30 Tagen abläuft.
 
 ### Schemabaum und Objektansichten
 
@@ -811,10 +834,10 @@ Plan als Graph: Schritte eingerückt wie im Text-Plan, die Dicke der Verbindunge
 farbige Rand nach Anteil an den Kosten. Große Tabellendurchläufe, kartesische Produkte und Schritte mit Platzbedarf
 im TEMP tragen ein Warnzeichen; ein Klick zeigt Bedingungen und Hinweis.
 
-Das **Cockpit** (Alt+9) liest Sitzungen, Sperren, Speicher, größte Objekte, ungültige Objekte, teure Anweisungen und
-die Text-Indizes von Oracle Text. Fehlen dem Benutzer die Rechte auf die DBA-Sichten, zeigt es die eigene Sicht statt
+Das **Cockpit** (Alt+9) liest Sitzungen, Sperren, Speicher, größte Objekte, ungültige Objekte, teure Anweisungen,
+die Text-Indizes von Oracle Text und die Benutzer. Fehlen dem Benutzer die Rechte auf die DBA-Sichten, zeigt es die eigene Sicht statt
 eines Fehlers. Es führt nichts Veränderndes aus: „Sitzung beenden", „neu übersetzen", SYNC und OPTIMIZE legen ein
-Skript ins Worksheet.
+Skript ins Worksheet; für Benutzer öffnet es die Dialoge von oben.
 
 Der Abschnitt **„Oracle Text“** zeigt je Text-Index Art, Tabelle, Status, Pflege, Dokumente, wartende Zeilen (aus der
 Warteliste und den `$C`-Tabellen), Fehler und Größe; das Bild darüber ist ein Ständer mit einem Reagenzglas je Index,
@@ -832,6 +855,14 @@ Text“ die Indizes aller Schemata außer Oracles eigenen, mit Besitzer, Wartend
 `$C`-Tabellen, Fehlern aus `CTX_INDEX_ERRORS` und der Größe aus `DBA_SEGMENTS`. Pflegen darf einen Text-Index nur sein
 Besitzer: Das SYNC- oder OPTIMIZE-Skript für einen fremden Index öffnet darum in einem Worksheet mit dem Profil des
 Besitzers, wenn es eins gibt, sonst mit dem Hinweis, als wer es auszuführen ist.
+
+Der Abschnitt **„Benutzer“** zeigt je eigenem Benutzer Status, Ablauf des Passworts in Tagen, Oracle-Profil,
+Tablespace, Quota, belegten Platz, Rollen, letzte Anmeldung und offene Sitzungen, mit dem nächsten Ablauf zuerst.
+Die Kachel „Passwörter“ zählt, was in 30 Tagen abläuft oder schon abgelaufen ist.
+
+<p align="center">
+  <img src="docs/bilder/cockpit_benutzer.png" width="920" alt="Cockpit-Abschnitt Benutzer: ein Leuchtturm je Benutzer (erfundene Daten)">
+</p>
 
 Über dem Grid steht zu jedem Abschnitt ein **Bild**. Die Trennlinie lässt sich ziehen, der Knopf „Bild" klappt es
 ein; Höhe und Zustand merkt sich das Programm.
@@ -852,6 +883,9 @@ ein; Höhe und Zustand merkt sich das Programm.
   wozu ein Index oder LOB gehört.
 - **Ungültige Objekte:** Balken je Objektart. **Teure Anweisungen:** die zehn mit der längsten Laufzeit, daneben
   die CPU-Zeit.
+- **Benutzer:** ein Leuchtturm je Benutzer, höchstens zwölf. Festes Feuer (F): Das Passwort läuft nicht ab;
+  Gleichtakt (Iso): es läuft später ab; gelbes Funkelfeuer (Q): in 30 Tagen; erloschen: abgelaufen oder gesperrt. Der
+  Strahl reicht so weit, wie der Benutzer Platz belegt.
 
 Ein Klick ins Bild wählt die zugehörigen Zeilen im Grid – ein Glas seinen Tablespace, ein Eisberg die Segmente
 seiner Tabelle, ein Knoten seine Sperren –, eine Zeile im Grid hebt ihr Gegenstück im Bild hervor.
@@ -947,7 +981,7 @@ Alles liegt lokal unter `%APPDATA%\OracleDeveloper`, damit das Programm auch ohn
 
 Die PDFs mit Zugangsdaten liegen nicht dort, sondern in `zugangsdaten` im Projektordner (nicht im Repository); ohne
 Projektordner unter `%APPDATA%\OracleDeveloper\zugangsdaten`. Einen anderen Ordner merkt sich `benutzer.ordner` in den
-Einstellungen.
+Einstellungen, den Oberordner für Datei-Ordner (sonst `C:\OracleDaten`) `benutzer.dateien`.
 
 Die System-Property `oradev.home` lenkt den Ordner um, `oradev.powershell` legt ein bestimmtes PowerShell fest.
 
@@ -995,9 +1029,10 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase33SmokeTest` | Worksheet als Bericht: Anweisungen mit Nummer, Art und Zeile (auch zwei in einer Zeile, `/` unter DDL und PL/SQL, Kommentar dahinter), Kommentare an ihrer Stelle, PROMPT als Überschrift, REM, nichts geht verloren, Windows-Zeilenenden; Markierung mit echten Nummern; PowerShell mit `#region`; PDF (Kopf, Plaketten, Zeilennummern lückenlos über Seiten, Umbruch mit „»“, Tabulator, WinAnsi, Übersicht mit Verweisen, Lesezeichen unter der Überschrift, hoch/quer/automatisch, Kommentare zählen nicht); HTML; Dialog nur mit PDF und HTML; Hauptfenster mit Strg+Alt+P, Knopf „PDF“, Datei unberührt, Markierung, PowerShell-Skript, leeres Worksheet. Legt Beispiele nach `build/phase33` | 66 |
 | `Phase34SmokeTest` | Skripte in `db/rollen`: genau die vorgesehenen Rechte, nichts Weitreichendes, wiederholbar, Prüfung und Kontrolle lesen nur, Abbauen auskommentiert; Ablauf von `Phase34Check` mit einem Stellvertreter: Rolle reicht nicht, Abbruch mittendrin, Reste eines früheren Laufs, noch angemeldeter Benutzer, CDB-Root, fehlende Rollen, ohne ORDX – kein Wegwerf-Benutzer bleibt, kein Passwort in der Ausgabe | 33 |
 | `Phase35SmokeTest` | Wizard „Neuer Benutzer“ mit einem Stellvertreter von Schritt 1 bis zum PDF: Namen, Passwort, Tablespace, Vorlagen, „Wie ein vorhandener Benutzer“, Ordner erst nach dem Eintrag in `.gitignore`, Anweisungen, Probeanmeldung, Verbindung; anhalten, nochmal versuchen, auslassen, wieder entfernen; kein DBA, CDB-Root, fehlende Rollen; Passwörter in Historie (auch alten Einträgen) und Exporten maskiert; Passwort-Erzeuger; PDF mit Kennwort; Hauptfenster mit Befehl, Kontextmenü und Tresor | 86 |
+| `Phase36SmokeTest` | Benutzer verwalten mit Stellvertretern: Directory im Wizard (Pfade, Leseprobe, anderer Rechner, wieder entfernen); „Passwort ändern“ selbst und als DBA, Tresor nur auf dieser Datenbank, PDFs mit „(alt)“, abgelaufen, gesperrt, abgelehnt, Tresor gestört; „Benutzer entfernen“ mit Vorschau, Bestätigung, fremden Sitzungen, Aufräumen; Cockpit-Abschnitt mit Bild, Knöpfen und „Auto“; Hinweis auf den Ablauf beim Verbinden | 75 |
 
 **Gegen die echte Umgebung** – das Passwort wird abgefragt, Profile mit SYSDBA-Rolle werden abgelehnt (außer von
-`Phase34Check` und `Phase35Check`, die einen DBA brauchen):
+`Phase34Check`, `Phase35Check` und `Phase36Check`, die einen DBA brauchen):
 
 | Klasse | Prüft | Ändert |
 |---|---|---|
@@ -1024,12 +1059,13 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase23Check` | Cockpit „Oracle Text“ je Index gegen `CTX_USER_PENDING` + `$C`, `CTX_USER_INDEX_ERRORS`, `CTX_USER_INDEXES`, `USER_SEGMENTS`, Skripte je Partition; DB02 ohne Text-Indizes mit Hinweis; Facetten von LEUCHTTURM_IX gegen `CTX_DEMO_DIENSTE.FACETTEN` (Beispiele 45 und 46), Eingrenzen gegen `CONTAINS` mit SDATA; Karte „Hallig OR Warft“ gefärbt in der Reihenfolge der Scores | nichts; ohne Angabe nimmt der Lauf die Profile CTX_DEMO und DB02; legt `docs/bilder/werkbank_facetten.png` ab |
 | `Phase24Check` | Bericht: ein Skript mit Umlauten, NULL, Datum, 250 Zeilen, einer breiten Abfrage, einem Fehler, `DBMS_OUTPUT`, einem absichtlichen PL/SQL-Fehler, Geometrie und CLOB; das Protokoll gegen das Skript, PDF (automatisch und hoch) und HTML geschrieben und gelesen; aus dem Grid die Auswahl und alle 450 Zeilen | nichts; am Ende ein ROLLBACK ohne Änderung; die Berichte bleiben in `build/phase24`; ohne Angabe nimmt der Lauf das Profil `DB02` |
 | `Phase25Check` | Excel: ein Skript mit Ganzzahl, Dezimalzahl, 20 Stellen, 1,5E10, sehr kleiner Zahl, BINARY_DOUBLE unendlich und NaN, DATE mit und ohne Uhrzeit, TIMESTAMP mit Millisekunden, einem Datum von 1362, Umlauten und NULL, dazu 250 Zeilen, `USER_OBJECTS`, ein Fehler, `DBMS_OUTPUT`, Geometrie und CLOB; die Ausgabe als Mappe geschrieben und Zelle für Zelle gelesen; aus dem Grid alle 12 000 Zeilen (mehr als ein PDF fasst) | nichts; am Ende ein ROLLBACK ohne Änderung; die Mappen bleiben in `build/phase25` zum Öffnen in Excel; ohne Angabe nimmt der Lauf das Profil `DB02` |
-| `Phase26Check` | Cockpit mit dem Lese-Benutzer `ORADEV_MON`: genau drei Systemrechte, CTXSYS-Sichten lesbar, Sperren unmöglich (ORA-01031); alle sieben Abschnitte über die DBA-Sichten; „Oracle Text“ je Index gegen `CTX_PENDING` + `$C`, `CTX_INDEX_ERRORS`, `CTX_INDEXES`, `DBA_SEGMENTS`; SYNC/OPTIMIZE/Fehler für CTX_DEMO mit dem Profil des Besitzers; dieselben Zahlen wie das Cockpit von CTX_DEMO selbst; DB02 ohne Hinweis | nichts; braucht `db/oradev_mon/00_anlegen.sql` und das Profil „ORADEV_MON“; ohne Angabe nimmt der Lauf ORADEV_MON, CTX_DEMO und DB02; legt `docs/bilder/cockpit_oracle_text.png` ab |
+| `Phase26Check` | Cockpit mit dem Lese-Benutzer `ORADEV_MON`: genau drei Systemrechte, CTXSYS-Sichten lesbar, Sperren unmöglich (ORA-01031); alle acht Abschnitte über die DBA-Sichten; „Oracle Text“ je Index gegen `CTX_PENDING` + `$C`, `CTX_INDEX_ERRORS`, `CTX_INDEXES`, `DBA_SEGMENTS`; SYNC/OPTIMIZE/Fehler für CTX_DEMO mit dem Profil des Besitzers; dieselben Zahlen wie das Cockpit von CTX_DEMO selbst; DB02 ohne Hinweis | nichts; braucht `db/oradev_mon/00_anlegen.sql` und das Profil „ORADEV_MON“; ohne Angabe nimmt der Lauf ORADEV_MON, CTX_DEMO und DB02; legt `docs/bilder/cockpit_oracle_text.png` ab |
 | `Phase28Check` | Klassifikation, Clustering und Entitäten gegen CTX_DEMO samt Nachtrag: Policies und Fremdschlüssel (`81` neu ausführen); Objektansicht beider Policies gegen die CTX_USER_EXTRACT-Sichten, Probe mit und ohne Umschrift gegen `CTX_DEMO_LERNEN.ENTITAETEN`, Skript gegen `83`; Werkbank auf MELDUNG_IX: KATEGORIE.NAME als Anzeigespalte gegen einen JOIN, Entitäten der ersten zehn Treffer gegen das Paket, beste Kategorie gegen MATCHES im SQL, Blasen gegen CLUSTER_GRUPPE, Klick gegen CLUSTER_DOK, SQL im Worksheet nachgezählt; übrige Text-Indizes ohne Gruppen; KLASSE_SVM_IX mit „Modell“, KLASSE_REGEL_IX mit „Regel“ | nichts (EXTRACT, FILTER und MARKUP als autonome Blöcke); ohne Angabe nimmt der Lauf das Profil CTX_DEMO; legt `docs/bilder/policy_probe.png`, `werkbank_entitaeten.png` und `werkbank_gruppen.png` ab |
 | `Phase30Check` | Claude-Info des eigenen Schemas (mit Bodies) gegen `USER_TABLES`, `USER_TAB_COLS`, `USER_SEQUENCES`, `USER_VIEWS`, `USER_CONSTRAINTS`, `USER_TRIGGERS`, Packages, `SESSION_PRIVS`, `USER_SDO_GEOM_METADATA` und `CTX_USER_INDEXES`; DDL je Tabelle ohne Speicherangaben, `DBMS_METADATA` danach wieder im Ausgangszustand; Schätzung gegen die geschriebene Größe; Hinweise auf weitreichende Rechte, Quota auf SYSTEM/SYSAUX, NLS und Systemnamen genau dann, wenn die Datenbank sie hergibt; ein fremdes Schema | nichts; schreibt PDF, Markdown und alle Zeiten je Abfrage (`Zeiten <SCHEMA>.txt`) nach `build/phase30`; ohne Angabe nimmt der Lauf das Profil `DB02`, als zweite Angabe ein fremdes Schema |
 | `Phase31Check` | Zweimal gelesen ohne Änderungen (eigenes und fremdes Schema); jede Tabelle aus `USER_TABLES` und jede PL/SQL-Einheit mit Prüfsumme im Schnappschuss; ein gezielt verfälschter Schnappschuss ergibt genau die eingebauten Änderungen, mit Abschnitt, Marke und Kurzfassung; GRANT-Skript: vorbelegt genau die fehlenden Projektrechte (gegen `SESSION_PRIVS`), „vorhanden“ genau bei `USER_SYS_PRIVS` | nichts – `SESSION_PRIVS` vorher und nachher gleich; schreibt Info mit Vergleich, Kurzfassung, GRANT-Skripte und Schnappschüsse nach `build/phase31`; Profil wie `Phase30Check` |
 | `Phase34Check` | die Rollen aus `db/rollen`: Inhalt Soll gegen Ist; je Rolle ein Wegwerf-Benutzer, der nur diese Rolle hat und damit arbeitet (Tabelle, räumlicher Index und GeoRaster; ORDX samt Java-Engine; Präferenz, Text-Index mit `SYNC EVERY`, `CONTAINS`); in einer eigenen Prozedur gilt die Rolle nicht, ein direktes Recht schon; ohne Rolle keine Anmeldung (ORA-01045) | braucht ein DBA-Profil (SYSTEM oder SYSDBA); fragt vor dem Schreiben; legt dann `ORADEV_P34_MD`, `ORADEV_P34_ORD` und `ORADEV_P34_CTX` an und entfernt sie wieder |
 | `Phase35Check` | Der Wizard legt zwei Benutzer an: „Alles“ mit eigenem Tablespace (Tablespaces, Quota, Rollen, System- und Paketrechte Soll gegen Ist; als Benutzer Tabelle und eigene Prozedur mit `CTX_DDL`) und „Nur lesen“ auf CTX_DEMO (liest, sperrt und ändert nichts); „Wie ein vorhandener Benutzer“ für alle eigenen Benutzer gelesen; Historie ohne lesbare Passwörter | braucht ein DBA-Profil; fragt vor dem Schreiben; legt dann `ORADEV_P35_A`, `ORADEV_P35_B`, den Tablespace `ORADEV_P35_DATA` und bei Bedarf das Oracle-Profil `ORADEV_APP` an und entfernt alles wieder; legt `docs/bilder/benutzer_wizard.png` ab |
+| `Phase36Check` | Ein Benutzer von Anfang bis Ende: Wizard mit Tablespace und Directory, eine Datei als BFILE gelesen; Passwort selbst geändert und als DBA nach einer Sperre, das alte geht nicht mehr; Cockpit-Abschnitt „Benutzer“ als DBA und als er selbst; „Benutzer entfernen“ hält bei einer offenen Sitzung an, beendet sie auf Häkchen und räumt auf; für ORDX und ALDI nur die Vorschau | braucht ein DBA-Profil; fragt vor dem Schreiben; legt dann `ORADEV_P36`, den Tablespace `ORADEV_P36_DATA`, das Directory `ORADEV_P36_DATEIEN` und den Ordner `C:\OracleDaten\ORADEV_P36` an und entfernt alles wieder |
 
 **In der Datenbank** – der Prüflauf des Übungsschemas, als CTX_DEMO im Worksheet:
 
@@ -1047,7 +1083,7 @@ Alles liegt unter `com.dan.oradev`; Bezeichner sind englisch, Kommentare und Obe
 |---|---|
 | `app` | Hauptfenster, Befehle, Statuszeile, Startseite, Programmsymbol |
 | `conn` | Profile, Verbindungsverwaltung, Passwort-Tresor, Schemabaum |
-| `user` | Wizard „Neuer Benutzer“: Lesen der Datenbank, Rechte und Vorlagen, Plan mit Anweisungen, Anlegen Schritt für Schritt, Passwort-Erzeuger, Ordner mit Git-Prüfung, PDF |
+| `user` | Benutzer verwalten: Wizard „Neuer Benutzer“ (Lesen der Datenbank, Rechte und Vorlagen, Plan, Directory), „Passwort ändern“, „Benutzer entfernen“, Läufe Schritt für Schritt, Passwort-Erzeuger, Ordner mit Git-Prüfung, PDF |
 | `dock` | Zonen mit verschiebbaren Reitern |
 | `sql` | Ausführung auf einem Faden je Sitzung, Skriptzerlegung, Ergebnis, Fehler, Bindevariablen |
 | `editor`, `grid`, `sheet` | Editor mit Hervorhebung, Ergebnis-Grid mit Datenbalken, Worksheets, Ausgabe, Historie |
@@ -1145,7 +1181,7 @@ und Schnipsel, die etwas ändern, erzeugen Text; PowerShell-Rezepte dieser Art t
 - **Neuer Benutzer:** legt nur Benutzer der PDB an, keine gemeinsamen (`C##`). DDL lässt sich nicht zurückrollen;
   „Wieder entfernen" gibt es nur im selben Lauf und nur, solange der Benutzer keine Objekte hat. „Nur lesen" gilt für
   die Tabellen und Views, die es beim Anlegen gibt; Views auf Tabellen Dritter, die ihr Besitzer nicht weitergeben darf,
-  bleiben aus. Ein ungespeichertes Worksheet liegt unter `sheets` im Wortlaut, auch mit einem Passwort darin.
+  bleiben aus. „Benutzer entfernen" sichert nichts; das macht bei Bedarf vorher `expdp`. Ein ungespeichertes Worksheet liegt unter `sheets` im Wortlaut, auch mit einem Passwort darin.
 - **Oracle Text:** `CTX_ENTITY.EXTRACT` kennt nur Englisch; deutsche Funde gibt es nur über eigene Regeln, und nach
   ä, ö, ü, ß oder ° verschluckt EXTRACT den folgenden Leerraum – darum die Umschrift, in der auch die Regeln stehen
   müssen. Eine Koordinate direkt vor dem Satzpunkt und Monatsnamen im Datum finden die Regeln von CTX_DEMO nicht.

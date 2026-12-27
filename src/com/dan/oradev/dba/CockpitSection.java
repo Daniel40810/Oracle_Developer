@@ -12,7 +12,10 @@ import java.util.List;
 public final class CockpitSection {
 
     /** Die Abschnitte in der Reihenfolge der Leiste. */
-    public enum Kind { SESSIONS, LOCKS, STORAGE, SEGMENTS, INVALID, TOP_SQL, TEXT }
+    public enum Kind { SESSIONS, LOCKS, STORAGE, SEGMENTS, INVALID, TOP_SQL, TEXT, USERS }
+
+    /** Ab so vielen Tagen vor dem Ablauf eines Passworts warnen Cockpit und Verbindungsaufbau. */
+    public static final int WARN_DAYS = 30;
 
     private final Kind kind;
     private final String title;
@@ -140,7 +143,67 @@ public final class CockpitSection {
         // die $C-Tabellen (wartend) und DR$-Segmente zählt ein zweiter Schritt (CockpitText)
         new CockpitSection(Kind.TEXT, "Oracle Text",
             "BESITZER, INDEX, ART, TABELLE, SPALTE, STATUS, PFLEGE, DOKUMENTE#, WARTEND#, FEHLER#, GROESSE_MB#",
-            CockpitText.dbaSql(), CockpitText.sql(), "nur die Text-Indizes des angemeldeten Schemas")));
+            CockpitText.dbaSql(), CockpitText.sql(), "nur die Text-Indizes des angemeldeten Schemas"),
+        // eigene Benutzer, die mit dem nächsten Ablauf zuerst; TAGE leer: Das Passwort läuft nicht ab
+        new CockpitSection(Kind.USERS, "Benutzer",
+            "BENUTZER, STATUS, ABLAUF, TAGE#, ORACLE_PROFIL, TABLESPACE, QUOTA, BELEGT_MB#, ROLLEN, LETZTE_ANMELDUNG, SITZUNGEN#, ANGELEGT",
+            "SELECT u.username, u.account_status, TO_CHAR(u.expiry_date, 'YYYY-MM-DD'), TRUNC(u.expiry_date) - TRUNC(SYSDATE), u.profile,"
+                + " u.default_tablespace, CASE WHEN EXISTS (SELECT 1 FROM dba_sys_privs p WHERE p.grantee = u.username"
+                + " AND p.privilege = 'UNLIMITED TABLESPACE') OR q.max_bytes = -1 THEN 'unbegrenzt'"
+                + " WHEN q.max_bytes > 0 THEN ROUND(q.max_bytes / 1048576) || ' MB' ELSE 'keine' END, NVL(s.mb, 0), r.rollen,"
+                + " TO_CHAR(u.last_login, 'YYYY-MM-DD HH24:MI'), NVL(v.n, 0), TO_CHAR(u.created, 'YYYY-MM-DD')"
+                + " FROM dba_users u LEFT JOIN dba_ts_quotas q ON q.username = u.username AND q.tablespace_name = u.default_tablespace"
+                + " LEFT JOIN (SELECT owner, ROUND(SUM(bytes) / 1048576, 1) mb FROM dba_segments GROUP BY owner) s ON s.owner = u.username"
+                + " LEFT JOIN (SELECT grantee, LISTAGG(granted_role, ', ' ON OVERFLOW TRUNCATE) WITHIN GROUP (ORDER BY granted_role) rollen"
+                + " FROM dba_role_privs GROUP BY grantee) r ON r.grantee = u.username"
+                + " LEFT JOIN (SELECT username, COUNT(*) n FROM v$session WHERE type = 'USER' GROUP BY username) v ON v.username = u.username"
+                + " WHERE u.oracle_maintained = 'N' ORDER BY u.expiry_date NULLS LAST, u.username",
+            "SELECT u.username, u.account_status, TO_CHAR(u.expiry_date, 'YYYY-MM-DD'), TRUNC(u.expiry_date) - TRUNC(SYSDATE), NULL,"
+                + " u.default_tablespace, CASE WHEN EXISTS (SELECT 1 FROM user_sys_privs p WHERE p.username = u.username"
+                + " AND p.privilege = 'UNLIMITED TABLESPACE') OR q.max_bytes = -1 THEN 'unbegrenzt'"
+                + " WHEN q.max_bytes > 0 THEN ROUND(q.max_bytes / 1048576) || ' MB' ELSE 'keine' END,"
+                + " (SELECT NVL(ROUND(SUM(bytes) / 1048576, 1), 0) FROM user_segments),"
+                + " (SELECT LISTAGG(p.granted_role, ', ' ON OVERFLOW TRUNCATE) WITHIN GROUP (ORDER BY p.granted_role) FROM user_role_privs p"
+                + " WHERE p.username = u.username), NULL, NULL, TO_CHAR(u.created, 'YYYY-MM-DD')"
+                + " FROM user_users u LEFT JOIN user_ts_quotas q ON q.tablespace_name = u.default_tablespace",
+            "nur der eigene Benutzer")));
+
+    // ------------------------------------------------------------------ Benutzer
+
+    /** Wie es um das Passwort eines Benutzers steht. */
+    public enum Access {
+        /** Läuft nicht ab. */
+        FOREVER,
+        /** Läuft irgendwann ab, aber nicht bald. */
+        FINE,
+        /** Läuft in höchstens {@link #WARN_DAYS} Tagen ab. */
+        SOON,
+        /** Abgelaufen: Die nächste Anmeldung verlangt ein neues, oder die Schonfrist läuft. */
+        EXPIRED,
+        /** Gesperrt. */
+        LOCKED
+    }
+
+    /** Liest den Stand aus den Spalten STATUS und TAGE. */
+    public static Access access(String status, String days) {
+        String s = status == null ? "" : status;
+        if (s.contains("LOCKED")) {
+            return Access.LOCKED;
+        }
+        if (s.contains("EXPIRED")) {
+            return Access.EXPIRED;
+        }
+        if (days == null || days.trim().isEmpty()) {
+            return Access.FOREVER;
+        }
+        double d;
+        try {
+            d = Double.parseDouble(days.trim());
+        } catch (NumberFormatException ex) {
+            return Access.FINE;
+        }
+        return d < 0 ? Access.EXPIRED : d <= WARN_DAYS ? Access.SOON : Access.FINE;
+    }
 
     public static List<CockpitSection> all() {
         return ALL;

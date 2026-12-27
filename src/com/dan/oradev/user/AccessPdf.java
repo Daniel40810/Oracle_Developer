@@ -1,6 +1,5 @@
 package com.dan.oradev.user;
 
-import com.dan.oradev.conn.ConnectionProfile;
 import com.dan.oradev.report.PdfDoc;
 import com.dan.oradev.report.PdfFont;
 import com.dan.oradev.report.PrintColors;
@@ -17,8 +16,8 @@ import java.util.Date;
 import java.util.List;
 
 /**
- * Das Blatt mit den Zugangsdaten: Band wie in den Berichten, darunter Benutzer und Passwort groß, dann Anmeldung,
- * Speicherplatz, Rechte und Verbindung; auf der nächsten Seite das Skript mit maskiertem Passwort.
+ * Zeichnet ein {@link AccessSheet}: Band wie in den Berichten, darunter Benutzer und Passwort groß, dann die Abschnitte;
+ * auf der nächsten Seite, wenn es eins gibt, das Skript mit maskiertem Passwort.
  */
 final class AccessPdf {
 
@@ -30,20 +29,20 @@ final class AccessPdf {
 
     private final PdfDoc doc = new PdfDoc();
     private final PrintColors c;
-    private final UserPlan plan;
+    private final AccessSheet sheet;
     private final String title;
     private PdfDoc.Page page;
     private float y;
 
-    private AccessPdf(UserPlan plan, Color accent) {
-        this.plan = plan;
+    private AccessPdf(AccessSheet sheet, Color accent) {
+        this.sheet = sheet;
         this.c = PrintColors.of(accent);
-        this.title = "Zugang " + plan.getName();
+        this.title = sheet.title();
     }
 
     /** Schreibt das PDF; über eine Zwischendatei, damit nie ein halbes liegen bleibt. */
-    static void write(UserPlan plan, UserCreator run, Color accent, File file, long now) throws IOException {
-        PdfDoc d = layout(plan, run, accent, now);
+    static void write(AccessSheet sheet, Color accent, File file, long now) throws IOException {
+        PdfDoc d = layout(sheet, accent, now);
         File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
         try (OutputStream out = new FileOutputStream(tmp)) {
             d.write(out);
@@ -57,82 +56,29 @@ final class AccessPdf {
         }
     }
 
-    static PdfDoc layout(UserPlan plan, UserCreator run, Color accent, long now) {
-        AccessPdf p = new AccessPdf(plan, accent);
-        p.build(run, now);
+    static PdfDoc layout(AccessSheet sheet, Color accent, long now) {
+        AccessPdf p = new AccessPdf(sheet, accent);
+        p.build(now);
         return p.doc;
     }
 
-    private void build(UserCreator run, long now) {
+    private void build(long now) {
         doc.setInfo(title, "Zugangsdaten", "Oracle_Developer", new Date(now));
-        doc.setOpenPassword(plan.pdfPassword);
+        doc.setOpenPassword(sheet.openPassword);
         page = doc.addPage(PdfDoc.A4_SHORT, PdfDoc.A4_LONG);
         band(now);
         doc.addOutline("Zugangsdaten", new PdfDoc.Target(page, 0));
         warning();
         credentials();
-
-        ConnectionProfile p = run.getProfile();
-        heading("Anmeldung");
-        row("Host · Port", p.getHost() + " · " + p.getPort(), false);
-        row(p.isSid() ? "SID" : "Dienst", p.getService(), false);
-        row("JDBC-URL", p.buildUrl(), true);
-        row("SQL*Plus", "sqlplus " + plan.getName() + "@//" + p.getHost() + ":" + p.getPort() + "/" + p.getService(), true);
-        row("Passwort gilt", run.getExpiry() == null ? "ohne Ablauf (Oracle-Profil " + plan.profile + ")"
-                : "bis " + run.getExpiry() + " (Oracle-Profil " + plan.profile + ")", false);
-        row("Verbindung", plan.isConnection() ? "„" + p.getName() + "“ in Oracle_Developer, Passwort im Windows-Tresor"
-                : "nicht dauerhaft eingerichtet", false);
-
-        heading("Speicherplatz");
-        row("Tablespace", plan.tablespace + (plan.createTablespace ? " (neu angelegt, bis " + plan.maxGb + " GB)" : ""), false);
-        if (plan.createTablespace && !plan.dataFile.isEmpty()) {
-            row("Datendatei", plan.dataFile, true);
-        }
-        row("Quota", plan.quotaText(), false);
-        row("Temporär", plan.temp, false);
-
-        heading("Rechte");
-        List<String> roles = new ArrayList<String>();
-        List<String> direct = new ArrayList<String>();
-        List<String> objects = new ArrayList<String>();
-        List<String> skipped = new ArrayList<String>();
-        for (UserCreator.Task t : run.getTasks()) {
-            if (t.getState() == UserCreator.State.SKIPPED) {
-                skipped.add(t.getLabel());
+        for (AccessSheet.Section s : sheet.sections) {
+            heading(s.title);
+            for (AccessSheet.Row r : s.rows) {
+                row(r.label, r.value, r.mono);
             }
         }
-        for (UserRights.Item it : plan.rights) {
-            if (it.getGrants().size() == 1 && skipped.contains(it.grantLabel(it.getGrants().get(0)))) {
-                continue;
-            }
-            if (it.getGroup() == UserRights.Group.ROLES || it.getLabel().startsWith("Rolle ")) {
-                roles.add(it.getKey());
-            } else if (it.getGroup() == UserRights.Group.PACKAGES || it.getKey().equals(UserRights.KEY_OBJECTS)) {
-                objects.add(it.getLabel() + " (" + it.getGrants().size() + ")");
-            } else {
-                direct.add(it.getKey());
-            }
+        if (sheet.script != null) {
+            script(sheet.script);
         }
-        if (plan.readFrom != null) {
-            objects.add("Tabellen und Views von " + plan.readFrom + " lesen");
-        }
-        row("Rollen", roles.isEmpty() ? "keine" : String.join(", ", roles), false);
-        row("Direkt", direct.isEmpty() ? "keine" : String.join(", ", direct), false);
-        if (!objects.isEmpty()) {
-            row("Objektrechte", String.join(", ", objects), false);
-        }
-        if (!skipped.isEmpty()) {
-            row("Ausgelassen", String.join(", ", skipped), false);
-        }
-
-        heading("Angelegt");
-        if (!plan.purpose.isEmpty()) {
-            row("Zweck", plan.purpose, false);
-        }
-        row("Am", ReportBuilder.timestamp(now), false);
-        row("Von", plan.dba + (plan.container.isEmpty() ? "" : " in " + plan.container), false);
-
-        script(plan.script(now));
         footers();
     }
 
@@ -142,8 +88,7 @@ final class AccessPdf {
         page.fillRect(LEFT, top, WIDTH, h, c.accent);
         page.fillRect(LEFT, top + h, WIDTH, 2.4f, PrintColors.GOLD);
         page.text(PdfFont.BOLD, 19f, LEFT + 16f, top + 33f, fit(title, PdfFont.BOLD, 19f, WIDTH - 130f), c.white);
-        String sub = "Oracle-Benutzer" + (plan.container.isEmpty() ? "" : " in " + plan.container) + " · angelegt mit Oracle_Developer";
-        page.text(PdfFont.REGULAR, 9f, LEFT + 16f, top + 52f, sub, c.bandSub);
+        page.text(PdfFont.REGULAR, 9f, LEFT + 16f, top + 52f, sheet.sub, c.bandSub);
         page.textRight(PdfFont.REGULAR, 8f, RIGHT - 16f, top + 20f, ReportBuilder.timestamp(now).substring(0, 10), c.bandSub);
         y = top + h + 18f;
     }
@@ -161,8 +106,8 @@ final class AccessPdf {
         float h = 78f;
         page.fillRoundRect(LEFT, y, WIDTH, h, 6f, c.accentTint);
         page.fillRect(LEFT, y + 6f, 3f, h - 12f, c.accent);
-        big("Benutzer", plan.getName(), y + 28f);
-        big("Passwort", new String(plan.password), y + 60f);
+        big("Benutzer", sheet.user, y + 28f);
+        big("Passwort", new String(sheet.password), y + 60f);
         y += h + 6f;
     }
 
