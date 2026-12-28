@@ -632,7 +632,7 @@
       "id": "E10",
       "titel": "Raster und Vektor",
       "staffel": "3 - Vertiefen",
-      "dauer_ms": 61833,
+      "dauer_ms": 62600,
       "breite": 1920,
       "hoehe": 1080,
       "bildrate": 30,
@@ -681,21 +681,21 @@
       "video": {
         "datei": "e10_oracledev_raster_vektor.mp4",
         "mime": "video/mp4",
-        "bytes": 17835276,
-        "sha256": "3d3b3776e3c9eb9aa9a11ab2e82faffce66a3d18cf16057ed0138507f36ad268"
+        "bytes": 17935729,
+        "sha256": "28e1406f20948d96ddc65a1b5cd24e14a0c3717c7969de602dd9122bf13dcfa8"
       },
       "beschreibung": {
         "datei": "e10_oracledev_raster_vektor.txt",
         "mime": "text/plain",
         "zeichensatz": "UTF-8",
-        "bytes": 3734,
-        "sha256": "f84e342d2e0236dffd67c7f2284fe5ae82c0e3b3b5d573bf88bb003d51f90276"
+        "bytes": 3772,
+        "sha256": "6897d481bf5cc1aa3be264d3f2dcba8605bc2f405423d056ab00b362c151a335"
       },
       "ohne_stimme": {
         "datei": "e10_oracledev_raster_vektor_ohne_stimme.mp4",
         "mime": "video/mp4",
-        "bytes": 17748710,
-        "sha256": "c54e9eafeee4736b9fd21f396beed7bc0903d78a145287d28fd1876ee24127d7"
+        "bytes": 17852825,
+        "sha256": "915a67bc891f93e9cb046905ca1eb81d534b73ba7fe0225bcf9a6e10bf9d2731"
       }
     },
     {

@@ -731,6 +731,19 @@ public final class Phase36SmokeTest {
         public void removeUser(String user) { calls.add("weg " + user); }
     }
 
+    /** Zeichnet ein Bauteil in ein Bild; liefert den Fehler oder {@code null}. */
+    private static RuntimeException painted(javax.swing.JComponent c) {
+        java.awt.Graphics2D g = new java.awt.image.BufferedImage(c.getWidth(), c.getHeight(), java.awt.image.BufferedImage.TYPE_INT_RGB).createGraphics();
+        try {
+            c.paint(g);
+            return null;
+        } catch (RuntimeException ex) {
+            return ex;
+        } finally {
+            g.dispose();
+        }
+    }
+
     private static void testCockpit() throws Exception {
         System.out.println("Cockpit-Abschnitt „Benutzer“");
         check("Stand eines Passworts aus Status und Tagen", CockpitSection.access("OPEN", null) == CockpitSection.Access.FOREVER
@@ -780,12 +793,19 @@ public final class Phase36SmokeTest {
         ui(() -> v[0].refresh());
         waitFor(() -> !v[0].isLoading(), 6000);
         check("„Auto“ liest die Benutzer höchstens einmal je Minute, „Aktualisieren“ immer", auto && db.userReads == reads + 1);
+        final com.dan.fbeaconcoast.FBeaconCoast coast = ((CockpitPictures.Users) v[0].getPicture(CockpitSection.Kind.USERS)).getCoast();
+        ui(() -> {
+            coast.setSize(900, 240);
+            coast.renderNow();
+        });
         db.dba = false;
         ui(() -> {
             v[0].select(CockpitSection.Kind.USERS);
             v[0].refresh();
         });
         waitFor(() -> !v[0].isLoading(), 6000);
+        // zwischen dem neuen Stand und dem nächsten Takt der Bucht zeichnet Swing schon einmal
+        ui(() -> check("Werden es weniger Leuchtfeuer, zeichnet das Bild sofort ohne Fehler: " + painted(coast), painted(coast) == null));
         ui(() -> check("Ohne DBA-Sichten: der eigene Benutzer, ändern ja, entfernen nein: " + v[0].getPills().getInfo(), v[0].isOwnView(CockpitSection.Kind.USERS)
                 && v[0].getRows(CockpitSection.Kind.USERS).size() == 1 && !v[0].getRemoveUserButton().isVisible() && v[0].getActionButton().isVisible()));
         host.runner.shutdown();

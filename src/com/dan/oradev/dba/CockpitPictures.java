@@ -1964,8 +1964,13 @@ public final class CockpitPictures {
                 m.getBeacon(i).setHeight(i % 2 == 0 ? 0.8f : 1.12f);
             }
             m.fireDataChanged();
+            boolean fewer = m.getBeaconCount() < coast.getModel().getBeaconCount();
             coast.setModel(m);
             frame();
+            if (fewer) {
+                // sonst zeichnet Swing bis zum nächsten Takt die alten Türme, für die es keine Strahlen mehr gibt
+                coast.renderNow();
+            }
             String info = rows.size() + " Benutzer" + (rows.size() > beaconRows.size() ? " (" + beaconRows.size() + " im Bild)" : "")
                     + " · " + soon + " bald fällig · " + out + " abgelaufen oder gesperrt";
             legend.set(info, FBeaconStatus.OPERATIONAL.getColor(), "gültig (F: ohne Ablauf)", FBeaconStatus.WARNING.getColor(),

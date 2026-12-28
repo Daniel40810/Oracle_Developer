@@ -22,10 +22,11 @@ Baut die Videos in `docs/videos/`. Nichts davon gehört zum Programm; `build.xml
 | E07 PowerShell | `e07_oracledev_powershell` | 1:11 |
 | E08 Berichte und Claude-Info | `e08_oracledev_berichte` | 1:06 |
 | E09 Plan-Graph und Cockpit | `e09_oracledev_plan_cockpit` | 1:19 |
-| E10 Raster und Vektor | `e10_oracledev_raster_vektor` | 1:01 |
+| E10 Raster und Vektor | `e10_oracledev_raster_vektor` | 1:03 |
 | E11 Benutzer verwalten | `e11_oracledev_benutzer` | 1:29 |
 
-`stand.py e02 12.5` malt ein einzelnes Bild. Einen Abschnitt neu: `bauen.py e02 NAME 4`. Was die Drehbücher teilen, steht in `helfer.py`.
+`stand.py e02 12.5` malt ein einzelnes Bild. Einen Abschnitt neu: `bauen.py e02 NAME 4`, nur den Ton: `bauen.py e02 NAME ton`.
+Nur der Hinweis auf die nächste Folge ändert sich: `schluss.py e02 NAME ../../docs/videos` tauscht den Abspann und lässt das übrige Bild, wie es ist. Was die Drehbücher teilen, steht in `helfer.py`.
 
 **Der Mitschnitt** ersetzt beim Filmen die Datenbank. `Mitschnitt.java` startet Oracle_Developer unverändert und hängt sich zwischen
 Programm und JDBC-Treiber (`Aufnahme.java`): Jede Frage und jede Antwort steht danach als eine Zeile JSON in `daten/mitschnitt.jsonl`.

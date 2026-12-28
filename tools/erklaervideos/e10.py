@@ -16,12 +16,12 @@ t=e+1.0; F.kapitel(t,'Satellitenbild'); e=F.sprich(t,'s30'); F.kamera(t-.4,1.0,*
 t=e+.8; e=F.sprich(t,'s31'); F.kamera(t-.4,1.0,*(760,500,1.35)); B.klicke(t+1.0,'aufkarte',.8,.2); F.platte(t+1.7,'everest',fade=.45); F.kamera(t+2.0,1.2,*KARTE)
 t=e+1.0; e=F.sprich(t,'s32'); z=B.rolle('weiter1',t+.6); z=B.rolle('weiter2',z+.1,sprung=.25); z=B.rolle('weiter3',z+.1,sprung=.25,danach='umgebung')
 p1=max(e,z)+1.4; F.kamera(p1-.8,.9,*GANZ)
-ABSPANN=B.ende(p1,[(('Export',),'macht aus einer Tabelle eine Kartendatei'),(('Datei ansehen',),'zeigt sie, ohne sie zu laden'),(('Datei auf Karte',),'legt ein Bild auf die Karte')],'E01 bis E10  ·  docs/videos',kopf='DIE GANZE REIHE')
+ABSPANN=B.ende(p1,[(('Export',),'macht aus einer Tabelle eine Kartendatei'),(('Datei ansehen',),'zeigt sie, ohne sie zu laden'),(('Datei auf Karte',),'legt ein Bild auf die Karte')],'E11  ·  Benutzer verwalten')
 BESCHREIBUNG=dict(titel='Raster und Vektor',staffel='3 - Vertiefen',stand='Oracle_Developer, Dezember 2026',erstellt='2026-12-24',
  schlagworte=['Vektor','Raster','GeoPackage','GeoJSON','Shapefile','GDAL','ogr2ogr','Export','Import','GeoTIFF','Satellitenbild','Landsat','Mount Everest','EPSG:32645','OpenStreetMap'],
  kurz=['Das Video schreibt eine Tabelle mit Koordinaten in ein GeoPackage und liest die Datei wieder ein, zuerst nur zum Ansehen auf der Karte.','Danach legt es ein Satellitenbild vom Mount Everest auf dieselbe Karte.'],
  schritte=['Mit dem Knopf „Vektor“ das Werkzeug öffnen und „Export“ wählen.','Quelle, Tabelle, Format und Zieldatei festlegen. GeoPackage und die meisten anderen Formate schreibt GDAL; GeoJSON und CSV gehen auch ohne.','Rechts steht der Plan mit allen Schritten. „Exportieren“ führt ihn aus.','Unter „Import“ eine Datei wählen. Das Programm nennt Zahl der Objekte, Felder und Koordinatensystem und schlägt einen Tabellennamen vor.','„Datei ansehen“ legt sie auf die Karte und ihre Felder ins Ergebnis, ohne sie zu laden.','„Tabelle anlegen“ legt das Skript ins Worksheet. Nach F5 dort liest der Knopf mit dem Pfeil die Ziele neu, und „Laden“ fügt die Zeilen ein.','Mit dem Knopf „Raster“ eine Bilddatei wählen. „Datei auf Karte“ zeigt sie; hat die Karte ein anderes Koordinatensystem, rechnet GDAL das Bild um.','Mit dem Mausrad die Karte verkleinern oder vergrößern.'],
  tasten=[('Strg+Umschalt+G','Vektor-Werkzeuge'),('Strg+Umschalt+R','Raster-Werkzeuge'),('F7','Ergebnis auf der Karte')],
- siehe=['E05 Diagramme','E06 Karte und Spatial'],
+ siehe=['E05 Diagramme','E06 Karte und Spatial','E11 Benutzer verwalten'],
  nachweise=[SCHLUSS[0],SCHLUSS[1].replace('zu den Leuchttürmen','zu den Orten'),OSM,'Satellitenbild: Landsat 7, 30.10.2000, U.S. Geological Survey, gemeinfrei; Ausschnitt aus den Beispieldaten von geoutils.','GDAL 3.8.4 lief beim Dreh in einer Testumgebung. Der Hintergrund „OpenStreetMap“ ist schon eingeschaltet, wenn die Karte erscheint.']+SCHLUSS[2:])
 if __name__=='__main__': B.zeig(p1)

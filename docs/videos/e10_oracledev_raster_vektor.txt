@@ -4,8 +4,8 @@ REIHE: Oracle_Developer - Erklärvideos
 STAFFEL: 3 - Vertiefen
 DATEI: e10_oracledev_raster_vektor.mp4
 DATEI_OHNE_STIMME: e10_oracledev_raster_vektor_ohne_stimme.mp4
-DAUER: 1:02
-DAUER_S: 61.8
+DAUER: 1:03
+DAUER_S: 62.6
 FORMAT: MP4, H.264 und AAC, 1920 x 1080, 30 Bilder/s
 SPRACHE: de
 STAND: Oracle_Developer, Dezember 2026
@@ -48,11 +48,12 @@ F7               Ergebnis auf der Karte
 0:37  Bilder öffnet das Werkzeug „Raster“. Hier ist es eine Aufnahme vom Mount Everest.
 0:42  Sie hat ein anderes Koordinatensystem als die Karte. Das Programm rechnet sie um.
 0:48  Mit dem Mausrad gehst du auf Abstand. So siehst du, wo das Bild liegt.
-0:54  Das war die ganze Reihe. Viel Erfolg mit deinen eigenen Daten!
+0:54  Viel Erfolg mit deinen eigenen Daten! Im nächsten Video geht es um Benutzer.
 
 == SIEHE AUCH ==
 E05 Diagramme
 E06 Karte und Spatial
+E11 Benutzer verwalten
 
 == NACHWEISE ==
 Bilder: Oracle_Developer, Stand Dezember 2026; die Antworten der Datenbank sind ein Mitschnitt aus dem Schema CTX_DEMO
