@@ -1,21 +1,24 @@
 package com.dan.oradev.mcp;
 
+import com.dan.oradev.conn.ConnectionProfile;
 import com.dan.oradev.conn.OraSession;
 import com.dan.oradev.info.InfoSource;
 import com.dan.oradev.info.InfoSql;
 import com.dan.oradev.info.JdbcSource;
 import com.dan.oradev.meta.Catalog;
+import com.dan.oradev.sql.ExplainPlan;
 import com.dan.oradev.sql.OraError;
+import com.dan.oradev.sql.SqlRunner;
 
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Collections;
 import java.util.Locale;
-import java.util.Map;
 
 /**
  * Was ein Werkzeug während eines Aufrufs von der Datenbank sieht: Abfragen in einer Nur-Lese-Transaktion, abbrechbar und mit
- * Zeitgrenze. Eigenes SQL von Claude nimmt es nicht entgegen; alle Abfragen baut das Programm selbst.
+ * Zeitgrenze. Alle Abfragen baut das Programm selbst; die Anweisung, zu der {@link PlanTool} den Plan zeigt, führt niemand aus.
  */
 final class McpDb {
 
@@ -24,14 +27,17 @@ final class McpDb {
     /** Dauert ein Aufruf schon so lange, fallen die verzichtbaren Abschnitte weg; sonst wartet Claude vergeblich. */
     static final int PATIENCE_S = 40;
 
+    /** Beim Lesen eines ganzen Schemas dürfen einzelne Abfragen länger dauern, das Ganze aber nicht länger, als Claude wartet. */
+    static final int SCHEMA_QUERY_S = 120;
+    static final int SCHEMA_S = 200;
+
     private static final int READ_ONLY_VIOLATION = 1456;
     private static final long REMEMBER_MS = 300000;
 
     /** Ein gemerktes Ergebnis; gehört zur Sitzung, nicht zum Aufruf. */
-    static final class Remembered {
+    private static final class Remembered {
         final InfoSource.Rows rows;
         final String problem;
-        final long time = System.currentTimeMillis();
 
         Remembered(InfoSource.Rows rows, String problem) {
             this.rows = rows;
@@ -43,7 +49,7 @@ final class McpDb {
     private final McpCall call;
     private final JdbcSource source;
     private final McpSessions.Trace trace;
-    private final Map<String, Remembered> memory;
+    private final McpMemory memory;
     private final long start = System.nanoTime();
     private String user;
     private int timeout = TIMEOUT_S;
@@ -52,7 +58,7 @@ final class McpDb {
      * @param memory was sich die Sitzung über Aufrufe hinweg merkt
      * @param trace  erfährt jede Abfrage mit ihrer Dauer; darf fehlen
      */
-    McpDb(OraSession session, McpCall call, Map<String, Remembered> memory, McpSessions.Trace trace) {
+    McpDb(OraSession session, McpCall call, McpMemory memory, McpSessions.Trace trace) {
         this.memory = memory;
         this.session = session;
         this.call = call;
@@ -89,9 +95,26 @@ final class McpDb {
         source.call("SET TRANSACTION READ ONLY");
     }
 
+    /**
+     * Beginnt ohne die Nur-Lese-Sperre: Oracle legt einen Ausführungsplan in {@code PLAN_TABLE} ab. {@link #end()} rollt auch das
+     * zurück.
+     */
+    void beginPlan() throws SQLException {
+        session.getConnection().rollback();
+    }
+
     void end() throws SQLException {
         session.getConnection().rollback();
     }
+
+    Connection connection() { return session.getConnection(); }
+
+    /** Meldet laufende Anweisungen an, damit Abbruch und Zeitgrenze auch außerhalb dieser Klasse gelten. */
+    SqlRunner.Watch watch() { return this::watch; }
+
+    McpMemory memory() { return memory; }
+
+    ConnectionProfile profile() { return session.getProfile(); }
 
     /** Das Schema, in dem die Verbindung arbeitet. */
     String schema() {
@@ -99,12 +122,27 @@ final class McpDb {
         return s.isEmpty() ? session.getProfile().getUser().toUpperCase(Locale.ROOT) : s;
     }
 
-    /** Die Abfragen für ein Schema; das des angemeldeten Benutzers geht über die schnellen {@code USER_}-Sichten. */
-    McpSql sql(String owner) throws SQLException {
+    /** Der angemeldete Benutzer. */
+    String user() throws SQLException {
         if (user == null) {
             user = String.valueOf(query(new McpSql.Query("SELECT USER FROM dual", Collections.<String>emptyList())).get(0, 0));
         }
-        return new McpSql(owner, user.equals(owner));
+        return user;
+    }
+
+    /** Die Abfragen für ein Schema; das des angemeldeten Benutzers geht über die schnellen {@code USER_}-Sichten. */
+    McpSql sql(String owner) throws SQLException {
+        return new McpSql(owner, user().equals(owner));
+    }
+
+    /** Der Ausführungsplan; die Anweisung von Claude steht dabei hinter {@code EXPLAIN PLAN} und nicht in der Mitschrift. */
+    ExplainPlan explain(String sql) throws SQLException {
+        long t0 = System.nanoTime();
+        try {
+            return ExplainPlan.of(session.getConnection(), this::watch, sql, true);
+        } finally {
+            note("EXPLAIN PLAN …", t0);
+        }
     }
 
     InfoSource.Rows query(McpSql.Query q) throws SQLException {
@@ -158,11 +196,11 @@ final class McpDb {
      */
     InfoSource.Rows remembered(McpSql.Query q, StringBuilder problem) throws SQLException {
         String key = q.text + q.binds;
-        Remembered r = memory.get(key);
-        if (r == null || System.currentTimeMillis() - r.time > REMEMBER_MS) {
+        Remembered r = memory.get(Remembered.class, key);
+        if (r == null) {
             StringBuilder p = new StringBuilder();
             r = new Remembered(optional(q, p), p.toString());
-            memory.put(key, r);
+            memory.put(key, r, REMEMBER_MS);
         }
         problem.append(r.problem);
         return r.rows;
@@ -171,19 +209,8 @@ final class McpDb {
     /** Die DDL ohne Speicherangaben und Schema; {@code null} mit Grund in {@code problem}, wenn Oracle sie nicht hergibt. */
     String ddl(String owner, String name, String type, StringBuilder problem) throws SQLException {
         try {
-            return ddl(owner, name, type);
+            return writable(() -> ddl(owner, name, type));
         } catch (SQLException ex) {
-            if (ex.getErrorCode() == READ_ONLY_VIOLATION) {
-                // DBMS_METADATA darf Hilfstabellen brauchen; der Aufruf stammt vom Programm, nicht von Claude
-                end();
-                try {
-                    return ddl(owner, name, type);
-                } catch (SQLException again) {
-                    ex = again;
-                } finally {
-                    begin();
-                }
-            }
             if (fatal()) {
                 throw ex;
             }
@@ -196,6 +223,83 @@ final class McpDb {
         source.call(InfoSql.ddlTransforms());
         InfoSource.Rows r = query(new McpSql.Query(Catalog.ddlSql(owner, name, type), Collections.<String>emptyList()));
         return r.get(0, 0) == null ? null : r.get(0, 0).trim();
+    }
+
+    // ------------------------------------------------------------------ Ein ganzes Schema
+
+    /** Die Quelle für {@link com.dan.oradev.info.InfoReader}: Eine zu langsame Abfrage lässt er aus, statt ganz aufzugeben. */
+    final class SchemaSource implements InfoSource {
+
+        private SQLException broken;
+
+        /** Wahr, sobald sich das Weiterlesen nicht mehr lohnt. */
+        boolean isOver() {
+            return broken != null || call.isCancelled() || elapsed() >= SCHEMA_S;
+        }
+
+        /** Warum das Lesen aufhörte. */
+        SQLException reason() {
+            return broken != null ? broken : new SQLException("Das Lesen dauerte länger als " + SCHEMA_S + " Sekunden und wurde abgebrochen. "
+                    + "Für einzelne Objekte „objekte“ und „objekt“ nehmen.");
+        }
+
+        @Override
+        public Rows query(String sql) throws SQLException {
+            return timed(sql, () -> source.query(sql));
+        }
+
+        @Override
+        public void call(String plsql) throws SQLException {
+            timed(plsql, () -> writable(() -> {
+                source.call(plsql);
+                return null;
+            }));
+        }
+
+        @Override
+        public String callClob(String plsql) throws SQLException {
+            return timed(plsql, () -> writable(() -> source.callClob(plsql)));
+        }
+
+        private <T> T timed(String sql, Step<T> step) throws SQLException {
+            timeout = Math.max(1, Math.min(SCHEMA_QUERY_S, SCHEMA_S - elapsed()));
+            int limit = timeout;
+            long t0 = System.nanoTime();
+            try {
+                return step.run();
+            } catch (SQLException ex) {
+                if (fatal()) {
+                    broken = ex;
+                } else if (InfoSource.isCancel(ex) && !isOver()) {
+                    throw new SQLException("dauerte länger als " + limit + " Sekunden, ausgelassen");
+                }
+                throw ex;
+            } finally {
+                timeout = TIMEOUT_S;
+                note(sql, t0);
+            }
+        }
+    }
+
+    private interface Step<T> {
+        T run() throws SQLException;
+    }
+
+    /** Ein Block des Programms, der Hilfstabellen brauchen darf ({@code DBMS_METADATA}): lehnt Oracle ihn ab, läuft er ohne die Sperre. */
+    private <T> T writable(Step<T> step) throws SQLException {
+        try {
+            return step.run();
+        } catch (SQLException ex) {
+            if (ex.getErrorCode() != READ_ONLY_VIOLATION) {
+                throw ex;
+            }
+            end();
+            try {
+                return step.run();
+            } finally {
+                begin();
+            }
+        }
     }
 
     /** Ein Datenbankfehler in einer Zeile. */

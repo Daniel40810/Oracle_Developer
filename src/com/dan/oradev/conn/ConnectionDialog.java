@@ -94,7 +94,7 @@ public final class ConnectionDialog {
         content.add(form, BorderLayout.CENTER);
         content.add(buttons, BorderLayout.SOUTH);
         dialog.setComponentPaneColor(FTheme.getInstance().getBackground());
-        dialog.setPreferredDialogSize(new Dimension(580, 640));
+        dialog.setPreferredDialogSize(new Dimension(580, 560));
         dialog.getRootPane().setDefaultButton(save);
         Faerber.faerbe(dialog.getRootPane());
     }

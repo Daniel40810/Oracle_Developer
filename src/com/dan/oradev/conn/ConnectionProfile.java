@@ -22,7 +22,6 @@ public final class ConnectionProfile {
     private ConnectionRole role = ConnectionRole.DEFAULT;
     private String colorHex = "#00B5AD";
     private boolean savePassword;
-    private ClaudeAccess claudeAccess = ClaudeAccess.OFF;
 
     public ConnectionProfile() {
         this(UUID.randomUUID().toString());
@@ -46,7 +45,6 @@ public final class ConnectionProfile {
         c.role = role;
         c.colorHex = colorHex;
         c.savePassword = savePassword;
-        c.claudeAccess = claudeAccess;
         return c;
     }
 
@@ -70,15 +68,6 @@ public final class ConnectionProfile {
     public boolean isDba() {
         String u = user == null ? "" : user.trim().toUpperCase(java.util.Locale.ROOT);
         return role == ConnectionRole.SYSDBA || "SYSTEM".equals(u) || "SYS".equals(u);
-    }
-
-    /**
-     * Was Claude an diesem Profil höchstens darf: alles, bei SYSTEM, SYS und jeder Anmelderolle nur den Aufbau. Zählt auch,
-     * wenn der Name in Anführungszeichen steht oder die Anmeldung über einen anderen Benutzer läuft ({@code demo[system]}).
-     */
-    public ClaudeAccess getClaudeLimit() {
-        String u = user.replaceAll("[\"\\s]", "").toUpperCase(java.util.Locale.ROOT);
-        return role != ConnectionRole.DEFAULT || u.matches("(.*\\[)?SYS(TEM)?]?") ? ClaudeAccess.STRUCTURE : ClaudeAccess.DATA;
     }
 
     /** Liefert, was am Profil fehlt, oder {@code null}, wenn es vollständig ist. */
@@ -140,9 +129,6 @@ public final class ConnectionProfile {
     public void setColorHex(String colorHex) { this.colorHex = colorHex == null ? "#00B5AD" : colorHex; }
     public boolean isSavePassword() { return savePassword; }
     public void setSavePassword(boolean savePassword) { this.savePassword = savePassword; }
-    /** Die Freigabe für Claude, nie mehr als {@link #getClaudeLimit()}. */
-    public ClaudeAccess getClaudeAccess() { return claudeAccess.atMost(getClaudeLimit()); }
-    public void setClaudeAccess(ClaudeAccess access) { this.claudeAccess = access == null ? ClaudeAccess.OFF : access; }
 
     @Override
     public String toString() {

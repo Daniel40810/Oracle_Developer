@@ -7,6 +7,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 /**
  * Schreibt die Claude-Info als Markdown (UTF-8, ohne BOM): Überschriften,
@@ -26,7 +27,13 @@ public final class InfoMarkdown {
         sb.append("# ").append(doc.getTitle()).append("\n\n");
         sb.append("*").append(doc.getSubtitle()).append(" · erstellt ")
                 .append(ReportBuilder.timestamp(doc.getCreatedAt())).append(" mit Oracle_Developer*\n\n");
-        for (InfoDoc.Node n : doc.getNodes()) {
+        return sb.append(render(doc.getNodes())).toString();
+    }
+
+    /** Einzelne Bausteine, ohne Titel und Datum. */
+    public static String render(List<InfoDoc.Node> nodes) {
+        StringBuilder sb = new StringBuilder(64 * 1024);
+        for (InfoDoc.Node n : nodes) {
             if (n instanceof InfoDoc.Heading) {
                 InfoDoc.Heading h = (InfoDoc.Heading) n;
                 sb.append(repeat('#', h.getLevel() + 1)).append(' ').append(oneLine(h.getText())).append("\n\n");

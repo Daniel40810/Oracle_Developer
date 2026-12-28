@@ -1,5 +1,6 @@
 package com.dan.oradev.mcp;
 
+import com.dan.oradev.conn.ClaudeShare;
 import com.dan.oradev.conn.ConnectionProfile;
 import com.dan.oradev.info.InfoSource;
 import com.dan.oradev.meta.Catalog;
@@ -40,7 +41,7 @@ public final class ObjectsTool extends McpTool {
 
     @Override
     protected String run(Map<String, Object> args, McpCall call) throws Exception {
-        ConnectionProfile p = sessions.find(text(args, "verbindung"));
+        ConnectionProfile p = sessions.find(text(args, "verbindung"), ClaudeShare.STRUCTURE, call);
         String type = text(args, "art");
         String search = text(args, "suche");
         boolean invalid = flag(args, "ungueltig");

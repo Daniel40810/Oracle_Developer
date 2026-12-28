@@ -6,6 +6,7 @@ public final class McpCall {
     private final String client;
     private final String version;
     private final boolean modern;
+    private String connection;
     private boolean cancelled;
     private Runnable onCancel;
 
@@ -23,6 +24,13 @@ public final class McpCall {
 
     /** {@code true} für die Fassung ohne Begrüßung (ab 2026-07-28). */
     public boolean isModern() { return modern; }
+
+    /** Die Verbindung, um die es ging, oder {@code null}. */
+    synchronized String getConnection() { return connection; }
+
+    synchronized void setConnection(String name) {
+        connection = name;
+    }
 
     public synchronized boolean isCancelled() { return cancelled; }
 

@@ -393,109 +393,33 @@ public final class CockpitView extends JPanel {
         pending = todo.size();
         pills.setInfo("liest …", false);
         for (CockpitSection s : todo) {
-            load(s, r, false, gen);
+            load(s, r, gen);
         }
     }
 
-    private void load(final CockpitSection s, final SqlRunner r, final boolean own, final int gen) {
-        if (!own && s.getKind() == CockpitSection.Kind.TEXT && textOwnOnly == r) {
-            load(s, r, true, gen);
-            return;
-        }
-        r.query(own ? s.getOwnSql() : s.getDbaSql(), 5000, new SqlRunner.RowsCallback() {
+    private void load(final CockpitSection s, final SqlRunner r, final int gen) {
+        final boolean text = s.getKind() == CockpitSection.Kind.TEXT;
+        final boolean ownOnly = text && textOwnOnly == r;
+        r.work((con, watch) -> CockpitReader.read(con, watch, s, ownOnly), false, new SqlRunner.WorkCallback<CockpitReader.Result>() {
             @Override
-            public void rows(List<String[]> rows) {
+            public void done(CockpitReader.Result x) {
                 if (gen != generation) {
                     return;
                 }
-                if (s.getKind() == CockpitSection.Kind.TEXT && !rows.isEmpty()) {
-                    textExtra(s, rows, r, gen, own);
-                } else {
-                    finish(s, rows, own, null);
+                if (text) {
+                    textNote = x.getNote();
+                    if (!ownOnly && x.isOwn()) {
+                        textHint = x.getHint();
+                        textOwnOnly = r;
+                    }
                 }
-            }
-
-            @Override
-            public void failed(OraError error) {
-                if (gen != generation) {
-                    return;
-                }
-                boolean rights = error.getCode() == 942 || error.getCode() == 1031;
-                if (!own && rights && s.getOwnSql() != null && s.getKind() == CockpitSection.Kind.TEXT) {
-                    textFallback(s, r, gen);
-                } else if (!own && rights && s.getOwnSql() != null) {
-                    load(s, r, true, gen);
-                } else if (rights) {
-                    finish(s, new ArrayList<String[]>(), true, null, true);
-                } else {
-                    finish(s, new ArrayList<String[]>(), own, error.firstLine());
-                }
-            }
-        });
-    }
-
-    /**
-     * „Oracle Text“ ist über die DBA-Sichten nicht zu lesen: Sind die
-     * DBA-Sichten selbst lesbar, fehlt nur das Leserecht auf die drei
-     * CTXSYS-Sichten – das sagt der Hinweis. Dann die eigenen Indizes.
-     */
-    private void textFallback(final CockpitSection s, final SqlRunner r, final int gen) {
-        r.query(CockpitText.probeSql(), 1, new SqlRunner.RowsCallback() {
-            @Override
-            public void rows(List<String[]> rows) {
-                if (gen == generation) {
-                    textHint = CockpitText.CTXSYS_MISSING;
-                    textOwnOnly = r;
-                    load(s, r, true, gen);
-                }
+                finish(s, x.getRows(), x.isOwn(), x.getProblem(), x.isHidden());
             }
 
             @Override
             public void failed(OraError error) {
                 if (gen == generation) {
-                    textHint = null;
-                    textOwnOnly = r;
-                    load(s, r, true, gen);
-                }
-            }
-        });
-    }
-
-    /**
-     * Zweiter Leseschritt des Abschnitts „Oracle Text“: Zeilen der
-     * {@code $C}-Tabellen und Platz der {@code DR$}-Tabellen je Index – über
-     * die eigenen Sichten oder, für alle Besitzer, über die DBA-Sichten.
-     * Gelingt er nicht, bleiben die Zahlen der Sicht stehen.
-     */
-    private void textExtra(final CockpitSection s, final List<String[]> rows, SqlRunner r, final int gen, final boolean own) {
-        final int oc = s.column("BESITZER");
-        final int c = s.column("INDEX");
-        final Map<String, List<String>> byOwner = new LinkedHashMap<String, List<String>>();
-        for (String[] row : rows) {
-            byOwner.computeIfAbsent(row[oc] == null ? "" : row[oc], k -> new ArrayList<String>()).add(row[c]);
-        }
-        SqlRunner.Work<CockpitText.Extra> work;
-        if (own) {
-            final String owner = byOwner.keySet().iterator().next();
-            final List<String> names = byOwner.get(owner);
-            work = (con, w) -> CockpitText.extra(con, w, owner, names);
-        } else {
-            work = (con, w) -> CockpitText.extraDba(con, w, byOwner);
-        }
-        r.work(work, false, new SqlRunner.WorkCallback<CockpitText.Extra>() {
-            @Override
-            public void done(CockpitText.Extra x) {
-                if (gen == generation) {
-                    textNote = x.problem;
-                    finish(s, CockpitText.merge(rows, x), own, null);
-                }
-            }
-
-            @Override
-            public void failed(OraError error) {
-                if (gen == generation) {
-                    textNote = "ohne $C-Tabellen und Größe: " + error.firstLine();
-                    finish(s, rows, own, null);
+                    finish(s, new ArrayList<String[]>(), false, error.firstLine(), false);
                 }
             }
         });
@@ -506,10 +430,6 @@ public final class CockpitView extends JPanel {
 
     /** Was der zweite Leseschritt nicht lesen konnte, oder {@code null}. */
     public String getTextNote() { return textNote; }
-
-    private void finish(CockpitSection s, List<String[]> rows, boolean own, String problem) {
-        finish(s, rows, own, problem, false);
-    }
 
     private void finish(CockpitSection s, List<String[]> rows, boolean own, String problem, boolean hidden) {
         Data d = data.get(s.getKind());
@@ -662,27 +582,9 @@ public final class CockpitView extends JPanel {
 
     /** Sucht das Laufwerk mit dem wenigsten freien Platz, auf dem Dateien der Datenbank liegen. */
     private void seeDisk(List<String[]> rows) {
-        CockpitSection s = CockpitSection.of(CockpitSection.Kind.STORAGE);
-        disk = null;
-        diskGrowth = 0;
-        Map<String, Double> growth = new LinkedHashMap<String, Double>();
-        Map<String, String> paths = new LinkedHashMap<String, String>();
-        for (String[] r : rows) {
-            String path = s.column("DATEI") < r.length ? r[s.column("DATEI")] : null;
-            if (path != null) {
-                // liegen die Dateien eines Tablespace auf mehreren Laufwerken, zählt das der ersten
-                double mb = num(r[s.column("WACHSTUM_MB")]);
-                growth.merge(Drive.root(path), Double.isNaN(mb) ? 0 : mb, Double::sum);
-                paths.putIfAbsent(Drive.root(path), path);
-            }
-        }
-        for (Map.Entry<String, String> e : paths.entrySet()) {
-            Drive x = host.drive(e.getValue());
-            if (x != null && (disk == null || x.getFree() < disk.getFree())) {
-                disk = x;
-                diskGrowth = growth.get(e.getKey());
-            }
-        }
+        CockpitReader.Disk d = CockpitReader.disk(rows, host::drive);
+        disk = d == null ? null : d.getDrive();
+        diskGrowth = d == null ? 0 : d.getGrowthMb();
     }
 
     /** Der vollste Tablespace, wenn er zu 90 % voll ist, sonst {@code null}. */

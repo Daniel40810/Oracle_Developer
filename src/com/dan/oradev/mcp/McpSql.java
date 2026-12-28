@@ -1,6 +1,7 @@
 package com.dan.oradev.mcp;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
@@ -74,6 +75,20 @@ final class McpSql {
     }
 
     /** Die Objekte gezählt je Art, dazu die ungültigen. */
+    /** Alle Schemata mit sichtbaren Objekten, die nicht von Oracle stammen; das der Anmeldung steht vorn und fehlt nie. */
+    static Query schemas(String user) {
+        return new Query("SELECT u.username AS \"Schema\", CASE WHEN u.username = ? THEN 'angemeldet' END AS \"Hinweis\",\n"
+                + "       COUNT(CASE WHEN o.object_type = 'TABLE' THEN 1 END) AS \"Tabellen\",\n"
+                + "       COUNT(CASE WHEN o.object_type IN ('VIEW', 'MATERIALIZED VIEW') THEN 1 END) AS \"Views\",\n"
+                + "       COUNT(CASE WHEN o.object_type IN ('PACKAGE', 'PROCEDURE', 'FUNCTION', 'TYPE', 'TRIGGER') THEN 1 END) AS \"Programme\",\n"
+                + "       NULLIF(COUNT(CASE WHEN o.status = 'INVALID' THEN 1 END), 0) AS \"Ungültig\"\n"
+                + "  FROM all_users u LEFT JOIN all_objects o ON o.owner = u.username AND o.secondary = 'N' AND o.object_name NOT LIKE 'BIN$%'\n"
+                + "       AND NOT (o.object_type = 'TABLE' AND EXISTS (SELECT 1 FROM all_mviews m WHERE m.owner = o.owner"
+                + " AND m.mview_name = o.object_name))\n"
+                + " WHERE u.oracle_maintained = 'N' OR u.username = ?\n GROUP BY u.username\n"
+                + "HAVING COUNT(o.object_name) > 0 OR u.username = ?\n ORDER BY 2 NULLS LAST, 1", Arrays.asList(user, user, user));
+    }
+
     Query counts() {
         return query("SELECT o.object_type AS \"Art\", COUNT(*) AS \"Anzahl\",\n"
                 + "       NULLIF(SUM(CASE WHEN o.status = 'INVALID' THEN 1 ELSE 0 END), 0) AS \"Ungültig\"\n"

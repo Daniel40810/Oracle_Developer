@@ -21,6 +21,7 @@ import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -42,6 +43,7 @@ public final class SqlRunner {
 
     /** Zeilen je Seite im Grid. */
     public static final int PAGE_SIZE = 200;
+    private static final String SERVEROUTPUT = "SET\\s+SERVEROUT(PUT)?\\s+";
     /** So viele Zeilen druckt ein Skriptlauf höchstens als Texttabelle. */
     private static final int SCRIPT_ROWS = 50;
     private static final int LOB_PREVIEW = 2000;
@@ -299,7 +301,7 @@ public final class SqlRunner {
         }
     }
 
-    private static List<String[]> readAll(Connection con, String sql, int maxRows) throws SQLException {
+    static List<String[]> readAll(Connection con, String sql, int maxRows) throws SQLException {
         List<String[]> out = new ArrayList<String[]>();
         try (Statement st = con.createStatement(); ResultSet rs = st.executeQuery(sql)) {
             ResultSetMetaData md = rs.getMetaData();
@@ -865,6 +867,13 @@ public final class SqlRunner {
 
     // ------------------------------------------------------------------ SQL*Plus-Befehle
 
+    /** Ob das Worksheet mit dieser Anweisung etwas anfangen kann; die meisten SQL*Plus-Befehle überspringt es. */
+    public static boolean understands(SqlStatement st) {
+        String verb = st.getVerb();
+        return st.getKind() != SqlStatement.Kind.SQLPLUS || Arrays.asList("PROMPT", "REM", "REMARK", "EXEC", "EXECUTE").contains(verb)
+                || "SET".equals(verb) && st.getText().toUpperCase(Locale.ROOT).matches(SERVEROUTPUT + "(ON|OFF).*");
+    }
+
     private boolean runSqlPlus(SqlStatement st, boolean script, RunListener l) {
         String line = st.getText();
         String upper = line.toUpperCase(Locale.ROOT);
@@ -876,8 +885,8 @@ public final class SqlRunner {
         if ("REM".equals(verb) || "REMARK".equals(verb)) {
             return true;
         }
-        if ("SET".equals(verb) && upper.matches("SET\\s+SERVEROUT(PUT)?\\s+(ON|OFF).*")) {
-            serverOutput = upper.matches("SET\\s+SERVEROUT(PUT)?\\s+ON.*");
+        if ("SET".equals(verb) && upper.matches(SERVEROUTPUT + "(ON|OFF).*")) {
+            serverOutput = upper.matches(SERVEROUTPUT + "ON.*");
             say(l, RunListener.Tone.INFO, "DBMS-Output " + (serverOutput ? "an" : "aus"));
             return true;
         }
@@ -898,42 +907,20 @@ public final class SqlRunner {
 
     private void explainNow(final SqlStatement st, final RunListener l, final PlanSink sink) {
         long t0 = System.currentTimeMillis();
-        Connection con = session.getConnection();
-        Statement jdbc = null;
-        // Eigene Kennung, damit genau dieser Plan gelesen und danach wieder entfernt wird
-        String id = "ORADEV_" + Long.toString(System.nanoTime() & 0xFFFFFFFFFFL, 36).toUpperCase(Locale.ROOT);
         try {
-            jdbc = con.createStatement();
-            current = jdbc;
-            jdbc.execute("EXPLAIN PLAN SET STATEMENT_ID = '" + id + "' FOR " + st.getText());
-            StringBuilder sb = new StringBuilder();
-            try (ResultSet rs = jdbc.executeQuery("SELECT plan_table_output FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', '"
-                    + id + "', 'TYPICAL'))")) {
-                while (rs.next()) {
-                    sb.append(rs.getString(1)).append('\n');
-                }
+            ExplainPlan plan = ExplainPlan.of(session.getConnection(), jdbc -> current = jdbc, st.getText(), sink != null);
+            final List<String[]> rows = plan.getRows();
+            if (rows != null) {
+                edt(new Runnable() {
+                    @Override
+                    public void run() {
+                        sink.plan(st, rows);
+                    }
+                });
+            } else if (plan.getProblem() != null) {
+                say(l, RunListener.Tone.WARN, "Die Plantabelle ließ sich nicht lesen, der Plan-Graph bleibt leer: " + plan.getProblem());
             }
-            if (sink != null) {
-                try {
-                    final List<String[]> rows = readAll(con, "SELECT " + PLAN_COLUMNS + " FROM plan_table WHERE statement_id = '"
-                            + id + "' ORDER BY id", 5000);
-                    edt(new Runnable() {
-                        @Override
-                        public void run() {
-                            sink.plan(st, rows);
-                        }
-                    });
-                } catch (SQLException | RuntimeException ex) {
-                    say(l, RunListener.Tone.WARN, "Die Plantabelle ließ sich nicht lesen, der Plan-Graph bleibt leer: "
-                            + OraError.of(ex).firstLine());
-                }
-            }
-            try {
-                jdbc.execute("DELETE FROM plan_table WHERE statement_id = '" + id + "'");
-            } catch (SQLException | RuntimeException ex) {
-                // Die Zeilen liegen in der Plantabelle der Sitzung; sie stören nicht.
-            }
-            say(l, RunListener.Tone.ECHO, sb.toString());
+            say(l, RunListener.Tone.ECHO, plan.getText());
             say(l, RunListener.Tone.OK, "Ausführungsplan erstellt" + took(t0));
         } catch (SQLException | RuntimeException ex) {
             final OraError err = OraError.of(ex);
@@ -943,15 +930,9 @@ public final class SqlRunner {
                     l.statementFailed(st, err);
                 }
             });
-            if (err.getCode() == 1039) {
-                // Ausführen darf der Benutzer die Abfrage, erklären lassen aber nicht: Das verwirrt ohne Hinweis
-                say(l, RunListener.Tone.INFO, "Die Abfrage liest Dictionary-Sichten (USER_…, ALL_…) oder fremde Views. "
-                        + "Ausführen darfst du sie, aber für den Plan verlangt Oracle Leserechte auf die Tabellen dahinter. "
-                        + "Mit eigenen Tabellen klappt F10; für Dictionary-Sichten braucht der Benutzer SELECT ANY DICTIONARY.");
+            if (err.getCode() == ExplainPlan.NO_RIGHTS) {
+                say(l, RunListener.Tone.INFO, ExplainPlan.NO_RIGHTS_HINT);
             }
-        } finally {
-            current = null;
-            closeQuietly(jdbc);
         }
         final long millis = System.currentTimeMillis() - t0;
         edt(new Runnable() {

@@ -1,6 +1,6 @@
 package com.dan.oradev.mcp;
 
-import com.dan.oradev.conn.ConnectionProfile;
+import com.dan.oradev.conn.ClaudeShare;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -14,21 +14,22 @@ public final class ConnectionsTool extends McpTool {
 
     public ConnectionsTool(McpSessions sessions) {
         super("verbindungen", "Verbindungen", "Nennt die Datenbank-Verbindungen aus Oracle_Developer, die der Benutzer für Claude "
-                + "freigegeben hat, mit ihrer Stufe. „Struktur“: Objekte, Spalten, Quelltext und DDL. „Struktur und Daten“: "
-                + "später auch Abfragen. Zuerst aufrufen. Öffnet keine Verbindung.", true);
+                + "freigegeben hat, und was daran freigegeben ist: „Struktur“ für schemata, schema_info, objekte, objekt, aenderungen und "
+                + "plan, „Cockpit“ für cockpit, „Beispielzeilen“ für das gleichnamige Kapitel von schema_info, "
+                + "„Worksheet“ für worksheet. Zuerst aufrufen. Öffnet keine Verbindung.", true);
         this.sessions = sessions;
     }
 
     @Override
     protected String run(Map<String, Object> args, McpCall call) {
-        List<ConnectionProfile> l = sessions.released();
+        List<McpSessions.Released> l = sessions.released();
         if (l.isEmpty()) {
             return "Keine Verbindung ist für Claude freigegeben. " + McpSessions.HOW_TO_RELEASE;
         }
         List<String[]> rows = new ArrayList<String[]>();
-        for (ConnectionProfile p : l) {
-            rows.add(new String[] {p.getName(), p.shortLabel(), p.getClaudeAccess().getLabel(),
-                    p.isSavePassword() ? null : "Passwort nicht gemerkt, lässt sich so nicht öffnen"});
+        for (McpSessions.Released r : l) {
+            rows.add(new String[] {r.profile.getName(), r.profile.shortLabel(), ClaudeShare.list(r.shares),
+                    r.profile.isSavePassword() ? null : "Passwort nicht gemerkt, lässt sich so nicht öffnen"});
         }
         return new McpText().table(Arrays.asList("Verbindung", "Anmeldung", "Freigabe", "Hinweis"), rows).toString();
     }

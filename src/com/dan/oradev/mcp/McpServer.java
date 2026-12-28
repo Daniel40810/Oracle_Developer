@@ -343,18 +343,18 @@ public final class McpServer {
         long ms = (System.nanoTime() - t0) / 1000000;
         if (call.isCancelled()) {
             say(tool.getName() + ": abgebrochen nach " + ms + " ms");
-            note(tool, args, "abgebrochen", ms, 0);
+            note(tool, call, "abgebrochen", ms, 0);
             return;
         }
         say(tool.getName() + ": " + (error ? "Fehler" : text.length() + " Zeichen") + ", " + ms + " ms");
-        note(tool, args, error ? "Fehler" : "ok", ms, text == null ? 0 : text.length());
+        note(tool, call, error ? "Fehler" : "ok", ms, text == null ? 0 : text.length());
         result(id, text, error, call.isModern());
     }
 
-    private void note(McpTool tool, Map<String, Object> args, String outcome, long ms, int chars) {
+    private void note(McpTool tool, McpCall call, String outcome, long ms, int chars) {
         if (journal != null) {
             try {
-                journal.add(tool.getName(), args, outcome, ms, chars);
+                journal.add(tool.getName(), call.getConnection(), outcome, ms, chars);
             } catch (IOException | RuntimeException ex) {
                 say("Protokoll nicht geschrieben: " + ex.getMessage());
             }

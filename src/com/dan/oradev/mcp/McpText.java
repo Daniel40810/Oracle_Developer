@@ -69,6 +69,10 @@ final class McpText {
 
     /** Code in einem Zaun, der länger ist als jede Folge von Backticks darin. */
     McpText code(String text) {
+        return code(text, "sql");
+    }
+
+    McpText code(String text, String language) {
         gap();
         int run = 0;
         int longest = 2;
@@ -80,7 +84,7 @@ final class McpText {
         for (int i = 0; i <= longest; i++) {
             fence.append('`');
         }
-        sb.append(fence).append("sql\n").append(text);
+        sb.append(fence).append(language).append('\n').append(text);
         if (!text.endsWith("\n")) {
             sb.append('\n');
         }

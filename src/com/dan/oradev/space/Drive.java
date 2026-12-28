@@ -58,6 +58,16 @@ public final class Drive {
         return "";
     }
 
+    /** Ist das dieser Rechner? Nur dann sind die Laufwerke der Datenbank von hier aus zu sehen. */
+    public static boolean isLocal(String host) {
+        String h = host == null ? "" : host.trim();
+        if (h.isEmpty() || h.equalsIgnoreCase("localhost") || h.equals("127.0.0.1") || h.equals("::1") || h.equals("[::1]")) {
+            return true;
+        }
+        String own = System.getenv("COMPUTERNAME");
+        return own != null && h.equalsIgnoreCase(own);
+    }
+
     private static File existing(File f) {
         File x = f.getAbsoluteFile();
         while (x != null && !x.exists()) {

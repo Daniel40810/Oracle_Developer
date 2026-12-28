@@ -6,14 +6,21 @@ import com.dan.fstyle.FTheme;
 import com.dan.oradev.conn.OraSession;
 
 import java.awt.Color;
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 
 import javax.swing.JComponent;
+import javax.swing.SwingUtilities;
 
-/** Statuszeile: links die letzte Meldung, rechts die aktive Sitzung und das Theme. */
+/**
+ * Statuszeile: links die letzte Meldung, rechts die aktive Sitzung und das Theme. Vor der Meldung kann ein anklickbarer Hinweis stehen,
+ * der bleibt, bis er erledigt ist.
+ */
 public class StatusBar extends JComponent {
 
     private static final long serialVersionUID = 1L;
@@ -25,7 +32,17 @@ public class StatusBar extends JComponent {
         }
     };
 
+    /** Klick auf den Hinweis; ein Menü gehört über {@code (x, 0)}. */
+    public interface NoticeHandler {
+        void clicked(JComponent anchor, int x);
+    }
+
+    private static final int NOTICE_X = 8;
+
     private String message = "Bereit";
+    private String notice = "";
+    private String noticeTip;
+    private transient NoticeHandler noticeHandler;
     private String sessionText = "";
     private Color sessionColor;
     private String themeName = "";
@@ -33,6 +50,50 @@ public class StatusBar extends JComponent {
 
     public StatusBar() {
         setOpaque(true);
+        MouseAdapter mouse = new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e) && overNotice(e)) {
+                    clickNotice();
+                }
+            }
+
+            @Override
+            public void mouseMoved(MouseEvent e) {
+                boolean over = overNotice(e);
+                setCursor(over ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR) : null);
+                setToolTipText(over ? noticeTip : null);
+            }
+        };
+        addMouseListener(mouse);
+        addMouseMotionListener(mouse);
+    }
+
+    /** Ein bleibender Hinweis links; leer nimmt ihn weg. */
+    public void setNotice(String text, String tip, NoticeHandler handler) {
+        notice = text == null ? "" : text;
+        noticeTip = tip;
+        noticeHandler = handler;
+        repaint();
+    }
+
+    public String getNotice() {
+        return notice;
+    }
+
+    /** Wie ein Klick auf den Hinweis. */
+    public void clickNotice() {
+        if (!notice.isEmpty() && noticeHandler != null) {
+            noticeHandler.clicked(this, NOTICE_X);
+        }
+    }
+
+    private int noticeWidth() {
+        return notice.isEmpty() ? 0 : getFontMetrics(OraLook.font(FFontRole.CAPTION)).stringWidth(notice) + 26;
+    }
+
+    private boolean overNotice(MouseEvent e) {
+        return !notice.isEmpty() && e.getX() >= NOTICE_X && e.getX() < NOTICE_X + noticeWidth();
     }
 
     @Override
@@ -144,9 +205,20 @@ public class StatusBar extends JComponent {
                 g2.drawString(position, chipX - 18 - pw, base);
                 limit = chipX - 36 - pw;
             }
-            g2.setColor(OraLook.muted());
             g2.setClip(0, 0, Math.max(0, limit), h);
-            g2.drawString(message, 12, base);
+            int left = 12;
+            if (!notice.isEmpty()) {
+                int nw = noticeWidth();
+                g2.setColor(FColors.withAlpha(OraLook.warn(), 56));
+                g2.fillRoundRect(NOTICE_X, 4, nw, h - 8, h - 8, h - 8);
+                g2.setColor(FColors.withAlpha(OraLook.warn(), 150));
+                g2.drawRoundRect(NOTICE_X, 4, nw - 1, h - 9, h - 8, h - 8);
+                g2.setColor(OraLook.text());
+                g2.drawString(notice, NOTICE_X + 13, base);
+                left = NOTICE_X + nw + 12;
+            }
+            g2.setColor(OraLook.muted());
+            g2.drawString(message, left, base);
         } finally {
             g2.dispose();
         }

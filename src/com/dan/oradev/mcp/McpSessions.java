@@ -1,6 +1,7 @@
 package com.dan.oradev.mcp;
 
-import com.dan.oradev.conn.ClaudeAccess;
+import com.dan.oradev.conn.ClaudeShare;
+import com.dan.oradev.conn.ClaudeShares;
 import com.dan.oradev.conn.ConnectionFactory;
 import com.dan.oradev.conn.ConnectionManager;
 import com.dan.oradev.conn.ConnectionProfile;
@@ -17,15 +18,27 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Die Verbindungen des MCP-Servers: welche freigegeben sind und die offenen Sitzungen dazu, höchstens eine je Profil. Profile und
- * Freigaben liest er vor jedem Aufruf neu aus der Ablage von Oracle_Developer; nimmt der Benutzer eine zurück, gilt das sofort.
- * Er schreibt dort nichts.
+ * Freigaben liest er vor jedem Aufruf neu aus der Ablage von Oracle_Developer; nimmt der Benutzer eine zurück, gilt das ab dem
+ * nächsten Aufruf. Er schreibt dort nichts.
  */
 public final class McpSessions {
 
-    /** Eine Arbeit mit der Datenbank; sie läuft in einer Nur-Lese-Transaktion. */
+    /** Eine freigegebene Verbindung mit ihren Häkchen. */
+    static final class Released {
+        final ConnectionProfile profile;
+        final Set<ClaudeShare> shares;
+
+        Released(ConnectionProfile profile, Set<ClaudeShare> shares) {
+            this.profile = profile;
+            this.shares = shares;
+        }
+    }
+
+    /** Eine Arbeit mit der Datenbank; danach ist die Transaktion zurückgerollt. */
     interface Work {
         String run(McpDb db) throws Exception;
     }
@@ -38,7 +51,7 @@ public final class McpSessions {
     private static final class Open {
         final OraSession session;
         final String target;
-        final Map<String, McpDb.Remembered> memory = new HashMap<String, McpDb.Remembered>();
+        final McpMemory memory = new McpMemory();
         long used = System.currentTimeMillis();
         boolean busy;
 
@@ -48,8 +61,8 @@ public final class McpSessions {
         }
     }
 
-    static final String HOW_TO_RELEASE = "Freigeben kann sie nur der Benutzer, in Oracle_Developer: Rechtsklick auf die Verbindung, "
-            + "„Bearbeiten“, die Auswahl „Claude“ auf „Struktur“ stellen, „Speichern“.";
+    static final String HOW_TO_RELEASE = "Freigeben kann nur der Benutzer, in Oracle_Developer: Rechtsklick auf die Verbindung, "
+            + "„Für Claude freigeben …“.";
 
     /** So lange bleibt eine unbenutzte Sitzung offen. */
     private static final long IDLE_MS = 600000;
@@ -57,6 +70,7 @@ public final class McpSessions {
     private static final long TRUST_MS = 20000;
     private static final int WRONG_PASSWORD = 1017;
 
+    private final File data;
     private final File profileFile;
     private final File vaultFile;
     private final PasswordVault vault;
@@ -72,6 +86,7 @@ public final class McpSessions {
      * @param vault {@code null}, wenn es hier keinen Tresor gibt
      */
     public McpSessions(File data, PasswordVault vault, ConnectionFactory factory) {
+        this.data = data;
         this.profileFile = new File(data, "connections.properties");
         this.vaultFile = new File(data, "vault.properties");
         this.vault = vault;
@@ -86,13 +101,18 @@ public final class McpSessions {
         this.trace = trace;
     }
 
-    /** Die freigegebenen Profile nach Namen. Sitzungen zurückgenommener Freigaben schließt der Aufruf gleich mit. */
-    public List<ConnectionProfile> released() {
-        List<ConnectionProfile> out = new ArrayList<ConnectionProfile>();
+    /** Datenverzeichnis von Oracle_Developer; nur zum Lesen. */
+    File data() { return data; }
+
+    /** Die freigegebenen Verbindungen nach Namen. Sitzungen zurückgenommener Freigaben schließt der Aufruf gleich mit. */
+    List<Released> released() {
+        List<Released> out = new ArrayList<Released>();
         List<String> ids = new ArrayList<String>();
+        ClaudeShares shares = new ClaudeShares(new File(data, ClaudeShares.FILE));
         for (ConnectionProfile p : profiles()) {
-            if (p.getClaudeAccess() != ClaudeAccess.OFF) {
-                out.add(p);
+            Set<ClaudeShare> s = shares.of(p);
+            if (!s.isEmpty()) {
+                out.add(new Released(p, s));
                 ids.add(p.getId());
             }
         }
@@ -120,31 +140,58 @@ public final class McpSessions {
     /**
      * Die Verbindung zu einer Angabe von Claude: Name oder Anmeldung ({@code DEMO@PDBORCL}).
      *
-     * @param name {@code null}, wenn Claude keine nennt; dann gilt die einzige freigegebene
+     * @param name {@code null}, wenn Claude keine nennt; dann gilt die einzige, an der {@code need} freigegeben ist
+     * @param need das Häkchen, das der Aufruf braucht
+     * @param call erfährt den Namen der Verbindung für die Mitschrift
      */
-    ConnectionProfile find(String name) throws McpTool.Problem {
-        List<ConnectionProfile> all = released();
+    ConnectionProfile find(String name, ClaudeShare need, McpCall call) throws McpTool.Problem {
+        List<Released> all = released();
         if (all.isEmpty()) {
             throw new McpTool.Problem("Keine Verbindung ist für Claude freigegeben. " + HOW_TO_RELEASE);
         }
-        if (name == null) {
-            if (all.size() == 1) {
-                return all.get(0);
-            }
-            throw new McpTool.Problem("Mehrere Verbindungen sind freigegeben, „verbindung“ muss eine nennen: " + names(all) + ".");
+        Released hit = name == null ? only(all, need) : named(all, name);
+        call.setConnection(hit.profile.getName());
+        if (!hit.shares.contains(need)) {
+            throw new McpTool.Problem("An „" + hit.profile.getName() + "“ ist „" + need.getLabel() + "“ nicht freigegeben, nur: "
+                    + ClaudeShare.list(hit.shares) + ". " + HOW_TO_RELEASE);
         }
-        for (ConnectionProfile p : all) {
-            if (p.getName().equalsIgnoreCase(name)) {
-                return p;
+        return hit.profile;
+    }
+
+    /** Ob an diesem Profil auch das andere Häkchen gesetzt ist. */
+    boolean has(ConnectionProfile p, ClaudeShare share) {
+        return new ClaudeShares(new File(data, ClaudeShares.FILE)).of(p).contains(share);
+    }
+
+    private static Released only(List<Released> all, ClaudeShare need) throws McpTool.Problem {
+        List<Released> fit = new ArrayList<Released>();
+        for (Released r : all) {
+            if (r.shares.contains(need)) {
+                fit.add(r);
             }
         }
-        ConnectionProfile hit = null;
-        for (ConnectionProfile p : all) {
-            if (p.shortLabel().equalsIgnoreCase(name)) {
+        if (fit.size() == 1) {
+            return fit.get(0);
+        }
+        if (fit.isEmpty()) {
+            throw new McpTool.Problem("„" + need.getLabel() + "“ ist an keiner Verbindung freigegeben. " + HOW_TO_RELEASE);
+        }
+        throw new McpTool.Problem("Mehrere Verbindungen sind freigegeben, „verbindung“ muss eine nennen: " + names(fit) + ".");
+    }
+
+    private static Released named(List<Released> all, String name) throws McpTool.Problem {
+        for (Released r : all) {
+            if (r.profile.getName().equalsIgnoreCase(name)) {
+                return r;
+            }
+        }
+        Released hit = null;
+        for (Released r : all) {
+            if (r.profile.shortLabel().equalsIgnoreCase(name)) {
                 if (hit != null) {
                     throw new McpTool.Problem("„" + name + "“ passt zu mehreren Verbindungen; bitte den Namen nennen: " + names(all) + ".");
                 }
-                hit = p;
+                hit = r;
             }
         }
         if (hit == null) {
@@ -155,21 +202,34 @@ public final class McpSessions {
         return hit;
     }
 
-    private static String names(List<ConnectionProfile> l) {
+    private static String names(List<Released> l) {
         StringBuilder sb = new StringBuilder();
-        for (ConnectionProfile p : l) {
-            sb.append(sb.length() == 0 ? "" : ", ").append('„').append(p.getName()).append('“');
+        for (Released r : l) {
+            sb.append(sb.length() == 0 ? "" : ", ").append('„').append(r.profile.getName()).append('“');
         }
         return sb.toString();
     }
 
-    /** Führt eine Arbeit auf der Sitzung des Profils aus; öffnet sie, wenn nötig. Danach ist die Transaktion zurückgerollt. */
+    /** Führt eine Arbeit in einer Nur-Lese-Transaktion auf der Sitzung des Profils aus; öffnet sie, wenn nötig. */
     String read(ConnectionProfile p, McpCall call, Work work) throws Exception {
+        return run(p, call, true, work);
+    }
+
+    /** Wie {@link #read}, ohne die Nur-Lese-Sperre: Oracle legt einen Ausführungsplan in {@code PLAN_TABLE} ab. */
+    String plan(ConnectionProfile p, McpCall call, Work work) throws Exception {
+        return run(p, call, false, work);
+    }
+
+    private String run(ConnectionProfile p, McpCall call, boolean readOnly, Work work) throws Exception {
         Open o = session(p);
         McpDb db = new McpDb(o.session, call, o.memory, trace);
         boolean healthy = false;
         try {
-            db.begin();
+            if (readOnly) {
+                db.begin();
+            } else {
+                db.beginPlan();
+            }
             String text = work.run(db);
             db.end();
             healthy = true;

@@ -451,12 +451,7 @@ public final class UserWizard extends WorkPanel {
 
     /** Meint diese Angabe den Rechner, auf dem das Programm läuft? */
     public static boolean isLocal(String host) {
-        String h = host == null ? "" : host.trim();
-        if (h.isEmpty() || h.equalsIgnoreCase("localhost") || h.equals("127.0.0.1") || h.equals("::1") || h.equals("[::1]")) {
-            return true;
-        }
-        String own = System.getenv("COMPUTERNAME");
-        return own != null && h.equalsIgnoreCase(own);
+        return Drive.isLocal(host);
     }
 
     private void updateDirectory() {

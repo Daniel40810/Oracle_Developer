@@ -25,7 +25,8 @@ import javax.swing.JPanel;
 
 /**
  * Ein Worksheet: Editor, Bindung an ein Verbindungsprofil, die eigene Ausgabe
- * und das zuletzt geladene Ergebnis.
+ * und das zuletzt geladene Ergebnis. Eines mit einem Skript von Claude trägt
+ * dessen Titel und sagt im Kopf, woher es stammt.
  */
 public final class Worksheet {
 
@@ -33,6 +34,25 @@ public final class Worksheet {
     public interface HeaderHandler {
         void chooseConnection(Worksheet sheet, JComponent anchor, int x, int y);
     }
+
+    /** Woher der Text stammt; bei Skripten von Claude auch, ob daraus schon etwas ausgeführt wurde. */
+    public enum Origin {
+        USER(""),
+        CLAUDE_NEW("von Claude, noch nicht ausgeführt"),
+        CLAUDE_RUN("von Claude");
+
+        private final String note;
+
+        Origin(String note) {
+            this.note = note;
+        }
+
+        /** Steht im Kopf des Worksheets. */
+        public String getNote() { return note; }
+    }
+
+    /** Längere Namen ohne Datei kürzt der Reiter; der Kopf eines Berichts nennt sie ganz. */
+    private static final int TAB_MAX = 36;
 
     private final String id;
     private final int number;
@@ -55,6 +75,8 @@ public final class Worksheet {
     private String stateText = "";
     private HeaderHandler headerHandler;
     private Object customWordsOwner;
+    private String name;
+    private Origin origin = Origin.USER;
 
     Worksheet(String id, int number) {
         this.id = id;
@@ -87,14 +109,38 @@ public final class Worksheet {
 
     public boolean isRunning() { return running; }
 
-    /** Name ohne Änderungsmarke: Dateiname oder „SQL n". */
+    /** Name ohne Änderungsmarke: Dateiname, der mitgegebene Name oder „SQL n". */
     public String getName() {
-        return file != null ? file.getName() : "SQL " + number;
+        return file != null ? file.getName() : name != null ? name : "SQL " + number;
     }
 
-    /** Tab-Titel; ungespeicherte Änderungen tragen einen Stern davor. */
+    /** Der mitgegebene Name oder {@code null}; er gilt, solange es keine Datei gibt. */
+    String getGivenName() { return name; }
+    void setGivenName(String name) { this.name = name; }
+
+    public Origin getOrigin() { return origin; }
+
+    public boolean isFromClaude() { return origin != Origin.USER; }
+
+    void setOrigin(Origin origin) {
+        this.origin = origin;
+        header.repaint();
+    }
+
+    /** Aus diesem Worksheet wird etwas ausgeführt. */
+    void markRun() {
+        if (origin == Origin.CLAUDE_NEW) {
+            setOrigin(Origin.CLAUDE_RUN);
+        }
+    }
+
+    /** Tab-Titel; ungespeicherte Änderungen tragen einen Stern davor, lange Titel von Claude sind gekürzt. */
     public String getTitle() {
-        return isDirty() ? "* " + getName() : getName();
+        String t = getName();
+        if (file == null && t.length() > TAB_MAX) {
+            t = t.substring(0, TAB_MAX - 1).trim() + "…";
+        }
+        return isDirty() ? "* " + t : t;
     }
 
     public boolean isDirty() {
@@ -132,7 +178,9 @@ public final class Worksheet {
         this.headerHandler = handler;
     }
 
-    /** Aktualisiert die Verbindungsanzeige; {@code color == null} heißt „nicht verbunden". */
+    /**
+     * Aktualisiert die Verbindungsanzeige; {@code color == null} heißt „nicht verbunden", mit {@code label} steht dabei, welche fehlt.
+     */
     void showConnection(String label, Color color) {
         connectionLabel = label == null ? "" : label;
         connectionColor = color;
@@ -211,7 +259,7 @@ public final class Worksheet {
                 FontMetrics fm = g2.getFontMetrics();
                 int base = (h + fm.getAscent() - fm.getDescent()) / 2;
                 boolean on = connectionColor != null;
-                String label = on ? connectionLabel : "Nicht verbunden";
+                String label = on ? connectionLabel : connectionLabel.isEmpty() ? "Nicht verbunden" : connectionLabel + ", nicht verbunden";
                 chipWidth = fm.stringWidth(label) + 48;
                 Color dot = on ? connectionColor : OraLook.muted();
                 g2.setColor(FColors.withAlpha(dot, on ? 48 : 24));
@@ -224,9 +272,18 @@ public final class Worksheet {
                 g2.setColor(OraLook.muted());
                 g2.fillPolygon(new int[] {tx, tx + 8, tx + 4}, new int[] {h / 2 - 3, h / 2 - 3, h / 2 + 2}, 3);
 
+                int right = w - 12;
                 if (!stateText.isEmpty()) {
+                    right -= fm.stringWidth(stateText);
                     g2.setColor(running ? OraLook.warn() : OraLook.muted());
-                    g2.drawString(stateText, w - 12 - fm.stringWidth(stateText), base);
+                    g2.drawString(stateText, right, base);
+                    right -= 12;
+                }
+                if (isFromClaude()) {
+                    int nx = 8 + chipWidth + 14;
+                    g2.setColor(origin == Origin.CLAUDE_NEW ? OraLook.warn() : OraLook.muted());
+                    g2.clipRect(nx, 0, Math.max(0, right - nx), h);
+                    g2.drawString(origin.getNote(), nx, base);
                 }
             } finally {
                 g2.dispose();

@@ -15,6 +15,7 @@ import com.dan.oradev.dock.DockPane;
 import com.dan.oradev.dock.DockView;
 import com.dan.oradev.dock.DockZone;
 import com.dan.oradev.grid.ResultGrid;
+import com.dan.oradev.report.ExportDialog;
 import com.dan.oradev.report.ListingBuilder;
 import com.dan.oradev.report.ReportExport;
 import com.dan.oradev.report.RunRecord;
@@ -75,6 +76,9 @@ public final class WorksheetManager {
 
         /** Schreibmarke des aktiven Worksheets hat sich bewegt (oder es gibt keines: {@code null}). */
         void caretMoved(String positionText);
+
+        /** Name und Anmeldung eines Profils, etwa {@code DB02} und {@code DB02@PDBORCL}; {@code null}, wenn es das Profil nicht gibt. */
+        default String[] profile(String profileId) { return null; }
 
         /** Der Ausführungsplan einer Anweisung liegt als Zeilen der Plantabelle vor (für den Plan-Graph). */
         default void planReady(SqlStatement statement, List<String[]> rows) { }
@@ -289,6 +293,24 @@ public final class WorksheetManager {
     }
 
     /**
+     * Öffnet ein Skript von Claude in einem neuen Worksheet. Es läuft nichts, und es wird auch später nie still über eine andere
+     * Verbindung laufen ({@link #sessionFor}).
+     *
+     * @param profileId das Profil, für das es gedacht ist; {@code null}: Der Benutzer wählt vor dem ersten Lauf eines
+     */
+    public Worksheet openFromClaude(String title, String sql, String profileId) {
+        Worksheet ws = profileId == null ? newWorksheetUnbound() : newWorksheet(profileId);
+        ws.setGivenName(title);
+        ws.setOrigin(Worksheet.Origin.CLAUDE_NEW);
+        ws.getEditor().setText(sql);
+        dock.setViewTitle(ws.getId(), ws.getTitle());
+        refreshHeaders();
+        shown = null;
+        syncViews();
+        return ws;
+    }
+
+    /**
      * Das aktive Worksheet: das zuletzt fokussierte, wenn es in seiner Zone
      * vorn liegt, sonst das vorn liegende Worksheet einer Zone (Mitte zuerst).
      */
@@ -344,6 +366,13 @@ public final class WorksheetManager {
 
     private OraSession sessionFor(Worksheet ws) {
         OraSession s = ws.getProfileId() == null ? null : manager.getSession(ws.getProfileId());
+        if (s == null && ws.isFromClaude()) {
+            // Sonst weicht ein Worksheet auf die aktive Verbindung aus; dieses Skript hat jemand anders für eine bestimmte geschrieben
+            String[] p = ws.getProfileId() == null ? null : host.profile(ws.getProfileId());
+            host.hint(p == null ? "Dieses Skript von Claude hat keine Verbindung. Oben im Worksheet eine wählen."
+                    : "Dieses Skript von Claude ist für „" + p[0] + "“, und die ist nicht verbunden. Verbinden oder oben im Worksheet eine andere wählen.");
+            return null;
+        }
         if (s == null && manager.getActive() != null) {
             s = manager.getActive();
             ws.setProfileId(s.getProfile().getId());
@@ -418,7 +447,8 @@ public final class WorksheetManager {
                 ws.getEditor().setCustomWords(words);
             }
             if (s == null) {
-                ws.showConnection(null, null);
+                String[] p = ws.isFromClaude() && ws.getProfileId() != null ? host.profile(ws.getProfileId()) : null;
+                ws.showConnection(p == null ? null : p[1], null);
             } else {
                 ws.showConnection(s.getProfile().shortLabel(), FColors.hex(s.getProfile().getColorHex()));
             }
@@ -518,6 +548,7 @@ public final class WorksheetManager {
         if (session == null) {
             return;
         }
+        ws.markRun();
         ws.getEditor().clearError();
         ws.setRunning(true, "läuft …");
         host.status(ws.getName() + ": " + statements.size()
@@ -897,7 +928,8 @@ public final class WorksheetManager {
             return;
         }
         File f = FileChoice.save(host.window(), FileChoice.SQL, "Worksheet speichern",
-                ws.getFile() != null ? ws.getFile().getName() : "worksheet" + ws.getNumber() + ".sql", ws.getFile());
+                ws.getFile() != null ? ws.getFile().getName() : ws.getGivenName() != null ? ExportDialog.safeName(ws.getGivenName()) + ".sql"
+                        : "worksheet" + ws.getNumber() + ".sql", ws.getFile());
         if (f != null) {
             if (f.getName().indexOf('.') < 0) {
                 f = new File(f.getParentFile(), f.getName() + ".sql");
@@ -1038,6 +1070,8 @@ public final class WorksheetManager {
             settings.put("sheets." + i + ".file", null);
             settings.put("sheets." + i + ".profile", null);
             settings.put("sheets." + i + ".text", null);
+            settings.put("sheets." + i + ".name", null);
+            settings.put("sheets." + i + ".origin", null);
         }
         int i = 0;
         for (Worksheet ws : sheets.values()) {
@@ -1047,6 +1081,8 @@ public final class WorksheetManager {
             }
             settings.put("sheets." + i + ".file", ws.getFile() == null ? null : ws.getFile().getPath());
             settings.put("sheets." + i + ".profile", ws.getProfileId());
+            settings.put("sheets." + i + ".name", ws.getGivenName());
+            settings.put("sheets." + i + ".origin", ws.isFromClaude() ? ws.getOrigin().name() : null);
             if (ws.getFile() == null || ws.isDirty()) {
                 File store = new File(dir, "sheet-" + i + ".sql");
                 Files.write(store.toPath(), text.getBytes(StandardCharsets.UTF_8));
@@ -1083,6 +1119,13 @@ public final class WorksheetManager {
                 }
                 if (ws != null) {
                     ws.setProfileId(profile);
+                    ws.setGivenName(settings.get("sheets." + i + ".name", null));
+                    for (Worksheet.Origin o : Worksheet.Origin.values()) {
+                        if (o.name().equals(settings.get("sheets." + i + ".origin", null))) {
+                            ws.setOrigin(o);
+                        }
+                    }
+                    dock.setViewTitle(ws.getId(), ws.getTitle());
                     restored++;
                 }
             } catch (IOException ex) {

@@ -25,6 +25,9 @@ import com.dan.foptionpane.FOptionPane;
 import com.dan.fscrollpane.FScrollBarUI;
 import com.dan.fscrollpane.FScrollPane;
 import com.dan.ftoast.FToast;
+import com.dan.oradev.conn.ClaudeShare;
+import com.dan.oradev.conn.ClaudeShareDialog;
+import com.dan.oradev.conn.ClaudeShares;
 import com.dan.oradev.conn.ConnectionDialog;
 import com.dan.oradev.conn.ConnectionListener;
 import com.dan.oradev.conn.ConnectionManager;
@@ -69,6 +72,9 @@ import com.dan.oradev.chart.ChartView;
 import com.dan.oradev.map.MapLink;
 import com.dan.oradev.map.MapModel;
 import com.dan.oradev.map.MapView;
+import com.dan.oradev.mcp.ClaudeLinkDialog;
+import com.dan.oradev.mcp.McpJournal;
+import com.dan.oradev.mcp.ScriptInbox;
 import com.dan.oradev.spatial.SpatialSource;
 import com.dan.oradev.spatial.SpatialTool;
 import com.dan.oradev.spatial.SpatialView;
@@ -101,6 +107,7 @@ import com.dan.oradev.sheet.WorksheetManager;
 import com.dan.oradev.sql.OraError;
 import com.dan.oradev.sql.SqlHistory;
 import com.dan.oradev.sql.SqlRunner;
+import com.dan.oradev.sql.SqlScriptSplitter;
 import com.dan.oradev.sql.SqlStatement;
 import com.dan.oradev.store.Settings;
 import com.dan.steuerhaus.Befehl;
@@ -123,12 +130,15 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.File;
 import java.io.IOException;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -175,6 +185,13 @@ public final class MainWindow implements ConnectionsView.Actions {
     private final DockPane dock = new DockPane();
     private final StatusBar status = new StatusBar();
     private final CommandBar commandBar = new CommandBar();
+    private final ClaudeShares claudeShares = new ClaudeShares();
+    private Function<ClaudeShareDialog, Set<ClaudeShare>> shareAsker = ClaudeShareDialog::ask;
+    private BooleanSupplier discardAsker = this::askDiscard;
+    private final ScriptInbox inbox = new ScriptInbox(ScriptInbox.dirIn(new File(System.getProperty("user.home"))));
+    private final InboxWatch inboxWatch = new InboxWatch(inbox, this::checkInbox);
+    /** Skripte von Claude, die auf einen Klick warten. */
+    private List<ScriptInbox.Script> waiting = new ArrayList<ScriptInbox.Script>();
     private final ConnectionsView connectionsView;
     private final StartView startView = new StartView();
     private final FScrollPane startScroll = new FScrollPane(startView);
@@ -224,6 +241,7 @@ public final class MainWindow implements ConnectionsView.Actions {
         themeFromSettings().anwenden();
         this.connectionsView = new ConnectionsView(store, manager);
         connectionsView.setActions(this);
+        connectionsView.setShares(claudeShares);
         startScroll.setBorder(null);
         this.sheets = new WorksheetManager(dock, manager, history, new WorksheetManager.Host() {
             @Override
@@ -249,6 +267,12 @@ public final class MainWindow implements ConnectionsView.Actions {
             @Override
             public void caretMoved(String positionText) {
                 status.setPosition(positionText);
+            }
+
+            @Override
+            public String[] profile(String profileId) {
+                ConnectionProfile p = store.find(profileId);
+                return p == null ? null : new String[] {p.getName(), p.shortLabel()};
             }
 
             @Override
@@ -755,6 +779,8 @@ public final class MainWindow implements ConnectionsView.Actions {
         neu("sheet.new", "Datei", "Neues Worksheet", "ctrl N", () -> sheets.newWorksheet(null));
         neu("sheet.open", "Datei", "Öffnen …", "ctrl O", this::openAny)
                 .hilfe("SQL-Dateien öffnen als Worksheet, .ps1 als PowerShell-Skript");
+        neu("sheet.claude", "Datei", "Skripte von Claude …", null, () -> openWaiting(status, 8))
+                .hilfe("Öffnet, was Claude über den MCP-Server abgelegt hat, je Skript in einem neuen Worksheet; ausgeführt wird dabei nichts");
         neu("sheet.save", "Datei", "Speichern", "ctrl S", () -> {
             if (psManager.getActive() != null) {
                 psManager.save();
@@ -915,6 +941,10 @@ public final class MainWindow implements ConnectionsView.Actions {
         }).hilfe("Steckbrief des Schemas für Claude als PDF und Markdown: Rechte, Tabellen, Beziehungen, Code, Spatial,"
                 + " Oracle Text, DDL – mit „Hinweisen für Claude“ und den Änderungen seit der letzten Claude-Info;"
                 + " im Baum auch für andere Schemata");
+        neu("conn.claude", "Verbindung", "Claude-Anbindung …", null, () -> new ClaudeLinkDialog(frame, store.list(), claudeShares,
+                McpJournal.journalDir(new File(System.getProperty("user.home"))), ClaudeLinkDialog.findProgram()).show())
+                .hilfe("MCP-Server für Claude Desktop: was an welcher Verbindung freigegeben ist, der fertige Eintrag und die letzten Aufrufe;"
+                        + " freigegeben wird im Baum, je Verbindung");
         neu("conn.grantscript", "Verbindung", "GRANT-Skript …", null, () -> {
             OraSession s = manager.getActive();
             if (s == null) {
@@ -1924,6 +1954,94 @@ public final class MainWindow implements ConnectionsView.Actions {
         frame.setVisible(true);
         AppLog.info("Oracle_Developer gestartet, " + store.list().size() + " Verbindungsprofile, Passwort-Ablage: "
                 + (vault.isPersistent() ? "Windows-DPAPI" : "nur für diesen Programmlauf"));
+        inboxWatch.start();
+    }
+
+    // ------------------------------------------------------------------ Skripte von Claude
+
+    /** Sieht in den Eingang und bringt den Hinweis in der Statuszeile auf den Stand; meldet, was neu ist. */
+    public void checkInbox() {
+        if (shutDown.get()) {
+            return;
+        }
+        List<ScriptInbox.Script> before = waiting;
+        waiting = inbox.list();
+        for (String p : inbox.problems()) {
+            AppLog.warn("Eingang: " + p);
+        }
+        ScriptInbox.Script last = null;
+        for (ScriptInbox.Script s : waiting) {
+            if (!before.contains(s)) {
+                AppLog.info("Skript von Claude für " + s.getConnection() + ": " + s.getTitle());
+                last = s;
+            }
+        }
+        int n = waiting.size();
+        status.setNotice(n == 0 ? "" : n == 1 ? "1 Skript von Claude" : n + " Skripte von Claude",
+                n == 1 ? "In einem neuen Worksheet öffnen" : "Auswählen und in einem neuen Worksheet öffnen", this::openWaiting);
+        if (last != null) {
+            status.setMessage("„" + last.getTitle() + "“ für " + last.getConnection() + " – ein Klick links öffnet es, ausgeführt wird nichts");
+        }
+    }
+
+    /** Eines öffnet sich gleich, bei mehreren kommt eine Auswahl. */
+    private void openWaiting(JComponent anchor, int x) {
+        checkInbox();
+        if (waiting.isEmpty()) {
+            hint("Es wartet kein Skript von Claude");
+        } else if (waiting.size() == 1) {
+            openScript(waiting.get(0));
+        } else {
+            JPopupMenu m = waitingMenu();
+            m.show(anchor, x, -m.getPreferredSize().height);
+        }
+    }
+
+    private JPopupMenu waitingMenu() {
+        JPopupMenu m = OraLook.popup();
+        String today = new SimpleDateFormat("dd.MM.").format(new Date());
+        for (ScriptInbox.Script s : waiting) {
+            Date d = new Date(s.getTime());
+            String day = new SimpleDateFormat("dd.MM.").format(d);
+            m.add(OraLook.menuItem("„" + s.getTitle() + "“ · " + s.getConnection() + " · " + (day.equals(today) ? "" : day + " ")
+                    + new SimpleDateFormat("HH:mm").format(d), () -> openScript(s)));
+        }
+        m.addSeparator();
+        m.add(OraLook.menuItem("Alle öffnen", () -> {
+            for (ScriptInbox.Script s : new ArrayList<ScriptInbox.Script>(waiting)) {
+                openScript(s);
+            }
+        }));
+        m.add(OraLook.menuItem("Alle verwerfen …", () -> {
+            if (discardAsker.getAsBoolean()) {
+                for (ScriptInbox.Script s : waiting) {
+                    inbox.take(s);
+                }
+                status.setMessage("Verworfen, was von Claude wartete");
+                checkInbox();
+            }
+        }));
+        return m;
+    }
+
+    private boolean askDiscard() {
+        return FOptionPane.showConfirmDialog(frame, waiting.size() + " Skripte von Claude ungelesen verwerfen?", "Verwerfen",
+                FOptionPane.YES_NO_OPTION) == FOptionPane.YES_OPTION;
+    }
+
+    /** Öffnet ein Skript in einem neuen Worksheet für seine Verbindung. Es verbindet nicht und führt nichts aus. */
+    private void openScript(ScriptInbox.Script s) {
+        if (!inbox.take(s)) {
+            hint("„" + s.getTitle() + "“ ist schon geöffnet");
+            checkInbox();
+            return;
+        }
+        ConnectionProfile p = s.getProfileId() == null ? null : store.find(s.getProfileId());
+        sheets.openFromClaude(s.getTitle(), s.getSql(), p == null ? null : p.getId());
+        checkInbox();
+        status.setMessage(ScriptInbox.describe(SqlScriptSplitter.split(s.getSql())) + (p == null
+                ? ". Die Verbindung „" + s.getConnection() + "“ gibt es nicht mehr, oben im Worksheet eine wählen."
+                : ". Es läuft erst, wenn du es ausführst."));
     }
 
     // ------------------------------------------------------------------ Ansichten und Theme
@@ -2076,11 +2194,48 @@ public final class MainWindow implements ConnectionsView.Actions {
             }
             AppLog.info("Profil gespeichert: " + p.getName());
             status.setMessage("Profil gespeichert: " + p.getName());
+            checkShare(p);
         } catch (Exception ex) {
             fail("Profil nicht gespeichert", ex);
         }
         refreshProfiles();
         connectionsView.selectProfile(p.getId());
+    }
+
+    /** Eine Freigabe für Claude gilt für ein Ziel und braucht das gemerkte Passwort; ändert sich eins davon, ist sie weg. */
+    private void checkShare(ConnectionProfile p) throws IOException {
+        boolean lost = claudeShares.dropStale(p);
+        if (!lost && !p.isSavePassword() && !claudeShares.of(p).isEmpty()) {
+            claudeShares.remove(p.getId());
+            lost = true;
+        }
+        if (lost) {
+            hint("„" + p.getName() + "“ ist für Claude nicht mehr freigegeben: Anmeldung, Ziel oder „Passwort merken“ haben sich geändert.");
+        }
+    }
+
+    @Override
+    public void shareWithClaude(ConnectionProfile profile) {
+        ConnectionProfile saved = store.find(profile.getId());
+        ConnectionProfile p = saved == null ? profile : saved;
+        applyShare(p, shareAsker.apply(new ClaudeShareDialog(frame, p, claudeShares.of(p))));
+    }
+
+    /** Speichert die Häkchen; {@code null}: abgebrochen. */
+    private void applyShare(ConnectionProfile p, Set<ClaudeShare> chosen) {
+        if (chosen == null) {
+            return;
+        }
+        try {
+            claudeShares.set(p, chosen);
+            String what = ClaudeShare.list(chosen);
+            AppLog.info("Freigabe für Claude: " + p.getName() + ": " + (what.isEmpty() ? "keine" : what));
+            status.setMessage(what.isEmpty() ? "„" + p.getName() + "“ ist für Claude nicht freigegeben"
+                    : "„" + p.getName() + "“ für Claude freigegeben: " + what);
+        } catch (IOException | RuntimeException ex) {
+            fail("Freigabe nicht gespeichert", ex);
+        }
+        refreshProfiles();
     }
 
     @Override
@@ -2097,6 +2252,7 @@ public final class MainWindow implements ConnectionsView.Actions {
         try {
             store.delete(profile.getId());
             vault.remove(profile.getId());
+            claudeShares.remove(profile.getId());
             AppLog.info("Profil gelöscht: " + profile.getName());
             status.setMessage("Profil gelöscht: " + profile.getName());
         } catch (Exception ex) {
@@ -2378,6 +2534,7 @@ public final class MainWindow implements ConnectionsView.Actions {
         public void removeConnection(ConnectionProfile profile) throws Exception {
             store.delete(profile.getId());
             vault.remove(profile.getId());
+            claudeShares.remove(profile.getId());
         }
 
         @Override
@@ -2528,6 +2685,7 @@ public final class MainWindow implements ConnectionsView.Actions {
         if (!shutDown.compareAndSet(false, true)) {
             return;
         }
+        inboxWatch.stop();
         try {
             dock.saveState(settings);
             cockpitView.saveState(settings);
@@ -2576,6 +2734,13 @@ public final class MainWindow implements ConnectionsView.Actions {
     public ObjectViews getObjects() { return objects; }
     public SchemaProfiles getSchemaProfiles() { return schemaProfiles; }
     public ClaudeInfo getClaudeInfo() { return claudeInfo; }
+    /** Ersetzt das Zeigen des Dialogs „Für Claude freigeben …“ (Tests). */
+    public void setShareAsker(Function<ClaudeShareDialog, Set<ClaudeShare>> asker) { shareAsker = asker; }
+    public ClaudeShares getClaudeShares() { return claudeShares; }
+    /** Die Auswahl, die bei mehreren wartenden Skripten von Claude aufgeht (Tests). */
+    public JPopupMenu getWaitingMenu() { return waitingMenu(); }
+    /** Ersetzt die Rückfrage vor „Alle verwerfen“ (Tests). */
+    public void setDiscardAsker(BooleanSupplier asker) { discardAsker = asker; }
     /** Anschluss des Wizards „Neuer Benutzer“ (Tests). */
     public UserWizard.Host getUserHost() { return userHost; }
     public TextBenches getTextBenches() { return textBenches; }

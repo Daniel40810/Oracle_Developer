@@ -86,6 +86,9 @@ public class ConnectionsView extends JPanel {
         /** Ein GRANT-Skript für fehlende Rechte eines Schemas ins Worksheet legen (nicht ausführen). */
         default void grantScript(String profileId, String owner) { }
 
+        /** Den Dialog „Für Claude freigeben …“ für dieses Profil öffnen. */
+        default void shareWithClaude(ConnectionProfile profile) { }
+
         /** Den Wizard „Neuer Benutzer“ öffnen, mit diesem DBA-Profil vorbelegt. */
         default void newUser(String profileId) { }
 
@@ -115,6 +118,7 @@ public class ConnectionsView extends JPanel {
     private final transient ConnectionManager manager;
     private transient Actions actions;
     private transient CatalogLoader loader;
+    private transient ClaudeShares shares;
     private final DefaultMutableTreeNode root = new DefaultMutableTreeNode("Verbindungen");
     private final DefaultTreeModel model = new DefaultTreeModel(root);
     private final FTree tree = new FTree(model);
@@ -644,8 +648,23 @@ public class ConnectionsView extends JPanel {
         return path == null ? null : path.getLastPathComponent();
     }
 
+    /** Zeigt am Profil, was für Claude freigegeben ist. */
+    public void setShares(ClaudeShares shares) {
+        this.shares = shares;
+        repaint();
+    }
+
+    /** Zweite Zeile eines Profils; eine Freigabe für Claude steht mit dabei, damit sie nicht in Vergessenheit gerät. */
+    public String caption(ConnectionProfile p) {
+        String s = shares == null ? "" : ClaudeShare.list(shares.of(p));
+        return s.isEmpty() ? p.shortLabel() : p.shortLabel() + " · Claude: " + s;
+    }
+
     /** Beschriftung des Menüeintrags für die Claude-Info. */
     public static final String CLAUDE_INFO = "Claude-Info …";
+
+    /** Beschriftung des Menüeintrags am Profil für die Freigabe über den MCP-Server. */
+    public static final String SHARE_WITH_CLAUDE = "Für Claude freigeben …";
 
     /** Beschriftung des Menüeintrags für das GRANT-Skript. */
     public static final String GRANT_SCRIPT = "GRANT-Skript …";
@@ -734,6 +753,12 @@ public class ConnectionsView extends JPanel {
                     }
                 }));
             }
+            menu.add(item(SHARE_WITH_CLAUDE, new Runnable() {
+                @Override
+                public void run() {
+                    actions.shareWithClaude(p);
+                }
+            }));
             menu.add(item("Bearbeiten", new Runnable() {
                 @Override
                 public void run() {
@@ -919,15 +944,6 @@ public class ConnectionsView extends JPanel {
                 }
             } finally {
                 g2.dispose();
-            }
-        }
-
-        /** Zweite Zeile eines Profils; eine Freigabe für Claude steht mit dabei, damit sie nicht in Vergessenheit gerät. */
-        private String caption(ConnectionProfile p) {
-            switch (p.getClaudeAccess()) {
-                case STRUCTURE: return p.shortLabel() + " · Claude: Struktur";
-                case DATA: return p.shortLabel() + " · Claude: Daten";
-                default: return p.shortLabel();
             }
         }
 

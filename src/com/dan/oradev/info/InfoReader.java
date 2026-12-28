@@ -136,9 +136,14 @@ public final class InfoReader {
     private final InfoOptions opt;
     private final Progress progress;
     private final BooleanSupplier cancelled;
-    private final Data data = new Data();
+    private final Data data;
 
     private InfoReader(InfoSource src, InfoOptions opt, Progress progress, BooleanSupplier cancelled) {
+        this(src, opt, progress, cancelled, new Data());
+    }
+
+    private InfoReader(InfoSource src, InfoOptions opt, Progress progress, BooleanSupplier cancelled, Data data) {
+        this.data = data;
         this.src = src;
         this.opt = opt;
         this.progress = progress == null ? w -> { } : progress;
@@ -164,6 +169,16 @@ public final class InfoReader {
         r.readAll();
         r.data.millis = System.currentTimeMillis() - t0;
         return r.data;
+    }
+
+    /** Liest zu einem schon gelesenen Schema die Beispielzeilen nach. */
+    public static void readSamples(InfoSource src, InfoOptions opt, Data data, BooleanSupplier cancelled) throws SQLException {
+        Result tables = data.get(InfoSource.tag(InfoSql.tables(opt.getOwner(), opt.isOwn())));
+        Result columns = data.get(InfoSource.tag(InfoSql.columns(opt.getOwner(), opt.isOwn())));
+        data.samples.clear();
+        if (tables != null && columns != null) {
+            new InfoReader(src, opt, null, cancelled, data).samples(opt.getOwner(), names(tables), columns);
+        }
     }
 
     /**

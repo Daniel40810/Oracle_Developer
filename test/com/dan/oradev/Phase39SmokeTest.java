@@ -1,13 +1,25 @@
 package com.dan.oradev;
 
-import com.dan.oradev.conn.ClaudeAccess;
-import com.dan.oradev.conn.ConnectionForm;
+import com.dan.oradev.app.MainWindow;
+import com.dan.oradev.conn.ClaudeShare;
+import com.dan.oradev.conn.ClaudeShareDialog;
+import com.dan.oradev.conn.ClaudeShares;
+import com.dan.oradev.conn.ConnectionManager;
 import com.dan.oradev.conn.ConnectionProfile;
 import com.dan.oradev.conn.ConnectionRole;
+import com.dan.oradev.conn.ConnectionsView;
 import com.dan.oradev.conn.MemoryPasswordVault;
-import com.dan.oradev.conn.PasswordVault;
 import com.dan.oradev.conn.ProfileStore;
+import com.dan.oradev.dba.CockpitSection;
 import com.dan.oradev.gdal.Json;
+import com.dan.oradev.info.InfoComposer;
+import com.dan.oradev.info.InfoMarkdown;
+import com.dan.oradev.info.InfoOptions;
+import com.dan.oradev.info.InfoReader;
+import com.dan.oradev.info.InfoSnapshot;
+import com.dan.oradev.mcp.ChangesTool;
+import com.dan.oradev.mcp.ClaudeLinkDialog;
+import com.dan.oradev.mcp.CockpitTool;
 import com.dan.oradev.mcp.ConnectionsTool;
 import com.dan.oradev.mcp.JsonWriter;
 import com.dan.oradev.mcp.McpCall;
@@ -19,7 +31,12 @@ import com.dan.oradev.mcp.McpTool;
 import com.dan.oradev.mcp.ObjectTool;
 import com.dan.oradev.mcp.ObjectsTool;
 import com.dan.oradev.mcp.OracleDeveloperMcp;
-import com.dan.oradev.mcp.ProbeTool;
+import com.dan.oradev.mcp.PlanTool;
+import com.dan.oradev.mcp.SchemaInfoTool;
+import com.dan.oradev.mcp.SchemasTool;
+import com.dan.oradev.mcp.ScriptInbox;
+import com.dan.oradev.store.AppPaths;
+import com.dan.oradev.store.Settings;
 
 import java.awt.image.BufferedImage;
 import java.io.BufferedReader;
@@ -36,21 +53,28 @@ import java.nio.file.Files;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipFile;
 
 import javax.imageio.ImageIO;
+import javax.swing.JMenuItem;
+import javax.swing.JPopupMenu;
+import javax.swing.SwingUtilities;
 
 /**
- * Smoke-Test für Phase 39, ohne Datenbank und ohne Claude Desktop. Der Vorversuch: das Protokoll in der neuen
- * (2026-07-28) und der alten Fassung, unlesbare und falsche Anfragen, Abbruch, Passwörter in Antworten, nichts Fremdes auf der
- * Standardausgabe; der Bericht des Vorversuchs mit erfundenen Orten, auch umgeleitet; der Eintrag und die Erweiterung für Claude Desktop.
- * Schritt 1: die Freigabe am Profil, in der Ablage und im Dialog; die Sitzungen des Servers (nur freigegebene, Nur-Lese-Transaktion,
- * abgelehntes Passwort, zurückgenommene Freigabe); die Werkzeuge „verbindungen“, „objekte“ und „objekt“; das Protokoll auf der Platte.
+ * Smoke-Test für Phase 39, ohne Datenbank und ohne Claude Desktop. Das Protokoll in der neuen (2026-07-28) und der alten Fassung,
+ * unlesbare und falsche Anfragen, Abbruch, Passwörter in Antworten, nichts Fremdes auf der Standardausgabe; der Eintrag und die Erweiterung
+ * für Claude Desktop. Die Freigabe mit vier Häkchen je Verbindung und ihre Dialoge; die Sitzungen des Servers (nur freigegebene,
+ * Nur-Lese-Transaktion, abgelehntes Passwort, zurückgenommene Freigabe); die acht lesenden Werkzeuge; das Protokoll auf der Platte.
+ * „worksheet“ prüft {@link Phase40SmokeTest}, die echte Datenbank {@link Phase39Check}.
  */
 public final class Phase39SmokeTest {
 
@@ -78,6 +102,7 @@ public final class Phase39SmokeTest {
 
     public static void main(String[] args) throws Exception {
         File tmp = Files.createTempDirectory("oradev39").toFile();
+        System.setProperty(AppPaths.PROP_HOME, new File(tmp, "programm").getPath());
         json();
         modern();
         legacy();
@@ -85,12 +110,19 @@ public final class Phase39SmokeTest {
         cancel();
         limits();
         process(tmp);
-        probe(tmp);
         entry(tmp);
-        access(tmp);
+        shares(tmp);
+        dialogs(tmp);
+        window(tmp);
         sessions(tmp);
+        pages();
+        schemas(tmp);
+        schemaInfo(tmp);
         objects(tmp);
         object(tmp);
+        changes(tmp);
+        plan(tmp);
+        cockpit(tmp);
         journal(tmp);
         System.out.println(passed + " bestanden, " + failed + " fehlgeschlagen");
         System.exit(failed == 0 ? 0 : 1);
@@ -375,7 +407,7 @@ public final class Phase39SmokeTest {
         Process p = pb.start();
         try {
             p.getOutputStream().write((String.format(HELLO, "2025-11-25") + "\n" + ask(1, "tools/list", "") + "\n"
-                    + ask(2, "tools/call", "\"name\":\"vorversuch\",\"arguments\":{}") + "\n"
+                    + ask(2, "tools/call", "\"name\":\"cockpit\",\"arguments\":{\"abschnitt\":\"Speicher\"}") + "\n"
                     + ask(3, "tools/call", "\"name\":\"verbindungen\"") + "\n").getBytes(StandardCharsets.UTF_8));
             p.getOutputStream().close();
             BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
@@ -394,11 +426,11 @@ public final class Phase39SmokeTest {
             for (Object t : Json.list(find(a, 1.0), "result", "tools")) {
                 names.append(Json.text(t, "name")).append(Boolean.TRUE.equals(Json.at(t, "annotations", "readOnlyHint")) ? "+ " : "- ");
             }
-            check("Vier Werkzeuge, nur „vorversuch“ gilt nicht als „nur lesend“, denn es schreibt: " + names,
-                    names.toString().equals("verbindungen+ objekte+ objekt+ vorversuch- "));
+            check("Neun Werkzeuge, alle außer „worksheet“ mit „nur lesend“: " + names,
+                    names.toString().equals("verbindungen+ schemata+ schema_info+ objekte+ objekt+ aenderungen+ plan+ cockpit+ worksheet- "));
             check("Ohne Freigabe sagt „verbindungen“, wo der Benutzer sie erteilt", !isError(find(a, 3.0))
-                    && text(find(a, 3.0)).startsWith("Keine Verbindung ist für Claude freigegeben") && text(find(a, 3.0)).contains("„Bearbeiten“"));
-            check("Der Bericht kommt mit Umlauten an", text(find(a, 2.0)).contains("(alt, mit Begrüßung)"));
+                    && text(find(a, 3.0)).startsWith("Keine Verbindung ist für Claude freigegeben") && text(find(a, 3.0)).contains("„Für Claude freigeben …“"));
+            check("Die anderen lehnen ab, mit Umlauten in beide Richtungen", isError(find(a, 2.0)) && text(find(a, 2.0)).contains("für Claude freigegeben"));
             check("Das Programm endet von selbst, ohne Fehler", p.waitFor(15, TimeUnit.SECONDS) && p.exitValue() == 0);
             check("Das Datenverzeichnis legt der Server nicht an", !home.exists());
             check("Die Mitschrift steht im Fehlerkanal", new String(Files.readAllBytes(new File(tmp, "fehlerkanal.txt").toPath()),
@@ -420,85 +452,6 @@ public final class Phase39SmokeTest {
     }
 
     // ------------------------------------------------------------------ Vorversuch
-
-    private static void probe(File tmp) throws Exception {
-        System.out.println("Vorversuch");
-        File user = new File(tmp, "Users/kutter");
-        File roaming = new File(user, "AppData/Roaming");
-        File local = new File(user, "AppData/Local");
-        File data = new File(roaming, "OracleDeveloper");
-        File program = new File(tmp, "exe/OracleDeveloperMCP");
-        for (File f : new File[] {data, new File(local, "Packages/Claude_x/LocalCache/Roaming"), new File(local, "Packages/Andere"), program}) {
-            f.mkdirs();
-        }
-        ProfileStore store = new ProfileStore(new File(data, "connections.properties"));
-        PasswordVault vault = new MemoryPasswordVault();
-        for (String n : new String[] {"FAEHRE", "HAFEN", "BOJE"}) {
-            ConnectionProfile p = new ConnectionProfile();
-            p.setName(n + "_PROFIL");
-            p.setHost("dbhost");
-            p.setService("PDBORCL");
-            p.setUser(n);
-            p.setSavePassword(!n.equals("BOJE"));
-            store.save(p);
-            if (p.isSavePassword()) {
-                vault.store(p.getId(), "Leuchtturm77".toCharArray());
-            }
-        }
-        byte[] before = Files.readAllBytes(new File(data, "connections.properties").toPath());
-
-        String s = text(talk(new ProbeTool(program, roaming, local, user, data, vault), null, String.format(HELLO, "2025-11-25"),
-                ask(1, "tools/call", "\"name\":\"vorversuch\"")).get(1));
-        check("Absender und Fassung", s.contains("claude-ai 0.1") && s.contains("2025-11-25 (alt, mit Begrüßung)"));
-        check("Profile und Tresor: nur Anzahl und ob es geht", s.contains("lesbar, 3, davon mit gemerktem Passwort 2") && s.contains("entschlüsselt"));
-        check("Kein Name, kein Rechner, kein Passwort, kein Windows-Benutzer", !s.contains("FAEHRE") && !s.contains("_PROFIL")
-                && !s.contains("dbhost") && !s.contains("Leuchtturm77") && !s.contains("kutter"));
-        File a = new File(roaming, ProbeTool.ROAMING_DIR + "/" + ProbeTool.FILE);
-        File b = new File(user, ".oracledeveloper/" + ProbeTool.FILE);
-        check("Zwei Testdateien, keine in den Daten des Programms", a.isFile() && b.isFile() && data.list().length == 1
-                && Arrays.equals(before, Files.readAllBytes(new File(data, "connections.properties").toPath())));
-        check("Nicht umgeleitet", s.contains("**Umgeleitet:** nein"));
-        check("Der Bericht liegt auch neben dem Programm", new String(Files.readAllBytes(new File(program, ProbeTool.FILE).toPath()),
-                StandardCharsets.UTF_8).contains("2025-11-25"));
-
-        String o = Phase39Vorversuch.look(program, roaming, local, user);
-        check("Von außen: beide sichtbar, danach aufgeräumt", o.contains("In AppData:          sichtbar") && o.contains("Im Benutzerordner:   sichtbar")
-                && !a.getParentFile().exists() && !b.getParentFile().exists() && new File(program, "vorversuch_aussen.txt").isFile());
-
-        // Umgeleitet: Windows zeigt dem Server seine Datei am gewohnten Ort, allen anderen nicht
-        s = text(talk(new ProbeTool(program, new File(local, "Packages/Claude_x/LocalCache/Roaming"), local, user, data, vault), null,
-                ask(1, "tools/call", "\"name\":\"vorversuch\"," + META)).get(0));
-        check("Umgeleitet: Der Bericht sagt es und nennt den Ort", s.contains("**Umgeleitet:** ja, nach ~") && s.contains("Claude_x")
-                && s.contains("(neu, ohne Begrüßung)"));
-        o = Phase39Vorversuch.look(program, roaming, local, user);
-        check("Von außen: in AppData nicht sichtbar, im Benutzerordner schon", o.contains("nicht sichtbar, umgeleitet in einen Paketordner")
-                && o.contains("Im Benutzerordner:   sichtbar") && o.contains("AppData bleibt für den Server nur zum Lesen"));
-        check("Auch die umgeleitete Datei ist weg, die Profile sind noch da", ProbeTool.findRedirected(local, "Kennung") == null
-                && Arrays.equals(before, Files.readAllBytes(new File(data, "connections.properties").toPath())));
-
-        PasswordVault bad = new PasswordVault() {
-            @Override
-            public boolean isPersistent() { return true; }
-
-            @Override
-            public void store(String id, char[] password) { }
-
-            @Override
-            public char[] load(String id) {
-                throw new IllegalStateException("DPAPI-Aufruf fehlgeschlagen");
-            }
-
-            @Override
-            public void remove(String id) { }
-        };
-        s = text(talk(new ProbeTool(null, null, null, user, new File(tmp, "leer"), bad), null, ask(1, "tools/call", "\"name\":\"vorversuch\"," + META)).get(0));
-        check("Ohne AppData und ohne Profile steht das im Bericht", s.contains("APPDATA fehlt") && s.contains("nicht gefunden")
-                && s.contains("übersprungen, APPDATA ist nicht gesetzt") && !new File(tmp, "leer").exists());
-        s = text(talk(new ProbeTool(null, roaming, local, user, data, bad), null, ask(1, "tools/call", "\"name\":\"vorversuch\"," + META)).get(0));
-        check("Ein Tresor, der sich nicht öffnen lässt, steht im Bericht", s.contains("nicht lesbar: DPAPI-Aufruf fehlgeschlagen"));
-        check("Von außen ohne Bericht: sagt, was zuerst zu tun ist", Phase39Vorversuch.look(new File(tmp, "nichts"), roaming, local, user)
-                .startsWith("Noch kein Bericht"));
-    }
 
     private static void entry(File tmp) throws Exception {
         System.out.println("Eintrag für Claude Desktop");
@@ -524,61 +477,212 @@ public final class Phase39SmokeTest {
 
     // ------------------------------------------------------------------ Freigabe
 
-    private static ConnectionProfile profile(String name, String user, ClaudeAccess access) {
+    /** Welche Häkchen ein Profil in der Ablage eines {@link Bench} bekommt. */
+    private static final Map<String, Set<ClaudeShare>> WANTED = new HashMap<String, Set<ClaudeShare>>();
+
+    private static ConnectionProfile profile(String name, String user, ClaudeShare... shares) {
         ConnectionProfile p = new ConnectionProfile();
         p.setName(name);
         p.setService("PDBORCL");
         p.setUser(user);
         p.setSavePassword(true);
-        p.setClaudeAccess(access);
+        WANTED.put(p.getId(), set(shares));
         return p;
     }
 
-    private static void access(File tmp) throws Exception {
+    private static Set<ClaudeShare> set(ClaudeShare... shares) {
+        Set<ClaudeShare> s = EnumSet.noneOf(ClaudeShare.class);
+        s.addAll(Arrays.asList(shares));
+        return s;
+    }
+
+    private static void shares(File tmp) throws Exception {
         System.out.println("Freigabe je Verbindung");
-        ConnectionProfile p = profile("Hafen", "hafen", ClaudeAccess.DATA);
-        check("Neue Profile sind nicht freigegeben", new ConnectionProfile().getClaudeAccess() == ClaudeAccess.OFF
-                && profile("x", "x", null).getClaudeAccess() == ClaudeAccess.OFF);
-        boolean capped = true;
-        for (String u : new String[] {"system", "SYS", "\"SYSTEM\"", "lotse[system]", " sys "}) {
-            capped &= profile("x", u, ClaudeAccess.DATA).getClaudeAccess() == ClaudeAccess.STRUCTURE;
-        }
-        ConnectionProfile dba = profile("x", "lotse", ClaudeAccess.DATA);
-        dba.setRole(ConnectionRole.SYSDBA);
-        check("SYSTEM, SYS und jede Anmelderolle: höchstens Struktur, auch auf Umwegen", capped && dba.getClaudeAccess() == ClaudeAccess.STRUCTURE);
-        check("Ähnliche Namen trifft das nicht, und „aus“ bleibt aus", profile("x", "SYSTEMATIK", ClaudeAccess.DATA).getClaudeAccess() == ClaudeAccess.DATA
-                && profile("x", "SYS", ClaudeAccess.OFF).getClaudeAccess() == ClaudeAccess.OFF);
-
         File f = new File(tmp, "freigabe.properties");
-        new ProfileStore(f).save(p);
-        check("Die Ablage merkt sich die Stufe", new ProfileStore(f).find(p.getId()).getClaudeAccess() == ClaudeAccess.DATA);
-        String text = new String(Files.readAllBytes(f.toPath()), StandardCharsets.ISO_8859_1);
-        Files.write(f.toPath(), text.replace(".claude=DATA", ".claude=ALLES").getBytes(StandardCharsets.ISO_8859_1));
-        boolean unknown = new ProfileStore(f).find(p.getId()).getClaudeAccess() == ClaudeAccess.OFF;
-        Files.write(f.toPath(), text.replaceAll("(?m)^.*\\.claude=.*$", "").getBytes(StandardCharsets.ISO_8859_1));
-        check("Ablagen von früher und unbekannte Stufen gelten als nicht freigegeben", unknown
-                && new ProfileStore(f).find(p.getId()).getClaudeAccess() == ClaudeAccess.OFF);
+        ClaudeShares s = new ClaudeShares(f);
+        ConnectionProfile p = profile("Hafen", "hafen");
+        check("Neue Profile sind nicht freigegeben, und Lesen legt keine Datei an", s.of(p).isEmpty() && !f.exists());
+        s.set(p, set(ClaudeShare.STRUCTURE, ClaudeShare.SAMPLES));
+        check("Die Ablage merkt sich die Häkchen", new ClaudeShares(f).of(p).equals(set(ClaudeShare.STRUCTURE, ClaudeShare.SAMPLES)));
+        ConnectionProfile monitor = profile("Monitor", "oradev_mon");
+        s.set(monitor, set(ClaudeShare.COCKPIT, ClaudeShare.SAMPLES));
+        check("Beispielzeilen nur zusammen mit der Struktur", new ClaudeShares(f).of(monitor).equals(set(ClaudeShare.COCKPIT)));
 
-        String[] hints = new String[4];
-        ConnectionProfile[] out = new ConnectionProfile[2];
-        javax.swing.SwingUtilities.invokeAndWait(() -> {
-            ConnectionForm form = new ConnectionForm();
-            hints[0] = form.getClaudeHint();
-            form.setProfile(p);
-            hints[1] = form.getClaudeHint();
-            out[0] = form.collect();
-            ConnectionProfile sys = profile("Wartung", "system", ClaudeAccess.STRUCTURE);
-            form.setProfile(sys);
-            hints[2] = form.getClaudeHint();
-            out[1] = form.collect();
-            ConnectionProfile ask = p.copy();
-            ask.setSavePassword(false);
-            form.setProfile(ask);
-            hints[3] = form.getClaudeHint();
+        boolean blocked = true;
+        for (String u : new String[] {"system", "SYS", "\"SYSTEM\"", "lotse[system]", " sys "}) {
+            ConnectionProfile x = profile("x", u);
+            blocked &= ClaudeShares.blocked(x) != null && refused(s, x);
+        }
+        ConnectionProfile dba = profile("x", "lotse");
+        dba.setRole(ConnectionRole.SYSDBA);
+        check("SYSTEM, SYS und jede Anmelderolle lassen sich nicht freigeben, auch nicht auf Umwegen", blocked && refused(s, dba));
+        check("Ähnliche Namen trifft das nicht", ClaudeShares.blocked(profile("x", "SYSTEMATIK")) == null);
+        String text = read(f);
+        Files.write(f.toPath(), (text + "\n" + dba.getId() + "=STRUCTURE,COCKPIT\n").getBytes(StandardCharsets.ISO_8859_1));
+        check("Auch von Hand in die Datei geschrieben gilt es nicht", new ClaudeShares(f).of(dba).isEmpty());
+
+        ConnectionProfile moved = p.copy();
+        moved.setHost("produktion");
+        ConnectionProfile other = p.copy();
+        other.setUser("werft");
+        ConnectionProfile renamed = p.copy();
+        renamed.setName("Hafen (neu)");
+        renamed.setHost("LOCALHOST");
+        s = new ClaudeShares(f);
+        check("Zeigt das Profil auf ein anderes Ziel, gilt die Freigabe nicht; umbenennen darf man es", s.of(moved).isEmpty() && s.of(other).isEmpty()
+                && s.of(renamed).size() == 2 && !s.dropStale(renamed) && s.dropStale(moved) && new ClaudeShares(f).of(p).isEmpty());
+        Files.write(f.toPath(), text.replace("STRUCTURE,SAMPLES", "ALLES").getBytes(StandardCharsets.ISO_8859_1));
+        boolean unknown = new ClaudeShares(f).of(p).isEmpty();
+        Files.write(f.toPath(), "kaputt=\\uZZZZ".getBytes(StandardCharsets.ISO_8859_1));
+        check("Unbekannte Häkchen und eine kaputte Datei heißen: nichts freigegeben", unknown && new ClaudeShares(f).of(p).isEmpty());
+        s = new ClaudeShares(f);
+        s.set(p, set(ClaudeShare.STRUCTURE));
+        s.set(p, set());
+        check("Zurückgenommen steht nichts mehr da", !read(f).contains(p.getId()));
+    }
+
+    private static boolean refused(ClaudeShares s, ConnectionProfile p) throws IOException {
+        try {
+            s.set(p, set(ClaudeShare.COCKPIT));
+            return false;
+        } catch (IllegalArgumentException ex) {
+            return s.of(p).isEmpty();
+        }
+    }
+
+    private static String read(File f) throws IOException {
+        return new String(Files.readAllBytes(f.toPath()), StandardCharsets.ISO_8859_1);
+    }
+
+    // ------------------------------------------------------------------ Dialoge
+
+    private interface UiTask {
+        void run() throws Exception;
+    }
+
+    private static void ui(UiTask r) throws Exception {
+        Exception[] err = new Exception[1];
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                r.run();
+            } catch (Exception ex) {
+                err[0] = ex;
+            }
         });
-        check("Der Dialog gibt die Stufe zurück und erklärt sie", out[0].getClaudeAccess() == ClaudeAccess.DATA && out[1].getClaudeAccess() == ClaudeAccess.STRUCTURE
-                && hints[0].contains("sieht diese Verbindung nicht") && hints[1].contains("„abfrage“") && hints[2].contains("keine Zeilen"));
-        check("Ohne „Passwort merken“ warnt er", hints[3].contains("„Passwort merken“"));
+        if (err[0] != null) {
+            throw err[0];
+        }
+    }
+
+    /** Legt den Dialog aus und malt ihn; mit {@code -Dbilder=ORDNER} auch in eine Datei. */
+    private static void paint(java.awt.Window w, String name) throws IOException {
+        w.pack();
+        BufferedImage i = new BufferedImage(w.getWidth(), w.getHeight(), BufferedImage.TYPE_INT_RGB);
+        w.paint(i.createGraphics());
+        String dir = System.getProperty("bilder");
+        if (dir != null) {
+            ImageIO.write(i, "png", new File(dir, name + ".png"));
+        }
+    }
+
+    private static void dialogs(File tmp) throws Exception {
+        System.out.println("Dialoge");
+        ui(() -> {
+            ConnectionProfile p = profile("Hafen", "hafen");
+            ClaudeShareDialog d = new ClaudeShareDialog(null, p, set());
+            boolean none = true;
+            boolean told = true;
+            for (ClaudeShare s : ClaudeShare.values()) {
+                none &= !d.getBox(s).isSelected();
+                told &= s.getExplanation().length() > 60;
+            }
+            check("Vier Häkchen, keines vorbelegt, unter jedem steht, was es bedeutet", none && told && ClaudeShare.values().length == 4);
+            check("„Beispielzeilen“ geht erst mit „Struktur und Quelltext“", !d.getBox(ClaudeShare.SAMPLES).isEnabled());
+            d.set(ClaudeShare.STRUCTURE, true);
+            d.set(ClaudeShare.SAMPLES, true);
+            paint(d.getDialog(), "freigeben");
+            boolean both = d.getBox(ClaudeShare.SAMPLES).isEnabled();
+            d.set(ClaudeShare.STRUCTURE, false);
+            check("Ohne sie fällt es wieder weg", both && !d.getBox(ClaudeShare.SAMPLES).isSelected());
+            d.set(ClaudeShare.COCKPIT, true);
+            d.getSaveButton().doClick();
+            check("Speichern liefert die Häkchen", set(ClaudeShare.COCKPIT).equals(d.getResult()));
+
+            p.setSavePassword(false);
+            d = new ClaudeShareDialog(null, p, set());
+            check("Ohne gemerktes Passwort geht es nicht, und der Dialog sagt warum", d.getMessage().contains("„Passwort merken“") && !d.getSaveButton().isEnabled()
+                    && !d.getBox(ClaudeShare.STRUCTURE).isEnabled());
+            d = new ClaudeShareDialog(null, p, set(ClaudeShare.STRUCTURE));
+            check("Zurücknehmen geht trotzdem", d.getSaveButton().isEnabled());
+            check("SYSTEM: gesperrt mit Grund", new ClaudeShareDialog(null, profile("Wartung", "system"), set()).getMessage().contains("lassen sich nicht freigeben"));
+            d = new ClaudeShareDialog(null, profile("Monitor", "oradev_mon"), set(ClaudeShare.COCKPIT));
+            String quiet = d.getMessage().trim();
+            d.set(ClaudeShare.STRUCTURE, true);
+            check("ORADEV_MON: Warnung bei der Struktur, denn der Benutzer darf alle Tabellen lesen", quiet.isEmpty() && d.getMessage().contains("darf alle Tabellen lesen"));
+        });
+
+        File data = new File(tmp, "anbindung");
+        data.mkdirs();
+        ConnectionProfile a = profile("Hafen", "hafen");
+        ConnectionProfile b = profile("Werft", "werft");
+        ClaudeShares s = new ClaudeShares(new File(data, ClaudeShares.FILE));
+        s.set(b, set(ClaudeShare.STRUCTURE, ClaudeShare.COCKPIT));
+        File log = new File(data, "protokoll");
+        log.mkdirs();
+        Files.write(new File(log, "mcp-2026-11.log").toPath(), "2026-11-30 23:59:00\tschemata\tWerft\tok\t12 ms\t100 Zeichen\n".getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(log, "mcp-2026-12.log").toPath(), ("2026-12-01 08:00:00\tobjekt\tWerft\tok\t80 ms\t2100 Zeichen\nabgerissen\n"
+                + "2026-12-28 09:00:00\tplan\tWerft\tFehler\t5 ms\t60 Zeichen\n").getBytes(StandardCharsets.UTF_8));
+        File exe = new File(tmp, "exe/OracleDeveloperMCP/OracleDeveloperMCP.exe");
+        ui(() -> {
+            ClaudeLinkDialog d = new ClaudeLinkDialog(null, Arrays.asList(a, b), s, log, exe);
+            paint(d.getDialog(), "anbindung");
+            check("Claude-Anbindung: nur Freigegebenes, mit Häkchen", d.getReleased().getRowCount() == 1 && "Werft".equals(d.getReleased().getValueAt(0, 0))
+                    && "Struktur, Cockpit".equals(d.getReleased().getValueAt(0, 2)));
+            check("Der fertige Eintrag zum Kopieren", exe.getPath().equals(Json.text(Json.parse("{" + d.getEntry() + "}"), OracleDeveloperMcp.NAME, "command")));
+            check("Die letzten Aufrufe, neueste zuerst, über den Monat hinaus, ohne kaputte Zeilen", d.getCalls().getRowCount() == 3
+                    && "plan".equals(d.getCalls().getValueAt(0, 1)) && "schemata".equals(d.getCalls().getValueAt(2, 1)));
+            d = new ClaudeLinkDialog(null, Arrays.asList(a), s, new File(tmp, "nirgends"), null);
+            check("Ohne Freigabe, Aufrufe und Server steht da, was zu tun ist", d.getHints().get(0).contains("Rechtsklick") && d.getHints().get(1).equals("Noch keine.")
+                    && d.getEntry().contains("Ant-Ziel „mcp“"));
+        });
+    }
+
+    private static String labels(JPopupMenu m) {
+        StringBuilder sb = new StringBuilder();
+        for (java.awt.Component c : m.getComponents()) {
+            sb.append(c instanceof JMenuItem ? ((JMenuItem) c).getText() + "|" : "");
+        }
+        return sb.toString();
+    }
+
+    private static void window(File tmp) throws Exception {
+        System.out.println("Hauptfenster");
+        FakeDb db = new FakeDb();
+        ConnectionManager manager = new ConnectionManager((url, props) -> db.connection());
+        ProfileStore store = new ProfileStore(new File(tmp, "mw39.properties"));
+        ConnectionProfile p = profile("Hafen", "hafen");
+        store.save(p);
+        File file = new File(AppPaths.existingDir(), ClaudeShares.FILE);
+        MainWindow[] w = new MainWindow[1];
+        ui(() -> {
+            w[0] = new MainWindow(new Settings(new File(tmp, "mw39-set.properties")), store, new MemoryPasswordVault(), manager);
+            check("Befehl „Claude-Anbindung …“ im Menü Verbindung, ohne Tastenkonflikt", w[0].getBefehle().finde("conn.claude") != null
+                    && w[0].getBefehle().tastenFehler().isEmpty());
+            ConnectionsView v = w[0].getConnectionsView();
+            check("Kontextmenü „Für Claude freigeben …“, auch ohne offene Verbindung", labels(v.popupFor(v.nodeAt(p.getId()))).contains(ConnectionsView.SHARE_WITH_CLAUDE + "|"));
+            check("Nicht freigegeben: Im Baum steht nur die Anmeldung", v.caption(p).equals("HAFEN@PDBORCL"));
+            w[0].setShareAsker(d -> null);
+            w[0].shareWithClaude(p);
+            boolean untouched = !file.exists();
+            w[0].setShareAsker(d -> set(ClaudeShare.STRUCTURE));
+            w[0].shareWithClaude(p);
+            check("Abbrechen ändert nichts, Speichern schreibt in eine eigene Datei", untouched && read(file).contains(p.getId() + "=STRUCTURE")
+                    && !read(new File(tmp, "mw39.properties")).contains("STRUCTURE"));
+            check("Danach steht die Freigabe im Baum", v.caption(p).equals("HAFEN@PDBORCL · Claude: Struktur"));
+            w[0].getUserHost().removeConnection(p);
+            check("Mit der Verbindung verschwindet die Freigabe", !read(file).contains(p.getId()));
+            w[0].shutdown();
+        });
     }
 
     // ------------------------------------------------------------------ Sitzungen des Servers
@@ -589,6 +693,7 @@ public final class Phase39SmokeTest {
     private static final class Bench {
         final File data;
         final ProfileStore store;
+        final ClaudeShares shares;
         final MemoryPasswordVault vault = new MemoryPasswordVault();
         final FakeCatalogDb db;
         final McpSessions sessions;
@@ -598,8 +703,10 @@ public final class Phase39SmokeTest {
             this.data = data;
             this.db = db;
             store = new ProfileStore(new File(data, "connections.properties"));
+            shares = new ClaudeShares(new File(data, ClaudeShares.FILE));
             for (ConnectionProfile p : profiles) {
                 store.save(p);
+                shares.set(p, WANTED.get(p.getId()));
                 vault.store(p.getId(), PASSWORD.toCharArray());
             }
             sessions = new McpSessions(data, vault, db::open);
@@ -620,13 +727,13 @@ public final class Phase39SmokeTest {
 
     private static void sessions(File tmp) throws Exception {
         System.out.println("Sitzungen des Servers");
-        ConnectionProfile harbour = profile("Hafen", "hafen", ClaudeAccess.STRUCTURE);
-        ConnectionProfile secret = profile("Tresorraum", "geheimrat", ClaudeAccess.OFF);
-        ConnectionProfile yard = profile("Werft", "werft", ClaudeAccess.DATA);
+        ConnectionProfile harbour = profile("Hafen", "hafen", ClaudeShare.STRUCTURE);
+        ConnectionProfile secret = profile("Tresorraum", "geheimrat");
+        ConnectionProfile yard = profile("Werft", "werft", ClaudeShare.STRUCTURE, ClaudeShare.COCKPIT);
         Bench b = new Bench(new File(tmp, "s1"), FakeCatalogDb.harbour(), harbour, secret, yard);
 
         String s = text(b.ask(new ConnectionsTool(b.sessions), "{}"));
-        check("„verbindungen“ nennt die freigegebenen mit Stufe", s.contains("| Hafen | HAFEN@PDBORCL | Struktur |") && s.contains("| Werft | WERFT@PDBORCL | Struktur und Daten |"));
+        check("„verbindungen“ nennt die freigegebenen mit ihren Häkchen", s.contains("| Hafen | HAFEN@PDBORCL | Struktur |") && s.contains("| Werft | WERFT@PDBORCL | Struktur, Cockpit |"));
         check("Von anderen erfährt Claude nichts, geöffnet wird nichts", !s.contains("Tresorraum") && !s.contains("GEHEIMRAT") && b.db.logins.isEmpty());
 
         Object o = b.ask(new ObjectsTool(b.sessions), "{\"verbindung\":\"Tresorraum\"}");
@@ -645,9 +752,7 @@ public final class Phase39SmokeTest {
         b.objects("{\"verbindung\":\"HAFEN@PDBORCL\"}");
         check("Der zweite Aufruf nimmt dieselbe Sitzung, auch über die Anmeldung", b.db.logins.size() == 1 && b.db.openConnections == 1);
 
-        ConnectionProfile off = harbour.copy();
-        off.setClaudeAccess(ClaudeAccess.OFF);
-        b.store.save(off);
+        b.shares.set(harbour, Collections.<ClaudeShare>emptySet());
         s = b.objects("{\"verbindung\":\"Hafen\"}");
         check("Zurückgenommen: gilt sofort, die Sitzung ist zu", s.contains("nicht freigegeben") && b.db.openConnections == 0);
         check("Bleibt eine übrig, gilt sie ohne Angabe", b.objects("{}").startsWith("# ") && b.db.logins.size() == 2);
@@ -701,11 +806,244 @@ public final class Phase39SmokeTest {
                 && answers.contains("# Schema HAFEN") && b.db.logins.size() == 1);
     }
 
+    // ------------------------------------------------------------------ Teile
+
+    private static void pages() throws Exception {
+        System.out.println("Lange Antworten");
+        java.lang.reflect.Method split = Class.forName("com.dan.oradev.mcp.McpPages").getDeclaredMethod("split", String.class, int.class);
+        split.setAccessible(true);
+        StringBuilder sb = new StringBuilder("# Titel\n\nVorweg.\n\n");
+        for (int i = 1; i <= 6; i++) {
+            sb.append("## Abschnitt ").append(i).append("\n\n").append("Text ".repeat(30)).append("\n\n");
+        }
+        sb.append("## Tabelle\n\n| Nr | Wert |\n|---:|---|\n");
+        for (int i = 1; i <= 60; i++) {
+            sb.append("| ").append(i).append(" | Zeile ").append(i).append(" |\n");
+        }
+        sb.append("\n## Code\n\n```sql\n");
+        for (int i = 1; i <= 60; i++) {
+            sb.append("# kein Titel ").append(i).append(";\n");
+        }
+        sb.append("```\n\n## Schluss\n\nEnde.");
+        @SuppressWarnings("unchecked")
+        List<String> l = (List<String>) split.invoke(null, sb.toString(), 500);
+        boolean size = true;
+        boolean fences = true;
+        boolean tables = true;
+        StringBuilder all = new StringBuilder();
+        for (String t : l) {
+            size &= t.length() <= 560;
+            fences &= t.split("```", -1).length % 2 == 1;
+            tables &= !t.startsWith("| ") || t.startsWith("| Nr | Wert |\n|---:|---|\n");
+            all.append(t).append('\n');
+        }
+        boolean complete = true;
+        for (int i = 1; i <= 60; i++) {
+            complete &= all.toString().contains("| " + i + " | Zeile " + i + " |") && all.toString().split("# kein Titel " + i + ";", -1).length == 2;
+        }
+        check("Kein Teil zu groß, nichts fehlt, nichts doppelt: " + l.size() + " Teile", size && complete && all.toString().contains("Ende."));
+        check("Geteilt wird vor Überschriften; Code-Zäune sind je Teil geschlossen, Tabellen haben wieder ihren Kopf", fences && tables && l.get(1).startsWith("## Abschnitt"));
+        check("Was passt, bleibt ganz", ((List<?>) split.invoke(null, "kurz", 500)).size() == 1);
+    }
+
+    // ------------------------------------------------------------------ schemata
+
+    private static void schemas(File tmp) throws Exception {
+        System.out.println("Werkzeug „schemata“");
+        Bench b = new Bench(new File(tmp, "c1"), FakeCatalogDb.harbour(), profile("Hafen", "hafen", ClaudeShare.STRUCTURE));
+        b.db.rule("all_users u", "Schema,Hinweis,Tabellen,Views,Programme,Ungültig", new String[] {"HAFEN", "angemeldet", "2", "1", "3", "1"},
+                new String[] {"WERFT", null, "7", "0", "0", null});
+        String s = text(b.ask(new SchemasTool(b.sessions), "{}"));
+        check("Schemata mit Umfang, das eigene gekennzeichnet", s.contains("| HAFEN | angemeldet | 2 | 1 | 3 | 1 |") && s.contains("| WERFT |  | 7 | 0 | 0 |  |"));
+        check("Oracles eigene bleiben draußen", b.db.log.toString().contains("oracle_maintained = 'N'"));
+    }
+
+    // ------------------------------------------------------------------ schema_info
+
+    private static void schemaInfo(File tmp) throws Exception {
+        System.out.println("Werkzeug „schema_info“");
+        ConnectionProfile p = profile("Demo", "demo", ClaudeShare.STRUCTURE);
+        Bench b = new Bench(new File(tmp, "i1"), FakeCatalogDb.demo(), p);
+        McpTool tool = new SchemaInfoTool(b.sessions);
+        String s = text(b.ask(tool, "{}"));
+        check("Ohne Kapitel: Steckbrief, Hinweise und Inhaltsverzeichnis mit Größen", s.startsWith("# DEMO\n") && s.contains("## " + InfoComposer.CH_BRIEF)
+                && s.contains("### " + InfoComposer.HINTS) && s.contains("## Kapitel") && s.matches("(?s).*\\| tabellen \\| 5 Tabellen \\| \\d{3,} \\|.*")
+                && !s.contains("## " + InfoComposer.CH_TABLES));
+        check("Beispielzeilen sind nicht freigegeben: Das steht im Verzeichnis, gelesen wird keine", s.contains("| beispielzeilen | 10 Beispielzeilen | nicht freigegeben |")
+                && !b.db.info.executed.toString().contains("CI:sample"));
+        int reads = b.db.info.executed.size();
+        InfoReader.Data d = InfoReader.read(new FakeInfoSource(), new InfoOptions("DEMO", true), null, null);
+        String whole = InfoMarkdown.render(InfoComposer.compose(d, new InfoOptions("DEMO", true).setProfileName("Demo"), -1));
+        boolean same = true;
+        for (String[] k : new String[][] {{"umgebung", InfoComposer.CH_ENV}, {"rechte", InfoComposer.CH_RIGHTS}, {"objekte", InfoComposer.CH_OBJECTS},
+                {"tabellen", InfoComposer.CH_TABLES}, {"beziehungen", InfoComposer.CH_RELATIONS}, {"code", InfoComposer.CH_CODE}, {"spatial", InfoComposer.CH_SPATIAL},
+                {"text", InfoComposer.CH_TEXT}, {"ddl", InfoComposer.CH_DDL}}) {
+            String c = text(b.ask(tool, "{\"kapitel\":\"" + k[0] + "\"}"));
+            same &= c.contains("## " + k[1]) && whole.contains(c.substring(c.indexOf("## " + k[1])));
+        }
+        check("Jedes Kapitel wörtlich wie in der Claude-Info", same);
+        check("Das zweite Kapitel kommt aus dem Speicher", b.db.info.executed.size() == reads);
+        b.ask(tool, "{\"kapitel\":\"tabellen\",\"neu_lesen\":true}");
+        check("„neu_lesen“ liest neu", b.db.info.executed.size() == 2 * reads);
+        Object o = b.ask(tool, "{\"kapitel\":\"beispielzeilen\"}");
+        check("Beispielzeilen ohne Häkchen: abgelehnt", isError(o) && text(o).contains("keine Beispielzeilen freigegeben") && !b.db.info.executed.toString().contains("CI:sample"));
+        b.shares.set(p, set(ClaudeShare.STRUCTURE, ClaudeShare.SAMPLES));
+        check("Mit Häkchen: erst beim Abruf gelesen", text(b.ask(tool, "{}")).contains("wird erst beim Abruf gelesen") && !b.db.info.executed.toString().contains("CI:sample"));
+        s = text(b.ask(tool, "{\"kapitel\":\"beispielzeilen\"}"));
+        check("Und dann mit den Werten", s.contains("Niendorf") && s.contains("## " + InfoComposer.CH_SAMPLES));
+        b.shares.set(p, set(ClaudeShare.STRUCTURE));
+        check("Häkchen zurückgenommen: Auch die gemerkten gibt es nicht mehr", isError(b.ask(tool, "{\"kapitel\":\"beispielzeilen\"}")));
+        check("„teil“ über das Ende hinaus sagt, wie viele es gibt", text(b.ask(tool, "{\"kapitel\":\"rechte\",\"teil\":9}")).contains("nur einen Teil"));
+        boolean harmless = true;
+        for (String sql : b.db.log) {
+            String q = sql.replaceAll("/\\*.*?\\*/", "").trim();
+            harmless &= q.equals("ROLLBACK") || q.startsWith("SELECT") || q.startsWith("WITH") || q.equals("SET TRANSACTION READ ONLY") || q.contains("DBMS_METADATA");
+        }
+        check("In allen Aufrufen nur SELECT, Rollback und DBMS_METADATA", harmless);
+        check("Kein Schnappschuss, kein Ordner in den Daten des Programms", !new File(b.data, "claudeinfo").exists() && !new File(AppPaths.existingDir(), "claudeinfo").exists());
+
+        b = new Bench(new File(tmp, "i2"), FakeCatalogDb.demo(), profile("Demo", "demo", ClaudeShare.STRUCTURE));
+        b.db.strict = true;
+        s = text(b.ask(new SchemaInfoTool(b.sessions), "{\"kapitel\":\"ddl\"}"));
+        List<String> log = b.db.log;
+        check("Lehnt Oracle DBMS_METADATA in der Nur-Lese-Transaktion ab, läuft es ohne sie, danach gilt sie wieder", s.contains("CREATE TABLE") && !s.contains("ORA-01456")
+                && log.lastIndexOf("SET TRANSACTION READ ONLY") > log.indexOf("SET TRANSACTION READ ONLY") && log.get(log.size() - 1).equals("ROLLBACK"));
+        b.db.info.on("CI:objcount");
+        o = b.ask(new SchemaInfoTool(b.sessions), "{\"schema\":\"leer\"}");
+        check("Leeres oder unbekanntes Schema: Fehler mit den möglichen Gründen", isError(o) && text(o).contains("In „LEER“ ist nichts zu sehen"));
+        b.db.info.cancelAt = "CI:columns";
+        b.db.info.on("CI:objcount", new String[] {"TABLE", "4", "0"});
+        s = text(b.ask(new SchemaInfoTool(b.sessions), "{\"neu_lesen\":true}"));
+        check("Eine Abfrage läuft in die Zeitgrenze: Sie fehlt, der Rest kommt", s.contains("## " + InfoComposer.CH_BRIEF) && s.contains("ausgelassen"));
+
+        FakeInfoSource leaky = new FakeInfoSource();
+        List<String[]> src = leaky.rowsOf("CI:source");
+        src.add(new String[] {"TRIGGER", "HAFEN_BI", "1", "TRIGGER hafen_bi BEFORE INSERT ON hafen BEGIN melde(p_password => 'Anker99'); END;"});
+        leaky.on("CI:source", src.toArray(new String[0][]));
+        d = InfoReader.read(leaky, new InfoOptions("DEMO", true), null, null);
+        s = InfoMarkdown.render(InfoComposer.compose(d, new InfoOptions("DEMO", true), -1));
+        check("Passwörter in Triggern sind auch in der Claude-Info selbst maskiert", !s.contains("Anker99") && s.contains("p_password => '***'"));
+    }
+
+    // ------------------------------------------------------------------ aenderungen
+
+    private static void changes(File tmp) throws Exception {
+        System.out.println("Werkzeug „aenderungen“");
+        ConnectionProfile p = profile("Demo", "demo", ClaudeShare.STRUCTURE);
+        Bench b = new Bench(new File(tmp, "d1"), FakeCatalogDb.demo(), p);
+        McpTool tool = new ChangesTool(b.sessions);
+        Object o = b.ask(tool, "{}");
+        check("Ohne frühere Claude-Info sagt es, wie eine entsteht, und liest nichts", isError(o) && text(o).contains("„Claude-Info …“") && b.db.info.executed.isEmpty()
+                && !new File(b.data, "claudeinfo").exists());
+        InfoOptions opt = new InfoOptions("DEMO", true).setCreatedAt(1797000000000L);
+        InfoReader.Data d = InfoReader.read(new FakeInfoSource(), opt, null, null);
+        File dir = InfoSnapshot.dirIn(b.data, p.getId(), "DEMO");
+        dir.mkdirs();
+        InfoSnapshot.of(d, opt, "Claude-Info DEMO.md").save(dir);
+        String s = text(b.ask(tool, "{}"));
+        check("Nichts geändert steht so da, mit Datum und Datei der Claude-Info", s.contains("keine Änderungen") && s.contains("„Claude-Info DEMO.md“"));
+        List<String[]> cols = b.db.info.rowsOf("CI:columns");
+        String[] extra = cols.get(0).clone();
+        extra[2] = "LIEGEPLAETZE";
+        cols.add(extra);
+        b.db.info.on("CI:columns", cols.toArray(new String[0][]));
+        s = text(b.ask(tool, "{\"neu_lesen\":true}"));
+        check("Eine neue Spalte steht in der Liste", s.contains("| neu | Spalte |") && s.contains("LIEGEPLAETZE"));
+        check("Kein neuer Schnappschuss: Der Vergleichspunkt der Claude-Info bleibt", dir.list().length == 1);
+    }
+
+    // ------------------------------------------------------------------ plan
+
+    private static void plan(File tmp) throws Exception {
+        System.out.println("Werkzeug „plan“");
+        Bench b = new Bench(new File(tmp, "p1"), FakeCatalogDb.harbour(), profile("Hafen", "hafen", ClaudeShare.STRUCTURE));
+        McpTool tool = new PlanTool(b.sessions);
+        boolean refused = true;
+        for (String sql : new String[] {"DROP TABLE schiff", "BEGIN NULL; END;", "SELECT 1 FROM dual; DELETE FROM schiff", "SELECT 1 FROM dual;\nDROP TABLE schiff;",
+                "EXPLAIN PLAN FOR SELECT 1 FROM dual", "CALL leeren()", "ALTER SESSION SET CURRENT_SCHEMA = sys", "COMMIT", "SET ROLE dba", "@skript.sql",
+                "WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual", "CREATE TABLE x AS SELECT * FROM schiff", "LOCK TABLE schiff IN EXCLUSIVE MODE",
+                "-- nur Kommentar", "GRANT DBA TO hafen", "TRUNCATE TABLE schiff", "DECLARE x NUMBER; BEGIN NULL; END;"}) {
+            Object o = b.ask(tool, "{\"sql\":" + JsonWriter.write(sql) + "}");
+            if (!isError(o)) {
+                System.out.println("    angenommen: " + sql);
+            }
+            refused &= isError(o);
+        }
+        check("DDL, PL/SQL, zwei Anweisungen und alles andere lehnt es ab, ohne die Datenbank zu fragen", refused && b.db.logins.isEmpty());
+
+        b.db.rule("DBMS_XPLAN.DISPLAY", "PLAN_TABLE_OUTPUT", new String[] {"Plan hash value: 4711"}, new String[] {"| 1 | TABLE ACCESS FULL| SCHIFF |"});
+        b.db.rule("FROM plan_table WHERE|cardinality", "A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,Q,R,S",
+                new String[] {"0", null, "SELECT STATEMENT", null, null, null, null, "900", "250000", "1", null, null, "1", null, null, null, null, null, "1"},
+                new String[] {"1", "0", "TABLE ACCESS", "FULL", "HAFEN", "SCHIFF", "S", "900", "250000", "1", null, null, "1", null, null, null, null, null, "1"});
+        String s = text(b.ask(tool, "{\"sql\":\" -- Liste\\n select * from schiff s where name like :n;\"}"));
+        check("Plan als Text, dazu Kosten und Hinweise mit Schritt und Tabelle", s.contains("Plan hash value: 4711") && s.contains("2 Schritte, Kosten 900")
+                && s.contains("- Schritt 1, TABLE ACCESS FULL SCHIFF: Vollständiger Tabellendurchlauf"));
+        check("Es sagt, dass nichts lief und was Bindevariablen bedeuten", s.contains("nicht ausgeführt") && s.contains("Bindevariablen"));
+        List<String> log = b.db.log;
+        String explain = "";
+        boolean only = true;
+        for (String q : log.subList(log.indexOf("ROLLBACK"), log.size())) {
+            explain = q.startsWith("EXPLAIN PLAN") ? q : explain;
+            only &= q.equals("ROLLBACK") || q.startsWith("EXPLAIN PLAN SET STATEMENT_ID = 'ORADEV_") || q.contains("DBMS_XPLAN.DISPLAY") || q.contains("FROM plan_table WHERE statement_id = 'ORADEV_");
+        }
+        check("Zur Datenbank geht nur EXPLAIN PLAN, das Lesen des Plans und am Ende ein Rollback", only && explain.endsWith("FOR select * from schiff s where name like :n")
+                && log.get(log.size() - 1).equals("ROLLBACK"));
+        b.db.error("EXPLAIN PLAN", 942, "ORA-00942: table or view does not exist");
+        Object o = b.ask(tool, "{\"sql\":\"merge into boot b using schiff s on (1=1) when matched then update set b.x = 1\"}");
+        check("Oracles Fehler kommt durch, auch MERGE ist erlaubt", isError(o) && text(o).contains("ORA-00942"));
+        b.db.error("EXPLAIN PLAN", 1039, "ORA-01039: insufficient privileges on underlying objects of the view");
+        check("ORA-01039 mit Erklärung", text(b.ask(tool, "{\"sql\":\"select * from user_tables\"}")).contains("SELECT ANY DICTIONARY"));
+    }
+
+    // ------------------------------------------------------------------ cockpit
+
+    private static void cockpit(File tmp) throws Exception {
+        System.out.println("Werkzeug „cockpit“");
+        ConnectionProfile harbour = profile("Hafen", "hafen", ClaudeShare.STRUCTURE);
+        ConnectionProfile monitor = profile("Monitor", "oradev_mon", ClaudeShare.COCKPIT);
+        Bench b = new Bench(new File(tmp, "k1"), FakeCatalogDb.harbour(), harbour, monitor);
+        McpTool tool = new CockpitTool(b.sessions);
+        b.db.rule("dba_tablespaces t LEFT JOIN", "A,B,C,D,E,F,G,H,I", new String[] {"USERS", "PERMANENT", "900", "1000", ".5", "950", "1", "50", new File(tmp, "users01.dbf").getPath()});
+        String s = text(b.ask(tool, "{\"abschnitt\":\"Speicher\"}"));
+        check("Ohne Angabe gilt die einzige mit Häkchen „Cockpit“", s.contains("Über „Monitor“") && b.db.logins.size() == 1);
+        check("Speicher mit Laufwerk, Zahlen mit führender Null", s.contains("| USERS | PERMANENT | 900 | 1000 | 0.5 |") && s.contains("Laufwerk ") && s.contains("frei, die Dateien dürfen darauf noch 50 MB wachsen"));
+        Object o = b.ask(tool, "{\"abschnitt\":\"Speicher\",\"verbindung\":\"Hafen\"}");
+        check("Ohne das Häkchen lehnt es ab und nennt, was freigegeben ist", isError(o) && text(o).contains("„Cockpit“ nicht freigegeben, nur: Struktur"));
+        o = b.ask(new ObjectsTool(b.sessions), "{\"verbindung\":\"Monitor\"}");
+        check("Umgekehrt gibt das Cockpit keine Struktur frei", isError(o) && text(o).contains("„Struktur und Quelltext“ nicht freigegeben, nur: Cockpit") && b.db.logins.size() == 1);
+
+        b.db.error("v$session s WHERE", 942, "ORA-00942: table or view does not exist");
+        b.db.rule("SYS_CONTEXT('USERENV', 'SID')", "A,B,C,D", new String[] {"77", null, "ORADEV_MON", "ACTIVE"});
+        s = text(b.ask(tool, "{\"abschnitt\":\"Sitzungen\"}"));
+        check("Ohne DBA-Rechte die eigene Sicht, und es steht dabei", s.contains("Ohne DBA-Rechte: nur die eigene Sitzung.") && s.contains("| 77 | ORADEV_MON |"));
+        b.db.error("w.blocking_session IS NOT NULL", 1031, "ORA-01031: insufficient privileges");
+        check("Gibt es keinen Ersatz, sagt es, welches Recht fehlt", text(b.ask(tool, "{\"abschnitt\":\"Sperren\"}")).contains("Nicht zu sehen: braucht Leserecht auf V$SESSION."));
+        b.db.rule("v$sqlarea", "A,B,C,D,E,F,G,H,I,J,K", new String[] {"abc", "HAFEN", "1", "2", "1", "2", "3", "4", "5", "2026-12-28 09:00:00", "ALTER USER hafen IDENTIFIED BY Anker99"});
+        s = text(b.ask(tool, "{\"abschnitt\":\"Teure Anweisungen\"}"));
+        check("Passwörter in teuren Anweisungen sind maskiert", s.contains("IDENTIFIED BY ***") && !s.contains("Anker99"));
+        b.db.error("dba_objects", 600, "ORA-00600: internal error code");
+        o = b.ask(tool, "{\"abschnitt\":\"Ungültige Objekte\"}");
+        check("Ein anderer Fehler ist ein Fehler", isError(o) && text(o).contains("ORA-00600"));
+        check("Leer heißt: keine Einträge", text(b.ask(tool, "{\"abschnitt\":\"Größte Objekte\"}")).endsWith("Keine Einträge."));
+        check("Alle acht Abschnitte stehen zur Wahl", text(b.ask(tool, "{\"abschnitt\":\"Wetter\"}")).split(", ").length == CockpitSection.all().size());
+
+        String[][] many = new String[1200][];
+        for (int i = 0; i < many.length; i++) {
+            many[i] = new String[] {"HAFEN", "PACKAGE BODY", "OBJEKT_" + i + "_MIT_EINEM_LANGEN_NAMEN", "2026-12-28 09:00:00"};
+        }
+        b.db.rule("dba_objects", "A,B,C,D", many);
+        s = text(b.ask(tool, "{\"abschnitt\":\"Ungültige Objekte\"}"));
+        int from = b.db.log.size();
+        String second = text(b.ask(tool, "{\"abschnitt\":\"Ungültige Objekte\",\"teil\":2}"));
+        check("Sehr lange Listen kommen in Teilen, Teil 2 aus demselben Stand", s.startsWith("Teil 1 von 2; weiter mit „teil“: 2.") && second.startsWith("Teil 2 von 2.")
+                && second.contains("OBJEKT_1199_") && second.contains("| BESITZER | ART |") && !b.db.since(from).toString().contains("dba_objects"));
+    }
+
     // ------------------------------------------------------------------ objekte
 
     private static void objects(File tmp) throws Exception {
         System.out.println("Werkzeug „objekte“");
-        Bench b = new Bench(new File(tmp, "o1"), FakeCatalogDb.harbour(), profile("Hafen", "hafen", ClaudeAccess.STRUCTURE));
+        Bench b = new Bench(new File(tmp, "o1"), FakeCatalogDb.harbour(), profile("Hafen", "hafen", ClaudeShare.STRUCTURE));
         String s = b.objects("{}");
         check("Übersicht: Zahl je Art und die ungültigen mit erstem Fehler", s.contains("| PACKAGE BODY | 1 | 1 |") && s.contains("## Ungültig") && s.contains("PLS-00201"));
         s = b.objects("{\"suche\":\"schiff\"}");
@@ -739,7 +1077,7 @@ public final class Phase39SmokeTest {
 
     private static void object(File tmp) throws Exception {
         System.out.println("Werkzeug „objekt“");
-        Bench b = new Bench(new File(tmp, "e1"), FakeCatalogDb.harbour(), profile("Hafen", "hafen", ClaudeAccess.STRUCTURE));
+        Bench b = new Bench(new File(tmp, "e1"), FakeCatalogDb.harbour(), profile("Hafen", "hafen", ClaudeShare.STRUCTURE));
         String s = b.object("{\"name\":\"schiff\"}");
         check("Tabelle: Titel, Kommentar, Spalten, SRID", s.startsWith("# HAFEN.SCHIFF (Tabelle)") && s.contains("Kommentar: Alle Schiffe")
                 && s.contains("| 2 | NAME | VARCHAR2(80 CHAR) | nein | Taufname |") && s.contains("| LAGE | 8307 |"));
@@ -762,7 +1100,7 @@ public final class Phase39SmokeTest {
             outside += sql.contains("all_constraints") ? 1 : 0;
         }
         check("Die teure Abfrage über alle Schemata läuft einmal je Sitzung: " + outside, outside == 1);
-        b = new Bench(new File(tmp, "e2"), FakeCatalogDb.harbour(), profile("Hafen", "hafen", ClaudeAccess.STRUCTURE));
+        b = new Bench(new File(tmp, "e2"), FakeCatalogDb.harbour(), profile("Hafen", "hafen", ClaudeShare.STRUCTURE));
         b.db.error("all_constraints|c.owner <> 'HAFEN'", 1013, "ORA-01013: user requested cancel of current operation");
         String slow = b.object("{\"name\":\"schiff\"}");
         check("Läuft eine verzichtbare Abfrage in die Zeitgrenze, kommt der Rest trotzdem", slow.contains("Verweise aus anderen Schemata fehlen hier: dauerte zu lange")
@@ -842,8 +1180,15 @@ public final class Phase39SmokeTest {
         String[] l = s.split("\n");
         check("Eine Datei je Monat unter ~/.oracledeveloper/protokoll, eine Zeile je Aufruf", dir.getPath().replace('\\', '/').endsWith("daheim/.oracledeveloper/protokoll")
                 && l.length == 2 && files[0].getName().matches("mcp-\\d{4}-\\d\\d\\.log"));
-        check("Mit Werkzeug, Ausgang und Angaben, ohne Passwort und ohne Antwort", l[0].contains("\techo\tok\t") && l[l.length - 1].contains("\techo\tFehler\t")
-                && !s.contains("Hafen123") && s.contains("***") && !s.contains("Moin"));
+        check("Zeit, Werkzeug, Verbindung, Ausgang, Dauer, Größe; weder Angaben noch Antwort", l[0].matches("[-0-9]+ [:0-9]+\techo\t–\tok\t\\d+ ms\t\\d+ Zeichen")
+                && l[l.length - 1].contains("\techo\t–\tFehler\t") && !s.contains("Hafen123") && !s.contains("IDENTIFIED") && !s.contains("Moin"));
+        Bench b = new Bench(new File(tmp, "j1"), FakeCatalogDb.harbour(), profile("Hafen", "hafen", ClaudeShare.STRUCTURE));
+        server = new McpServer("test", "Test", "1", "", OracleDeveloperMcp.tools(b.sessions, new ScriptInbox(new File(tmp, "j1-eingang"))), new PrintStream(new ByteArrayOutputStream()));
+        server.setJournal(new McpJournal(dir));
+        server.serve(new ByteArrayInputStream((ask(1, "tools/call", "\"name\":\"objekt\",\"arguments\":{\"name\":\"schiff\"}," + META) + "\n").getBytes(StandardCharsets.UTF_8)), out);
+        String[] newest = McpJournal.last(dir, 1).get(0);
+        check("Die Verbindung steht auch dann da, wenn Claude keine nannte; das Objekt nicht", newest[1].equals("objekt") && newest[2].equals("Hafen")
+                && !String.join(" ", newest).toLowerCase().contains("schiff"));
         File blocked = new File(tmp, "belegt");
         Files.write(blocked.toPath(), new byte[] {1});
         server = new McpServer("test", "Test", "1", "", Arrays.<McpTool>asList(new Echo()), new PrintStream(new ByteArrayOutputStream()));

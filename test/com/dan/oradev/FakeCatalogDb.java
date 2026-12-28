@@ -1,5 +1,7 @@
 package com.dan.oradev;
 
+import com.dan.oradev.info.InfoSource;
+
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -51,6 +53,11 @@ final class FakeCatalogDb {
     final CountDownLatch cancelled = new CountDownLatch(1);
     boolean dead;
     int openConnections;
+    /** Beantwortet die Abfragen der Claude-Info (Marke {@code CI:…}); {@code null}: wie alle anderen. */
+    FakeInfoSource info;
+    /** Lehnt Blöcke von DBMS_METADATA in der Nur-Lese-Transaktion ab, wie es Oracle womöglich tut. */
+    boolean strict;
+    private boolean readOnly;
 
     /** Antwort auf Anweisungen, die alle diese Stücke enthalten ({@code |} trennt sie). */
     FakeCatalogDb rule(String parts, String columns, String[]... rows) {
@@ -85,7 +92,7 @@ final class FakeCatalogDb {
                     case "prepareStatement": return prepared((String) a[0]);
                     case "prepareCall": return statement(CallableStatement.class, (String) a[0]);
                     case "getMetaData": return proxy(DatabaseMetaData.class, (o2, m2, a2) -> m2.getName().contains("Major") ? 21 : fallback(m2));
-                    case "rollback": log.add("ROLLBACK"); return null;
+                    case "rollback": log.add("ROLLBACK"); readOnly = false; return null;
                     case "isValid": return !dead && !closed;
                     case "isClosed": return closed;
                     case "close":
@@ -114,6 +121,13 @@ final class FakeCatalogDb {
             }
             throw new SQLException("ORA-01013: user requested cancel of current operation", "72000", 1013);
         }
+        readOnly |= sql.equals("SET TRANSACTION READ ONLY");
+        if (info != null && InfoSource.tag(sql) != null) {
+            InfoSource.Rows r = info.query(sql);
+            int n = r.getColumns().isEmpty() ? r.isEmpty() ? 0 : r.getRows().get(0).length : r.getColumns().size();
+            String[] names = r.getColumns().isEmpty() ? new String[n] : r.getColumns().toArray(new String[0]);
+            return new Rule(null, names, r.getRows().toArray(new String[0][]), null);
+        }
         Rule hit = null;
         for (Rule r : rules) {
             boolean all = true;
@@ -129,8 +143,19 @@ final class FakeCatalogDb {
     }
 
     private <T> T statement(Class<T> type, String prepared) {
+        String[] clob = {null};
         return proxy(type, (o, m, a) -> {
+            if (prepared != null && info != null && m.getName().equals("execute")) {
+                log.add(prepared);
+                if (strict && readOnly) {
+                    throw new SQLException("ORA-01456: may not perform insert, delete, update operation inside a READ ONLY transaction", "72000", 1456);
+                }
+                clob[0] = info.callClob(prepared);
+                return false;
+            }
             switch (m.getName()) {
+                case "getClob": return clob[0] == null ? null : proxy(java.sql.Clob.class, (o2, m2, a2) ->
+                        m2.getName().equals("length") ? (Object) (long) clob[0].length() : m2.getName().equals("getSubString") ? clob[0] : fallback(m2));
                 case "executeQuery": return results((Rule) answer(a == null ? prepared : (String) a[0]));
                 case "execute": answer(a == null ? prepared : (String) a[0]); return false;
                 case "cancel": cancelled.countDown(); return null;
@@ -171,7 +196,7 @@ final class FakeCatalogDb {
         return proxy(ResultSet.class, (o, m, a) -> {
             switch (m.getName()) {
                 case "next": return ++at[0] < r.rows.length;
-                case "getString": return r.rows[at[0]][(Integer) a[0] - 1];
+                case "getString": return cell(r.rows[at[0]], (Integer) a[0] - 1);
                 case "getMetaData": return proxy(ResultSetMetaData.class, (o2, m2, a2) -> {
                     switch (m2.getName()) {
                         case "getColumnCount": return r.columns.length;
@@ -182,6 +207,10 @@ final class FakeCatalogDb {
                 default: return fallback(m);
             }
         });
+    }
+
+    private static String cell(String[] row, int c) {
+        return c < row.length ? row[c] : null;
     }
 
     private static <T> T proxy(Class<T> type, InvocationHandler h) {
@@ -241,6 +270,15 @@ final class FakeCatalogDb {
         db.rule("FROM user_errors e WHERE|'LOTSE'", "T,L,P,A,X", row("PACKAGE BODY", "3", "9", "ERROR", "PLS-00201: Bezeichner 'TIEFE' muss deklariert werden"));
         db.rule("GET_DDL|'SCHIFF'", "D", row("CREATE TABLE \"SCHIFF\" (\"ID\" NUMBER(10,0));"));
         db.rule("GET_DDL|'SCHIFF_SEQ'", "D", row("CREATE SEQUENCE \"SCHIFF_SEQ\" CACHE 20;"));
+        return db;
+    }
+
+    /** Das Schema DEMO der Claude-Info ({@link FakeInfoSource}). */
+    static FakeCatalogDb demo() {
+        FakeCatalogDb db = new FakeCatalogDb();
+        db.info = new FakeInfoSource();
+        db.rule("SELECT USER FROM dual", "U", row("DEMO"));
+        db.rule("SYS_CONTEXT('USERENV','CON_NAME')", "S,C,I", row("DEMO", "PDBORCL", "orcl"));
         return db;
     }
 

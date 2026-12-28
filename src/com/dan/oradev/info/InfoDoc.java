@@ -1,5 +1,7 @@
 package com.dan.oradev.info;
 
+import com.dan.oradev.sql.SecretMask;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -8,6 +10,9 @@ import java.util.List;
  * Die Claude-Info unabhängig vom Format: eine Folge von Bausteinen
  * (Überschriften, Absätze, Angaben, Listen, Tabellen, Code). {@link InfoMarkdown}
  * und {@link InfoPdf} schreiben sie; beide lassen nichts weg.
+ *
+ * <p>Passwörter in Quelltexten, Vorgabewerten und Kommentaren ersetzt schon der Aufbau ({@link SecretMask}): Die Claude-Info ist dafür
+ * da, den Rechner zu verlassen.</p>
  */
 public final class InfoDoc {
 
@@ -145,7 +150,7 @@ public final class InfoDoc {
 
     public InfoDoc para(String text, Tone tone) {
         if (text != null && !text.trim().isEmpty()) {
-            nodes.add(new Para(text, tone));
+            nodes.add(new Para(SecretMask.mask(text), tone));
         }
         return this;
     }
@@ -157,14 +162,18 @@ public final class InfoDoc {
 
     public InfoDoc facts(List<String[]> pairs) {
         if (!pairs.isEmpty()) {
-            nodes.add(new Facts(pairs));
+            nodes.add(new Facts(masked(pairs)));
         }
         return this;
     }
 
     public InfoDoc bullets(List<String> items, List<Tone> tones) {
         if (!items.isEmpty()) {
-            nodes.add(new Bullets(items, tones));
+            List<String> l = new ArrayList<String>();
+            for (String i : items) {
+                l.add(SecretMask.mask(i));
+            }
+            nodes.add(new Bullets(l, tones));
         }
         return this;
     }
@@ -174,15 +183,27 @@ public final class InfoDoc {
     }
 
     public InfoDoc table(List<String> head, List<String[]> rows, boolean[] numeric) {
-        nodes.add(new Table(head, rows, numeric));
+        nodes.add(new Table(head, masked(rows), numeric));
         return this;
     }
 
     public InfoDoc code(String language, String text) {
         if (text != null && !text.trim().isEmpty()) {
-            nodes.add(new Code(language, text));
+            nodes.add(new Code(language, SecretMask.mask(text)));
         }
         return this;
+    }
+
+    private static List<String[]> masked(List<String[]> rows) {
+        List<String[]> out = new ArrayList<String[]>(rows.size());
+        for (String[] r : rows) {
+            String[] m = new String[r.length];
+            for (int i = 0; i < m.length; i++) {
+                m[i] = SecretMask.mask(r[i]);
+            }
+            out.add(m);
+        }
+        return out;
     }
 
     // ------------------------------------------------------------------ Abfragen für Tests und Status

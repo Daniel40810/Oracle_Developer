@@ -472,11 +472,16 @@ public final class InfoSnapshot {
 
     /** Ordner der Schnappschüsse eines Profils und Schemas (wird angelegt). */
     public static File dir(String profileId, String schema) {
-        File d = new File(new File(new File(AppPaths.dataDir(), "claudeinfo"), safe(profileId)), safe(schema));
+        File d = dirIn(AppPaths.dataDir(), profileId, schema);
         if (!d.isDirectory()) {
             d.mkdirs();
         }
         return d;
+    }
+
+    /** Derselbe Ordner in einem bestimmten Datenverzeichnis, ohne ihn anzulegen; für den MCP-Server, der dort nur liest. */
+    public static File dirIn(File dataDir, String profileId, String schema) {
+        return new File(new File(new File(dataDir, "claudeinfo"), safe(profileId)), safe(schema));
     }
 
     private static String safe(String s) {
