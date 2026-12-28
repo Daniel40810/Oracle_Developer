@@ -112,6 +112,34 @@ public class PillBar extends JComponent {
         repaint();
     }
 
+    /**
+     * So viel vom Hinweis, wie in {@code room} Pixel passt: Erst fallen die hinteren Teile nach „ · “ weg, dann kürzt sich der
+     * erste. Das Wichtigste gehört deshalb nach vorn.
+     */
+    static String fitting(String info, FontMetrics fm, int room) {
+        String s = info;
+        while (fm.stringWidth(s) > room) {
+            int cut = s.lastIndexOf(" · ");
+            if (cut > 0) {
+                s = s.substring(0, cut);
+            } else {
+                int n = s.endsWith("…") ? s.length() - 2 : s.length() - 1;
+                if (n < 12) {
+                    return "";
+                }
+                s = s.substring(0, n).trim() + "…";
+            }
+        }
+        return s;
+    }
+
+    /** Was vom Hinweis bei dieser Breite zu sehen ist (für Tests). */
+    public String getShownInfo() {
+        FontMetrics fm = getFontMetrics(OraLook.font(FFontRole.CAPTION));
+        int[] last = bounds.isEmpty() ? new int[] {0, 2} : bounds.get(bounds.size() - 1);
+        return fitting(info, fm, getWidth() - 12 - (last[1] + 6) - 10);
+    }
+
     public String getInfo() { return info; }
     public boolean isInfoError() { return infoIsError; }
 
@@ -200,9 +228,10 @@ public class PillBar extends JComponent {
             }
             if (!info.isEmpty()) {
                 g2.setColor(infoIsError ? OraLook.error() : OraLook.muted());
-                int iw = fm.stringWidth(info);
-                if (w - 12 - iw > x + 10) {
-                    g2.drawString(info, w - 12 - iw, base);
+                // umbrochen steht der Hinweis neben der letzten Zeile
+                String shown = fitting(info, fm, w - 12 - x - 10);
+                if (!shown.isEmpty()) {
+                    g2.drawString(shown, w - 12 - fm.stringWidth(shown), top + base);
                 }
             }
         } finally {

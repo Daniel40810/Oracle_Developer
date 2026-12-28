@@ -50,12 +50,12 @@ Alt+9  DBA-Cockpit
 1:04  Danach ist wieder alles im grünen Bereich.
 1:07  Hier ist das Licht aus, das Konto ist gesperrt. Vor dem Entfernen siehst du, was alles daran hängt.
 1:14  Erst wenn du den Namen eintippst, lässt sich der Benutzer entfernen.
-1:21  Gute Sicht auf deine Benutzer! Alle elf Videos liegen im Projekt.
+1:21  Gute Sicht auf deine Benutzer! Weiter geht es mit dem Speicherplatz.
 
 == SIEHE AUCH ==
 E01 Rundgang
-E08 Berichte und Claude-Info
 E09 Plan-Graph und Cockpit
+E12 Tablespaces
 
 == NACHWEISE ==
 Bilder: Oracle_Developer, Stand Dezember 2026. Alle Benutzer, Passwörter, Fristen und Größen im Abschnitt „Benutzer“, in den

@@ -730,7 +730,14 @@ public final class Phase38SmokeTest {
         }
         ui(() -> {
             v[0].select(CockpitSection.Kind.STORAGE);
-            check("Ab 90 % warnt die Zeile: " + v[0].getPills().getInfo(), v[0].getPills().getInfo().contains("USERS ist zu 93 % voll") && v[0].getPills().isInfoError());
+            check("Ab 90 % warnt die Zeile, die Warnung vorn: " + v[0].getPills().getInfo(), v[0].getPills().getInfo().startsWith("USERS ist zu 93 % voll · 3 Zeilen") && v[0].getPills().isInfoError());
+            v[0].getPills().setSize(950, 32);
+            v[0].getPills().paint(new BufferedImage(950, 32, BufferedImage.TYPE_INT_RGB).createGraphics());
+            String shown = v[0].getPills().getShownInfo();
+            v[0].getPills().setSize(1500, 32);
+            v[0].getPills().paint(new BufferedImage(1500, 32, BufferedImage.TYPE_INT_RGB).createGraphics());
+            check("In einer schmalen Leiste bleibt die Warnung stehen, der Rest fällt weg: " + shown, shown.startsWith("USERS ist zu 93") && shown.length() < 40
+                    && v[0].getPills().getShownInfo().equals(v[0].getPills().getInfo()));
         });
         db.dba = false;
         ui(() -> v[0].refresh());

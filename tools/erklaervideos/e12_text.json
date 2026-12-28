@@ -1,0 +1,14 @@
+[
+ ["s00", "In einer Datenbank liegt alles in Speicherbereichen. Ist einer voll, passt nichts mehr hinein.", "In einer Datenbank liegt alles in Speicherbereichen. Ist einer voll, passt nichts mehr hinein."],
+ ["s10", "Das Cockpit zeigt jeden als Glas. Dieses hier ist zu vierundneunzig Prozent voll.", "Das Cockpit zeigt jeden als Glas. Dieses hier ist zu 94 Prozent voll."],
+ ["s11", "Vergrößern schafft Platz. Du wählst die neue Grenze und siehst, ob das Laufwerk sie hergibt.", "„Vergrößern“ schafft Platz. Du wählst die neue Grenze und siehst, ob das Laufwerk sie hergibt."],
+ ["s12", "Jetzt ist wieder Platz, und aus Rot wird Grün.", "Jetzt ist wieder Platz, und aus Rot wird Grün."],
+ ["s20", "Ein neues Projekt bekommt einen eigenen Speicherbereich. Fünf Schritte genügen.", "Ein neues Projekt bekommt einen eigenen Speicherbereich. Fünf Schritte genügen."],
+ ["s21", "Auch hier siehst du vorher, wie viel auf dem Laufwerk frei bleibt.", "Auch hier siehst du vorher, wie viel auf dem Laufwerk frei bleibt."],
+ ["s22", "Dann kreuzt du an, wer ihn benutzen darf und wie viel Platz jeder bekommt.", "Dann kreuzt du an, wer ihn benutzen darf und wie viel Platz jeder bekommt."],
+ ["s23", "Angelegt wird erst, wenn du alle Anweisungen gesehen hast.", "Angelegt wird erst, wenn du alle Anweisungen gesehen hast."],
+ ["s30", "Hier wurde viel gelöscht. Die Datei auf der Festplatte ist trotzdem so groß wie vorher.", "Hier wurde viel gelöscht. Die Datei auf der Festplatte ist trotzdem so groß wie vorher."],
+ ["s31", "Alles Blaugrüne ist belegt. Das schraffierte Ende bekommt die Festplatte zurück.", "Alles Blaugrüne ist belegt. Das schraffierte Ende bekommt die Festplatte zurück."],
+ ["s32", "Kürzen lässt sich eine Datei nur von hinten. Darum misst das Programm vorher noch einmal nach.", "Kürzen lässt sich eine Datei nur von hinten. Darum misst das Programm vorher noch einmal nach."],
+ ["s90", "Immer genug Platz im Laderaum! Alle zwölf Videos liegen im Projekt.", "Immer genug Platz im Laderaum! Alle zwölf Videos liegen im Projekt."]
+]

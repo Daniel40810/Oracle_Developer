@@ -1,0 +1,65 @@
+KENNUNG: E12
+TITEL: Tablespaces
+REIHE: Oracle_Developer - Erklärvideos
+STAFFEL: 3 - Vertiefen
+DATEI: e12_oracledev_tablespaces.mp4
+DATEI_OHNE_STIMME: e12_oracledev_tablespaces_ohne_stimme.mp4
+DAUER: 1:24
+DAUER_S: 83.9
+FORMAT: MP4, H.264 und AAC, 1920 x 1080, 30 Bilder/s
+SPRACHE: de
+STAND: Oracle_Developer, Dezember 2026
+ERSTELLT: 2026-12-28
+SCHLAGWORTE: Tablespace, Speicherplatz, Datendatei, CREATE TABLESPACE, ALTER DATABASE DATAFILE, AUTOEXTEND, MAXSIZE, RESIZE, Quota, Bigfile, Wizard, Laufwerk, Papierkorb, ORA-03297, DROP TABLESPACE, DBA-Cockpit
+
+== KURZBESCHREIBUNG ==
+Das Video findet im Cockpit einen Tablespace, der fast voll ist, und gibt ihm mehr Platz. Dann legt es mit dem Wizard einen
+neuen für ein Projekt an und kürzt eine Datendatei, in der viel gelöscht wurde. Das Laufwerk ist dabei immer im Blick.
+
+== KAPITEL ==
+0:00  Vorspann
+0:08  Ein volles Glas
+0:29  Neuer Speicherbereich
+0:56  Platz zurückgeben
+1:14  Kurz gemerkt
+
+== SCHRITTE ==
+1. Mit Alt+9 das Cockpit öffnen und „Speicher“ wählen. Rot heißt: zu mindestens 90 % voll. Die Kachel „Laufwerk“ zeigt, wie viel auf der Festplatte frei ist.
+2. Ein Glas anklicken und „Vergrößern …“ drücken. Bei „Künftig höchstens“ die neue Grenze wählen; das Glas darunter zeigt, was auf dem Laufwerk frei bleibt.
+3. Bei 8-KB-Blöcken fasst eine Datei höchstens 32 GB. Soll es mehr sein, legt das Programm weitere Dateien an.
+4. „Neuer Tablespace …“ öffnet den Wizard: Name, Art, Dateien, Benutzer, Anlegen.
+5. Bei den Benutzern festlegen, wer hineinschreiben darf, mit welcher Quota und wessen neue Tabellen hier landen. Vorhandene Tabellen ziehen nicht um.
+6. Die Anweisungen ansehen und „Anlegen“ drücken. „Wieder entfernen“ geht im selben Lauf, solange nichts darin liegt.
+7. Einen Tablespace anklicken und „Platz zurückgeben …“ drücken. Das Bild zeigt die Datei von vorn bis hinten; gekürzt wird bis zum letzten belegten Stück.
+8. Liegt Gelöschtes noch im Papierkorb, hält es die Datei fest. Der Dialog kann ihn auf Häkchen leeren; danach ist nichts davon zurückzuholen.
+9. „Entfernen …“ löscht einen Tablespace mit allem, was darin liegt, und zeigt es vorher. Der Knopf geht erst, wenn der Name eingetippt ist.
+
+== TASTEN ==
+Alt+9  DBA-Cockpit
+
+== GESPROCHENER TEXT ==
+0:01  In einer Datenbank liegt alles in Speicherbereichen. Ist einer voll, passt nichts mehr hinein.
+0:09  Das Cockpit zeigt jeden als Glas. Dieses hier ist zu 94 Prozent voll.
+0:16  „Vergrößern“ schafft Platz. Du wählst die neue Grenze und siehst, ob das Laufwerk sie hergibt.
+0:25  Jetzt ist wieder Platz, und aus Rot wird Grün.
+0:29  Ein neues Projekt bekommt einen eigenen Speicherbereich. Fünf Schritte genügen.
+0:35  Auch hier siehst du vorher, wie viel auf dem Laufwerk frei bleibt.
+0:40  Dann kreuzt du an, wer ihn benutzen darf und wie viel Platz jeder bekommt.
+0:46  Angelegt wird erst, wenn du alle Anweisungen gesehen hast.
+0:56  Hier wurde viel gelöscht. Die Datei auf der Festplatte ist trotzdem so groß wie vorher.
+1:00  Alles Blaugrüne ist belegt. Das schraffierte Ende bekommt die Festplatte zurück.
+1:05  Kürzen lässt sich eine Datei nur von hinten. Darum misst das Programm vorher noch einmal nach.
+1:16  Immer genug Platz im Laderaum! Alle zwölf Videos liegen im Projekt.
+
+== SIEHE AUCH ==
+E01 Rundgang
+E09 Plan-Graph und Cockpit
+E11 Benutzer verwalten
+
+== NACHWEISE ==
+Bilder: Oracle_Developer, Stand Dezember 2026. Alle Tablespaces, Benutzer, Größen und das Laufwerk sind erfunden; statt der
+Datenbank antwortet dort ein Stellvertreter. Die übrigen Zahlen im Cockpit sind ein Mitschnitt vom Lese-Benutzer ORADEV_MON
+(Oracle Database 21c).
+Musik: G. Verdi, La Traviata, „Amami, Alfredo“ (1853). Noten: Mutopia Project (Mutopia-2008/04/21-1401, Satz Alberto
+Corella), CC0 1.0; für diese Videos neu besetzt und mit FluidSynth und MuseScore_General eingespielt.
+Stimme: Piper, deutsche Stimme „Thorsten“ (CC0). Computerstimme.

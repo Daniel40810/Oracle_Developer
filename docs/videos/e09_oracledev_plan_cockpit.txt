@@ -30,7 +30,7 @@ Danach zeigt das DBA-Cockpit die Lage der ganzen Datenbank: Speicher, große Obj
 4. Die Bedingung ergänzen, hier WHERE k.id = m.kategorie_soll, und erneut ausführen.
 5. Für das Cockpit mit einem Benutzer verbinden, der die DBA-Sichten lesen darf, und Alt+9 drücken. Fehlen die Rechte, zeigt es nur die eigene Sicht.
 6. Zwischen den Abschnitten wechseln: Sitzungen, Sperren, Speicher, Größte Objekte, Ungültige Objekte, Teure Anweisungen, Oracle Text.
-7. Das Cockpit ändert nichts. Eingriffe legt es als Skript ins Worksheet, dort entscheidest du.
+7. Das Cockpit selbst ändert nichts. Eingriffe legt es als Skript ins Worksheet; für Benutzer und Tablespaces öffnet es Dialoge, die erst nach Bestätigung etwas tun.
 
 == TASTEN ==
 F10           Ausführungsplan
@@ -50,12 +50,13 @@ Strg+Eingabe  Anweisung ausführen
 0:53  Jedes Glas ist ein Speicherbereich. Das vollste steht links.
 0:58  Große Tabellen treiben als Eisberge vorbei: oben die Tabelle selbst, unter Wasser ihre Indizes.
 1:05  Und hier siehst du, welche Anweisungen am längsten gebraucht haben.
-1:11  Gute Sicht aus dem Cockpit! Das letzte Video handelt von Karten und Bildern.
+1:11  Gute Sicht aus dem Cockpit! Das nächste Video handelt von Karten und Bildern.
 
 == SIEHE AUCH ==
 E04 Das Worksheet
 E08 Berichte und Claude-Info
 E10 Raster und Vektor
+E12 Tablespaces
 
 == NACHWEISE ==
 Bilder: Oracle_Developer, Stand Dezember 2026; die Antworten der Datenbank sind ein Mitschnitt aus dem Schema CTX_DEMO,

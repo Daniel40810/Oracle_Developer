@@ -696,8 +696,9 @@ public final class CockpitView extends JPanel {
     private String storageInfo(Data d) {
         String[] full = fullest(d);
         int pc = CockpitSection.of(CockpitSection.Kind.STORAGE).column("BELEGT_PROZENT");
-        return d.rows.size() + (d.rows.size() == 1 ? " Zeile" : " Zeilen")
-                + (full == null ? "" : " · " + full[0] + " ist zu " + Math.round(num(full[pc])) + " % voll")
+        // die Warnung zuerst: Wird die Leiste eng, fällt hinten weg, was nicht passt
+        return (full == null ? "" : full[0] + " ist zu " + Math.round(num(full[pc])) + " % voll · ")
+                + d.rows.size() + (d.rows.size() == 1 ? " Zeile" : " Zeilen")
                 + (disk == null ? "" : " · " + disk.getName() + " hat " + Drive.size(disk.getFreeMb()) + " frei, die Dateien dürfen darauf noch " + Drive.size(diskGrowth) + " wachsen")
                 + " · Stand " + stamp;
     }

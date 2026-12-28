@@ -24,6 +24,7 @@ Baut die Videos in `docs/videos/`. Nichts davon gehört zum Programm; `build.xml
 | E09 Plan-Graph und Cockpit | `e09_oracledev_plan_cockpit` | 1:19 |
 | E10 Raster und Vektor | `e10_oracledev_raster_vektor` | 1:03 |
 | E11 Benutzer verwalten | `e11_oracledev_benutzer` | 1:29 |
+| E12 Tablespaces | `e12_oracledev_tablespaces` | 1:24 |
 
 `stand.py e02 12.5` malt ein einzelnes Bild. Einen Abschnitt neu: `bauen.py e02 NAME 4`, nur den Ton: `bauen.py e02 NAME ton`.
 Nur der Hinweis auf die nächste Folge ändert sich: `schluss.py e02 NAME ../../docs/videos` tauscht den Abspann und lässt das übrige Bild, wie es ist. Was die Drehbücher teilen, steht in `helfer.py`.
@@ -83,6 +84,12 @@ rechte Bereich von Anfang an breiter. Einiges ist nachgestellt oder gestellt; wa
   und `DROP USER` ändern den Bestand. Das Passwort im Bild würfelt das Programm bei jedem Dreh neu. Der Ordner der Zugangsdaten liegt beim
   Dreh im Heimordner der Aufnahme, im Bild steht `C:\Projekte\Oracle_Developer\zugangsdaten`. Die Leuchtfeuer drehen sich im Takt des
   Films. Die übrigen Zahlen im Cockpit kommen aus dem dritten Mitschnitt; der kennt den Abschnitt „Benutzer“ noch nicht.
+- **E12:** alle Tablespaces, ihre Dateien, die Benutzer und das Laufwerk. Auch hier antwortet ein Stellvertreter, `Speicher.java`;
+  `CREATE TABLESPACE` und `ALTER DATABASE DATAFILE` ändern seinen Bestand, und was eine Datei zurückgibt, ist auf dem Laufwerk frei.
+  Das erfundene Laufwerk schiebt `FilmE12` dem Programm unter, sonst stünde dort das der Aufnahme. Die Gläser füllen sich im Takt des Films.
+- **E09 neu drehen:** Der Abschnitt „Speicher“ fragt seit Phase 38 mehr ab, als der Mitschnitt enthält. `FilmE09` beantwortet ihn aus der
+  alten Aufzeichnung und lässt die neuen Spalten leer. Im Video vom Dezember 2026 ist nur der Abspann neu, das Bild davor zeigt den Stand
+  vor Phase 36.
 Mit `FILM_JAVA=-Dfilm.probe=true` wartet der Dreh nicht auf fehlende Kacheln, sondern schreibt nur ihre Liste.
 
 **Umgebung:** `einrichten.sh` holt alles Nötige unter Ubuntu: JDK 21, Xvfb (`-screen 0 3072x1728x24`, Oberfläche mit

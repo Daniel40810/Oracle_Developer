@@ -4,6 +4,10 @@ import java.awt.Component;
 import java.awt.Rectangle;
 import java.awt.event.KeyEvent;
 import java.io.File;
+import java.sql.Types;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -35,6 +39,26 @@ final class FilmE09 extends Regie {
     protected void einstellungen(Settings s) {
         s.putDouble("dock.rightzone", 0.40);
         s.putDouble("dock.bottom", 0.50);
+        monitor.ergaenze(sql -> sql.contains("dba_tablespace_usage_metrics") ? speicher() : null);
+    }
+
+    /** Seit Phase 38 fragt der Abschnitt „Speicher“ auch nach den Dateien; aufgezeichnet ist die Frage davor. Diese Spalten bleiben leer. */
+    private Map<String, Object> speicher() {
+        Map<String, Object> alt = monitor.antwort("SELECT m.tablespace_name, t.contents");
+        List<Object> spalten = new ArrayList<>((List<?>) alt.get("spalten"));
+        List<Object> zeilen = new ArrayList<>();
+        for (Object z : (List<?>) alt.get("zeilen")) {
+            List<Object> neu = new ArrayList<>((List<?>) z);
+            neu.addAll(Arrays.asList(null, null, null, null));
+            zeilen.add(neu);
+        }
+        for (int i = 0; i < 4; i++) {
+            spalten.add(List.of("X" + i, Types.VARCHAR, "VARCHAR2"));
+        }
+        Map<String, Object> m = new LinkedHashMap<>(alt);
+        m.put("spalten", spalten);
+        m.put("zeilen", zeilen);
+        return m;
     }
 
     @Override

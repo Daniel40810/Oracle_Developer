@@ -611,21 +611,21 @@
       "video": {
         "datei": "e09_oracledev_plan_cockpit.mp4",
         "mime": "video/mp4",
-        "bytes": 19855646,
-        "sha256": "85604777899cdd3e673278d8532ba70b4df5caf495c43f4c86d29af73201ccef"
+        "bytes": 19801602,
+        "sha256": "ad91b33aa4358713f8281f02081dbd8a24244262fce0385be955578982983059"
       },
       "beschreibung": {
         "datei": "e09_oracledev_plan_cockpit.txt",
         "mime": "text/plain",
         "zeichensatz": "UTF-8",
-        "bytes": 3778,
-        "sha256": "604cb47fb2bcd2a97e3e5670427eb7208bf6aab1fe38e0ccca77d631c2357cfc"
+        "bytes": 3869,
+        "sha256": "641bf4a2d6815ad29c8d9643ed9ececeaf88e11f75694d1961b46f398a1a3c20"
       },
       "ohne_stimme": {
         "datei": "e09_oracledev_plan_cockpit_ohne_stimme.mp4",
         "mime": "video/mp4",
-        "bytes": 19761109,
-        "sha256": "b1342e67ca89b40c4677352e28f7bd282ce86eab45993cec93ec66d88eb1c4e6"
+        "bytes": 19707731,
+        "sha256": "5dbf4ff5e9c62c91d83a059423f148cfea0a391d494d100170d892fa0a12dbc9"
       }
     },
     {
@@ -702,7 +702,7 @@
       "id": "E11",
       "titel": "Benutzer verwalten",
       "staffel": "3 - Vertiefen",
-      "dauer_ms": 89333,
+      "dauer_ms": 89267,
       "breite": 1920,
       "hoehe": 1080,
       "bildrate": 30,
@@ -755,21 +755,92 @@
       "video": {
         "datei": "e11_oracledev_benutzer.mp4",
         "mime": "video/mp4",
-        "bytes": 22597948,
-        "sha256": "90239f115e11aee0122d08f74e9a01bb16d6ffa3aff05e9f84a960b6b96e7471"
+        "bytes": 22464019,
+        "sha256": "345c13e209299c99e639aa6d3baba13957602fb0317013f7bc1bd14459a27c28"
       },
       "beschreibung": {
         "datei": "e11_oracledev_benutzer.txt",
         "mime": "text/plain",
         "zeichensatz": "UTF-8",
-        "bytes": 4369,
-        "sha256": "a323e2857999ce19b70b1660de2653218a0568798a1f70bbb661e214916435d8"
+        "bytes": 4359,
+        "sha256": "ef4663c3573af610c6b257fc14740e8da5d97fc14df13d5ff2c591238fe8399f"
       },
       "ohne_stimme": {
         "datei": "e11_oracledev_benutzer_ohne_stimme.mp4",
         "mime": "video/mp4",
-        "bytes": 22499852,
-        "sha256": "183d90f4fd77f56ecac30bad7d796d32d073df267b2530dc8042160f1a1a35a8"
+        "bytes": 22366265,
+        "sha256": "7cc44e4fc938e7c93c5f245c3456b284540f4617771a6b029b4e66626c014eda"
+      }
+    },
+    {
+      "id": "E12",
+      "titel": "Tablespaces",
+      "staffel": "3 - Vertiefen",
+      "dauer_ms": 83900,
+      "breite": 1920,
+      "hoehe": 1080,
+      "bildrate": 30,
+      "sprache": "de",
+      "stand": "Oracle_Developer, Dezember 2026",
+      "erstellt": "2026-12-28",
+      "schlagworte": [
+        "Tablespace",
+        "Speicherplatz",
+        "Datendatei",
+        "CREATE TABLESPACE",
+        "ALTER DATABASE DATAFILE",
+        "AUTOEXTEND",
+        "MAXSIZE",
+        "RESIZE",
+        "Quota",
+        "Bigfile",
+        "Wizard",
+        "Laufwerk",
+        "Papierkorb",
+        "ORA-03297",
+        "DROP TABLESPACE",
+        "DBA-Cockpit"
+      ],
+      "kapitel": [
+        {
+          "ab_ms": 0,
+          "titel": "Vorspann"
+        },
+        {
+          "ab_ms": 8134,
+          "titel": "Ein volles Glas"
+        },
+        {
+          "ab_ms": 29006,
+          "titel": "Neuer Speicherbereich"
+        },
+        {
+          "ab_ms": 56101,
+          "titel": "Platz zurückgeben"
+        },
+        {
+          "ab_ms": 74820,
+          "titel": "Kurz gemerkt"
+        }
+      ],
+      "video": {
+        "datei": "e12_oracledev_tablespaces.mp4",
+        "mime": "video/mp4",
+        "bytes": 19804021,
+        "sha256": "b09cad1b06f5a829fbb53069102d019ec4368c02f889507a11e14ebaaa5003e5"
+      },
+      "beschreibung": {
+        "datei": "e12_oracledev_tablespaces.txt",
+        "mime": "text/plain",
+        "zeichensatz": "UTF-8",
+        "bytes": 3980,
+        "sha256": "307924538c256f44885d62a012ee8ec977dd270d47d035c161acca5382df0eff"
+      },
+      "ohne_stimme": {
+        "datei": "e12_oracledev_tablespaces_ohne_stimme.mp4",
+        "mime": "video/mp4",
+        "bytes": 19721748,
+        "sha256": "6a0e51884a149b832c3bfb2da3ad5413f867b1febee00eed66ce29388987dc51"
       }
     }
   ]

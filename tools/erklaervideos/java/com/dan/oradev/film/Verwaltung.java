@@ -265,7 +265,7 @@ final class Verwaltung {
             if (ordner.contains(d)) {
                 l.add(z(d, "C:\\OracleDaten\\" + d.replace("_DATEIEN", "")));
             }
-        } else if (sql.startsWith("SELECT COUNT(*) FROM dba_segments WHERE tablespace_name")) {
+        } else if (sql.startsWith("SELECT (SELECT COUNT(*) FROM dba_segments WHERE tablespace_name")) {
             l.add(z("0"));
         } else if (!sql.startsWith("SELECT sid || ',' || serial#") && !sql.contains("FROM dba_constraints WHERE constraint_type = 'R'")) {
             return null;
