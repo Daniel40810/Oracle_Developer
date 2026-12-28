@@ -5,7 +5,7 @@ STAFFEL: 3 - Vertiefen
 DATEI: e12_oracledev_tablespaces.mp4
 DATEI_OHNE_STIMME: e12_oracledev_tablespaces_ohne_stimme.mp4
 DAUER: 1:24
-DAUER_S: 83.9
+DAUER_S: 83.7
 FORMAT: MP4, H.264 und AAC, 1920 x 1080, 30 Bilder/s
 SPRACHE: de
 STAND: Oracle_Developer, Dezember 2026
@@ -49,12 +49,13 @@ Alt+9  DBA-Cockpit
 0:56  Hier wurde viel gelöscht. Die Datei auf der Festplatte ist trotzdem so groß wie vorher.
 1:00  Alles Blaugrüne ist belegt. Das schraffierte Ende bekommt die Festplatte zurück.
 1:05  Kürzen lässt sich eine Datei nur von hinten. Darum misst das Programm vorher noch einmal nach.
-1:16  Immer genug Platz im Laderaum! Alle zwölf Videos liegen im Projekt.
+1:16  Immer genug Platz im Laderaum! Im nächsten Video hilft Claude mit.
 
 == SIEHE AUCH ==
 E01 Rundgang
 E09 Plan-Graph und Cockpit
 E11 Benutzer verwalten
+E13 Claude hilft mit
 
 == NACHWEISE ==
 Bilder: Oracle_Developer, Stand Dezember 2026. Alle Tablespaces, Benutzer, Größen und das Laufwerk sind erfunden; statt der

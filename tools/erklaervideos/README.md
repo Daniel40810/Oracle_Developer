@@ -25,9 +25,12 @@ Baut die Videos in `docs/videos/`. Nichts davon gehört zum Programm; `build.xml
 | E10 Raster und Vektor | `e10_oracledev_raster_vektor` | 1:03 |
 | E11 Benutzer verwalten | `e11_oracledev_benutzer` | 1:29 |
 | E12 Tablespaces | `e12_oracledev_tablespaces` | 1:24 |
+| E13 Claude hilft mit | `e13_oracledev_claude` | 1:14 |
 
 `stand.py e02 12.5` malt ein einzelnes Bild. Einen Abschnitt neu: `bauen.py e02 NAME 4`, nur den Ton: `bauen.py e02 NAME ton`.
 Nur der Hinweis auf die nächste Folge ändert sich: `schluss.py e02 NAME ../../docs/videos` tauscht den Abspann und lässt das übrige Bild, wie es ist. Was die Drehbücher teilen, steht in `helfer.py`.
+Verschluckt die Stimme einen Namen, hilft Lautschrift im gesprochenen Text: „Claude“ steht dort als `[[klˈɔːd]]`, sonst klang es vor dem
+nächsten Wort wie „Klo“. `stimme.py` prüft jeden Satz auch mit Störgeräusch, weil im Video Musik darunter liegt; `hoeren.py` prüft das fertige Video.
 
 **Der Mitschnitt** ersetzt beim Filmen die Datenbank. `Mitschnitt.java` startet Oracle_Developer unverändert und hängt sich zwischen
 Programm und JDBC-Treiber (`Aufnahme.java`): Jede Frage und jede Antwort steht danach als eine Zeile JSON in `daten/mitschnitt.jsonl`.
@@ -87,6 +90,10 @@ rechte Bereich von Anfang an breiter. Einiges ist nachgestellt oder gestellt; wa
 - **E12:** alle Tablespaces, ihre Dateien, die Benutzer und das Laufwerk. Auch hier antwortet ein Stellvertreter, `Speicher.java`;
   `CREATE TABLESPACE` und `ALTER DATABASE DATAFILE` ändern seinen Bestand, und was eine Datei zurückgibt, ist auf dem Laufwerk frei.
   Das erfundene Laufwerk schiebt `FilmE12` dem Programm unter, sonst stünde dort das der Aufnahme. Die Gläser füllen sich im Takt des Films.
+- **E13:** das Gespräch mit Claude. Es ist nachgestellt und sieht mit Absicht nicht aus wie Claude Desktop; dass die acht Spalten von
+  LEUCHTTURM keinen Kommentar haben, stimmt mit dem ersten Mitschnitt überein. Das Skript legt `FilmE13` mit dem echten Werkzeug des
+  MCP-Servers (`WorksheetTool`) in den Eingang im Heimordner der Aufnahme, von dort holt es das Programm wie sonst auch. Auf die acht
+  `COMMENT` und die Kontrollabfrage antwortet ein Stellvertreter. Die drei Zeilen unter „Letzte Aufrufe“ und die Windows-Pfade sind gestellt.
 - **E09 neu drehen:** Der Abschnitt „Speicher“ fragt seit Phase 38 mehr ab, als der Mitschnitt enthält. `FilmE09` beantwortet ihn aus der
   alten Aufzeichnung und lässt die neuen Spalten leer. Im Video vom Dezember 2026 ist nur der Abspann neu, das Bild davor zeigt den Stand
   vor Phase 36.

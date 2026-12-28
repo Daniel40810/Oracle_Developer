@@ -1,0 +1,14 @@
+[
+ ["s00", "In deiner Datenbank kann [[klˈɔːd]] jetzt selbst nachsehen. Was es sehen darf, bestimmst du.", "In deiner Datenbank kann Claude jetzt selbst nachsehen. Was es sehen darf, bestimmst du."],
+ ["s10", "Ein Rechtsklick auf die Verbindung öffnet die Freigabe. Angekreuzt ist am Anfang nichts.", "Ein Rechtsklick auf die Verbindung öffnet die Freigabe. Angekreuzt ist am Anfang nichts."],
+ ["s11", "Hier darf [[klˈɔːd]] den Aufbau lesen und Skripte ablegen. Den Inhalt deiner Tabellen sieht es nicht.", "Hier darf Claude den Aufbau lesen und Skripte ablegen. Den Inhalt deiner Tabellen sieht es nicht."],
+ ["s12", "Im Baum steht danach, was freigegeben ist.", "Im Baum steht danach, was freigegeben ist."],
+ ["s20", "Jetzt genügt eine Frage. Die Tabelle liest [[klˈɔːd]] selbst und antwortet dir.", "Jetzt genügt eine Frage. Die Tabelle liest Claude selbst und antwortet dir."],
+ ["s21", "Soll sich etwas ändern, bittest du um ein Skript.", "Soll sich etwas ändern, bittest du um ein Skript."],
+ ["s30", "Das Skript kommt direkt ins Programm. Links unten meldet es die Statuszeile.", "Das Skript kommt direkt ins Programm. Links unten meldet es die Statuszeile."],
+ ["s31", "Ein Klick öffnet es. Oben steht, woher es kommt und dass noch nichts gelaufen ist.", "Ein Klick öffnet es. Oben steht, woher es kommt und dass noch nichts gelaufen ist."],
+ ["s32", "Du liest es in Ruhe und änderst, was dir nicht passt.", "Du liest es in Ruhe und änderst, was dir nicht passt."],
+ ["s33", "Erst mit F fünf läuft es, und nur über die Verbindung, für die es gedacht ist.", "Erst mit F5 läuft es, und nur über die Verbindung, für die es gedacht ist."],
+ ["s40", "Jeder Aufruf von [[klˈɔːd]] steht in einer Liste, mit Uhrzeit und Verbindung.", "Jeder Aufruf von Claude steht in einer Liste, mit Uhrzeit und Verbindung."],
+ ["s90", "Vorschläge macht [[klˈɔːd]]. Am Steuer stehst du! Alle dreizehn Videos liegen im Projekt.", "Vorschläge macht Claude, am Steuer stehst du! Alle dreizehn Videos liegen im Projekt."]
+]

@@ -111,7 +111,7 @@ public final class ClaudeLinkDialog {
         add(page, c, entryButtons, 0, 12, 0);
         add(page, c, head("Letzte Aufrufe"), 0, 4, 0);
         add(page, c, callsHint, 0, 4, 0);
-        add(page, c, scroll(new FTable(calls), 0.21, 0.16, 0.17, 0.11, 0.11), 2, 0, 3);
+        add(page, c, scroll(new FTable(calls), 0.21, 0.16, 0.16, 0.11, 0.12, 0.17), 2, 0, 3);
 
         FButton refresh = new FButton("Aktualisieren");
         refresh.setVariant(FButtonVariant.GHOST);

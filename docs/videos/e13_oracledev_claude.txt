@@ -1,0 +1,67 @@
+KENNUNG: E13
+TITEL: Claude hilft mit
+REIHE: Oracle_Developer - Erklärvideos
+STAFFEL: 3 - Vertiefen
+DATEI: e13_oracledev_claude.mp4
+DATEI_OHNE_STIMME: e13_oracledev_claude_ohne_stimme.mp4
+DAUER: 1:14
+DAUER_S: 73.6
+FORMAT: MP4, H.264 und AAC, 1920 x 1080, 30 Bilder/s
+SPRACHE: de
+STAND: Oracle_Developer, Dezember 2026
+ERSTELLT: 2026-12-28
+SCHLAGWORTE: Claude, Claude Desktop, MCP, MCP-Server, Freigabe, Für Claude freigeben, Skript ins Worksheet, Worksheet, Statuszeile, Claude-Anbindung, Mitschrift, COMMENT ON COLUMN, Kommentare, Data Dictionary
+
+== KURZBESCHREIBUNG ==
+Das Video gibt eine Verbindung für Claude frei: Aufbau lesen und Skripte ablegen, sonst nichts. Eine Frage im Chat bringt eine
+Lücke ans Licht, Claude legt ein Skript dafür ab, und das Programm meldet es. Gelesen, geändert und gestartet wird es von Hand.
+
+== KAPITEL ==
+0:00  Vorspann
+0:07  Freigeben
+0:23  Fragen
+0:37  Das Skript
+0:57  Nachsehen
+1:03  Kurz gemerkt
+
+== SCHRITTE ==
+1. Einmal einrichten: Ant-Ziel „mcp“ laufen lassen, dann „OracleDeveloperMCP.mcpb“ im Ordner „exe“ doppelklicken. Claude Desktop fragt nach.
+2. Rechtsklick auf die Verbindung, „Für Claude freigeben …“. Vier Häkchen: Struktur und Quelltext, Cockpit, Beispielzeilen, Skripte ins Worksheet. Keines ist vorbelegt; das Passwort muss gemerkt sein.
+3. In Claude Desktop fragen. Claude liest nur, was freigegeben ist; Zeilen aus Tabellen nur mit „Beispielzeilen“. Ausführen kann es nichts.
+4. Um ein Skript bitten. Links in der Statuszeile steht dann „1 Skript von Claude“. Ist das Programm zu, wartet das Skript bis zum nächsten Start.
+5. Auf den Hinweis klicken: Das Skript öffnet sich in einem neuen Worksheet, im Kopf steht „von Claude, noch nicht ausgeführt“. Warten mehrere, kommt eine Auswahl.
+6. Lesen, ändern, mit F5 starten. Es läuft nur über die Verbindung, für die es gedacht ist; ist sie nicht offen, sagt das Programm es und führt nichts aus.
+7. Menü „Verbindung“, „Claude-Anbindung …“ zeigt, was freigegeben ist, und die letzten 100 Aufrufe mit Zeit, Werkzeug, Verbindung und Dauer, ohne Inhalte.
+8. Zurücknehmen: dieselben Häkchen wieder entfernen. Das gilt ab dem nächsten Aufruf.
+
+== TASTEN ==
+F5   Skript ausführen
+F10  Ausführungsplan; zählt nicht als ausgeführt
+
+== GESPROCHENER TEXT ==
+0:01  In deiner Datenbank kann Claude jetzt selbst nachsehen. Was es sehen darf, bestimmst du.
+0:07  Ein Rechtsklick auf die Verbindung öffnet die Freigabe. Angekreuzt ist am Anfang nichts.
+0:13  Hier darf Claude den Aufbau lesen und Skripte ablegen. Den Inhalt deiner Tabellen sieht es nicht.
+0:19  Im Baum steht danach, was freigegeben ist.
+0:24  Jetzt genügt eine Frage. Die Tabelle liest Claude selbst und antwortet dir.
+0:30  Soll sich etwas ändern, bittest du um ein Skript.
+0:37  Das Skript kommt direkt ins Programm. Links unten meldet es die Statuszeile.
+0:43  Ein Klick öffnet es. Oben steht, woher es kommt und dass noch nichts gelaufen ist.
+0:48  Du liest es in Ruhe und änderst, was dir nicht passt.
+0:52  Erst mit F5 läuft es, und nur über die Verbindung, für die es gedacht ist.
+0:59  Jeder Aufruf von Claude steht in einer Liste, mit Uhrzeit und Verbindung.
+1:05  Vorschläge macht Claude, am Steuer stehst du! Alle dreizehn Videos liegen im Projekt.
+
+== SIEHE AUCH ==
+E04 Das Worksheet
+E08 Berichte und Claude-Info
+E12 Tablespaces
+
+== NACHWEISE ==
+Bilder: Oracle_Developer, Stand Dezember 2026, mit dem Schema CTX_DEMO. Das Gespräch mit Claude ist nachgestellt und zeigt nicht das
+Fenster von Claude Desktop; dass die acht Spalten von LEUCHTTURM keinen Kommentar haben, stimmt mit dem Mitschnitt aus CTX_DEMO
+(Oracle Database 21c) überein. Das Skript geht im Film durch das echte Werkzeug des MCP-Servers; auf COMMENT und die
+Kontrollabfrage antwortet ein Stellvertreter. Die Liste der Aufrufe und die Pfade sind gestellt.
+Musik: G. Verdi, La Traviata, „Amami, Alfredo“ (1853). Noten: Mutopia Project (Mutopia-2008/04/21-1401, Satz Alberto
+Corella), CC0 1.0; für diese Videos neu besetzt und mit FluidSynth und MuseScore_General eingespielt.
+Stimme: Piper, deutsche Stimme „Thorsten“ (CC0). Computerstimme.

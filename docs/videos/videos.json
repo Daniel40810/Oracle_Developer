@@ -776,7 +776,7 @@
       "id": "E12",
       "titel": "Tablespaces",
       "staffel": "3 - Vertiefen",
-      "dauer_ms": 83900,
+      "dauer_ms": 83700,
       "breite": 1920,
       "hoehe": 1080,
       "bildrate": 30,
@@ -826,21 +826,94 @@
       "video": {
         "datei": "e12_oracledev_tablespaces.mp4",
         "mime": "video/mp4",
-        "bytes": 19804021,
-        "sha256": "b09cad1b06f5a829fbb53069102d019ec4368c02f889507a11e14ebaaa5003e5"
+        "bytes": 19795219,
+        "sha256": "1622afa8805ccd83a538cb52d885562d5c868d511ab595f5b99a3410cc9f53f6"
       },
       "beschreibung": {
         "datei": "e12_oracledev_tablespaces.txt",
         "mime": "text/plain",
         "zeichensatz": "UTF-8",
-        "bytes": 3980,
-        "sha256": "307924538c256f44885d62a012ee8ec977dd270d47d035c161acca5382df0eff"
+        "bytes": 4000,
+        "sha256": "93bfeb2a5ab84b24d4b18a7a9976c8b42e0094f80918980aa81bbc34e1c0a99b"
       },
       "ohne_stimme": {
         "datei": "e12_oracledev_tablespaces_ohne_stimme.mp4",
         "mime": "video/mp4",
-        "bytes": 19721748,
-        "sha256": "6a0e51884a149b832c3bfb2da3ad5413f867b1febee00eed66ce29388987dc51"
+        "bytes": 19700508,
+        "sha256": "e2aa8e3519646a001d80cc47b545ab8366e50c78e8298f13303d65f5874ff1d6"
+      }
+    },
+    {
+      "id": "E13",
+      "titel": "Claude hilft mit",
+      "staffel": "3 - Vertiefen",
+      "dauer_ms": 73567,
+      "breite": 1920,
+      "hoehe": 1080,
+      "bildrate": 30,
+      "sprache": "de",
+      "stand": "Oracle_Developer, Dezember 2026",
+      "erstellt": "2026-12-28",
+      "schlagworte": [
+        "Claude",
+        "Claude Desktop",
+        "MCP",
+        "MCP-Server",
+        "Freigabe",
+        "Für Claude freigeben",
+        "Skript ins Worksheet",
+        "Worksheet",
+        "Statuszeile",
+        "Claude-Anbindung",
+        "Mitschrift",
+        "COMMENT ON COLUMN",
+        "Kommentare",
+        "Data Dictionary"
+      ],
+      "kapitel": [
+        {
+          "ab_ms": 0,
+          "titel": "Vorspann"
+        },
+        {
+          "ab_ms": 7937,
+          "titel": "Freigeben"
+        },
+        {
+          "ab_ms": 23511,
+          "titel": "Fragen"
+        },
+        {
+          "ab_ms": 37411,
+          "titel": "Das Skript"
+        },
+        {
+          "ab_ms": 57031,
+          "titel": "Nachsehen"
+        },
+        {
+          "ab_ms": 63831,
+          "titel": "Kurz gemerkt"
+        }
+      ],
+      "video": {
+        "datei": "e13_oracledev_claude.mp4",
+        "mime": "video/mp4",
+        "bytes": 14961546,
+        "sha256": "5b79234b1a095830a27b4510b9a82f1b58b3f65e034d06caf75b795fc115f5f9"
+      },
+      "beschreibung": {
+        "datei": "e13_oracledev_claude.txt",
+        "mime": "text/plain",
+        "zeichensatz": "UTF-8",
+        "bytes": 4161,
+        "sha256": "7890caeefc90299d1bc37970ba992fd5a03d6f9502c25de58920cd2cf5096506"
+      },
+      "ohne_stimme": {
+        "datei": "e13_oracledev_claude_ohne_stimme.mp4",
+        "mime": "video/mp4",
+        "bytes": 14872697,
+        "sha256": "f8265f33f2fbcdc669422aeee33ed88a11ac71a15e64ce22f5b27a1c643fdb99"
       }
     }
   ]
