@@ -4,6 +4,7 @@ import com.dan.oradev.conn.ConnectionProfile;
 import com.dan.oradev.conn.ConnectionRole;
 import com.dan.oradev.info.GrantScript;
 import com.dan.oradev.report.ReportBuilder;
+import com.dan.oradev.space.SpacePlan;
 import com.dan.oradev.sql.SecretMask;
 import com.dan.oradev.sql.Sql;
 
@@ -123,9 +124,7 @@ public final class UserPlan {
                     "CREATE PROFILE " + GrantScript.ident(profile) + " LIMIT PASSWORD_LIFE_TIME UNLIMITED"));
         }
         if (createTablespace) {
-            out.add(new Stmt(Kind.TABLESPACE, "Tablespace " + tablespace, "CREATE TABLESPACE " + GrantScript.ident(tablespace)
-                    + " DATAFILE" + (dataFile.isEmpty() ? "" : " " + Sql.lit(dataFile))
-                    + " SIZE 100M AUTOEXTEND ON NEXT 50M MAXSIZE " + maxGb + "G"));
+            out.add(new Stmt(Kind.TABLESPACE, "Tablespace " + tablespace, SpacePlan.simple(tablespace, dataFile, maxGb)));
         }
         StringBuilder sb = new StringBuilder("CREATE USER ").append(user).append(" IDENTIFIED BY \"").append(password)
                 .append("\"\n  DEFAULT TABLESPACE ").append(GrantScript.ident(tablespace))

@@ -12,7 +12,7 @@ import java.util.List;
 
 /**
  * Ein Lauf aus Schritten, die sich nicht gemeinsam zurückrollen lassen: Benutzer anlegen, Passwort ändern, Benutzer
- * entfernen. Er hält beim ersten Fehler an. Danach geht es mit {@link #run} an derselben Stelle weiter oder mit
+ * entfernen, einen Tablespace anlegen. Er hält beim ersten Fehler an. Danach geht es mit {@link #run} an derselben Stelle weiter oder mit
  * {@link #skip} ohne diesen Schritt.
  *
  * <p>Läuft nicht auf dem EDT. Die Anweisungen gehen an Historie und Protokoll vorbei, weil Passwörter darin stehen.</p>
@@ -45,7 +45,7 @@ public abstract class StepRun {
     }
 
     /** Was ein Schritt tut. */
-    interface Action {
+    protected interface Action {
         /** Führt den Schritt aus; liefert einen kurzen Zusatz für die Liste oder {@code null}. */
         String run() throws Exception;
     }
@@ -57,17 +57,17 @@ public abstract class StepRun {
 
     private final List<Task> tasks = new ArrayList<Task>();
     /** Die Sitzung, auf der die Anweisungen laufen. */
-    Connection con;
+    protected Connection con;
 
     /** Hängt einen Schritt an. */
-    final void add(String label, boolean skippable, Action action) {
+    protected final void add(String label, boolean skippable, Action action) {
         tasks.add(new Task(label, skippable, action));
     }
 
     public List<Task> getTasks() { return Collections.unmodifiableList(tasks); }
 
     /** Passwörter, die in keinem Fehlertext stehen dürfen. */
-    abstract List<char[]> secrets();
+    protected abstract List<char[]> secrets();
 
     /** Führt alle offenen Schritte aus; {@code true}, wenn keiner mehr offen ist. Hält beim ersten Fehler an. */
     public boolean run(Connection connection, Listener l) {
@@ -133,14 +133,14 @@ public abstract class StepRun {
     }
 
     /** Setzt alle Schritte zurück auf Anfang. */
-    final void reset() {
+    protected final void reset() {
         for (Task t : tasks) {
             t.state = State.OPEN;
             t.detail = "";
         }
     }
 
-    final void exec(String sql) throws SQLException {
+    protected final void exec(String sql) throws SQLException {
         try (Statement st = con.createStatement()) {
             st.setEscapeProcessing(false);
             st.execute(sql);

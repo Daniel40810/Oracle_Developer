@@ -20,6 +20,7 @@ import com.dan.oradev.conn.ConnectionManager;
 import com.dan.oradev.conn.ConnectionProfile;
 import com.dan.oradev.conn.OraSession;
 import com.dan.oradev.editor.SqlEditor;
+import com.dan.oradev.space.Drive;
 import com.dan.oradev.sql.OraError;
 import com.dan.oradev.sql.SqlRunner;
 import com.dan.steuerhaus.thema.Faerber;
@@ -106,8 +107,21 @@ public final class UserWizard extends WorkPanel {
         /** Trennt eine offene Verbindung (offene Transaktion wird zurückgerollt). Synchron, nicht vom EDT. */
         default void disconnect(ConnectionProfile profile) { }
 
-        /** An einem Benutzer hat sich etwas geändert: Baum und Cockpit auffrischen. */
+        /** An einem Benutzer oder Tablespace hat sich etwas geändert: Baum und Cockpit auffrischen. */
         default void usersChanged() { }
+
+        /** Das Laufwerk zu diesem Pfad auf diesem Rechner; {@code null}, wenn es nicht zu sehen ist. */
+        default Drive drive(String path) {
+            return Drive.of(path);
+        }
+
+        /** Den Ordner für Datendateien wählen; {@code null} bei Abbruch. */
+        default File chooseDataFolder(Component parent, File current) {
+            return chooseFolder(parent, current);
+        }
+
+        /** Legt ein Skript in ein neues Worksheet dieser Verbindung, ohne es auszuführen. */
+        default void toWorksheet(ConnectionProfile profile, String title, String sql) { }
     }
 
     /** Einstellung: von Hand gewählter Ordner für die PDFs. */
@@ -193,7 +207,7 @@ public final class UserWizard extends WorkPanel {
         super(manager, host);
         folderBox = new FolderBox(this);
         build();
-        fillProfiles(preferred);
+        fillDbas(dbaBox, dbaProfiles, preferred);
         password.setText(new String(PasswordMaker.create()));
         afterStep();
     }
@@ -208,7 +222,7 @@ public final class UserWizard extends WorkPanel {
     }
 
     @Override
-    void wipe() {
+    protected void wipe() {
         if (creator != null) {
             Arrays.fill(creator.getPlan().password, '\0');
         }
@@ -217,27 +231,6 @@ public final class UserWizard extends WorkPanel {
     }
 
     // ------------------------------------------------------------------ Vorbelegung
-
-    private void fillProfiles(String preferred) {
-        List<ConnectionProfile> rest = new ArrayList<ConnectionProfile>();
-        for (ConnectionProfile p : host.profiles()) {
-            (p.isDba() ? dbaProfiles : rest).add(p);
-        }
-        dbaProfiles.addAll(rest);
-        DefaultComboBoxModel<Object> m = new DefaultComboBoxModel<Object>();
-        int at = 0;
-        for (int i = 0; i < dbaProfiles.size(); i++) {
-            ConnectionProfile p = dbaProfiles.get(i);
-            m.addElement(label(p));
-            if (p.getId().equals(preferred)) {
-                at = i;
-            }
-        }
-        dbaBox.setModel(m);
-        if (!dbaProfiles.isEmpty()) {
-            dbaBox.setSelectedIndex(at);
-        }
-    }
 
     /** Nach dem Lesen der Datenbank: Auswahllisten füllen, getroffene Wahl nach Möglichkeit behalten. */
     private void fillFromCatalog() {
@@ -456,7 +449,8 @@ public final class UserWizard extends WorkPanel {
         return session != null && isLocal(session.getProfile().getHost());
     }
 
-    static boolean isLocal(String host) {
+    /** Meint diese Angabe den Rechner, auf dem das Programm läuft? */
+    public static boolean isLocal(String host) {
         String h = host == null ? "" : host.trim();
         if (h.isEmpty() || h.equalsIgnoreCase("localhost") || h.equals("127.0.0.1") || h.equals("::1") || h.equals("[::1]")) {
             return true;
@@ -651,7 +645,7 @@ public final class UserWizard extends WorkPanel {
 
     /** Darf das Fenster zu? Nicht mitten im Anlegen; bei einem halb angelegten Benutzer nur nach Rückfrage. */
     @Override
-    boolean mayClose() {
+    protected boolean mayClose() {
         if (!started || finished || closed) {
             return true;
         }
@@ -667,7 +661,7 @@ public final class UserWizard extends WorkPanel {
     // ------------------------------------------------------------------ Anzeige
 
     @Override
-    void afterStep() {
+    protected void afterStep() {
         int i = model.getCurrentIndex();
         back.setEnabled(!busy && !started && i > 0);
         next.setEnabled(!busy);
@@ -966,28 +960,8 @@ public final class UserWizard extends WorkPanel {
         paintTheme();
     }
 
-    /** Die Schalterzeile von {@link FWizard} selbst: Hier fragt „Weiter“ erst die Datenbank. */
-    private static void hideOwnButtons(FWizard w) {
-        for (Component x : w.getComponents()) {
-            if (x instanceof Container && hasButton((Container) x)) {
-                x.setVisible(false);
-                return;
-            }
-        }
-    }
-
-    private static boolean hasButton(Container c) {
-        for (Component k : c.getComponents()) {
-            if (k instanceof FButton && ("Weiter".equals(((FButton) k).getText()) || "Zurück".equals(((FButton) k).getText()))
-                    || k instanceof Container && hasButton((Container) k)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     @Override
-    void paintTheme() {
+    protected void paintTheme() {
         super.paintTheme();
         FTheme th = FTheme.getInstance();
         summary.setForeground(th.getText());

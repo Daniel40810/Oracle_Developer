@@ -142,7 +142,8 @@ public final class UserCatalog {
         return sb.append(')').toString();
     }
 
-    static List<String[]> rows(Connection con, String sql, int columns) throws SQLException {
+    /** Liest eine Abfrage ganz, alle Spalten als Text. */
+    public static List<String[]> rows(Connection con, String sql, int columns) throws SQLException {
         List<String[]> out = new ArrayList<String[]>();
         try (Statement st = con.createStatement(); ResultSet rs = st.executeQuery(sql)) {
             while (rs.next()) {
@@ -154,6 +155,19 @@ public final class UserCatalog {
             }
         }
         return out;
+    }
+
+    /**
+     * Wie viele Objekte in einem Tablespace liegen. Zählt auch leere Tabellen: Oracle gibt ihnen erst mit der ersten Zeile
+     * ein Segment, {@code DROP TABLESPACE … INCLUDING CONTENTS} nimmt sie trotzdem mit.
+     */
+    public static long contents(Connection con, String tablespace) throws SQLException {
+        String where = " WHERE tablespace_name = " + Sql.lit(tablespace);
+        StringBuilder sb = new StringBuilder("SELECT (SELECT COUNT(*) FROM dba_segments").append(where).append(')');
+        for (String view : new String[] {"dba_tables", "dba_indexes", "dba_lobs", "dba_tab_partitions", "dba_tab_subpartitions", "dba_ind_partitions"}) {
+            sb.append(" + (SELECT COUNT(*) FROM ").append(view).append(where).append(" AND segment_created = 'NO')");
+        }
+        return Long.parseLong(rows(con, sb.append(" FROM dual").toString(), 1).get(0)[0]);
     }
 
     // ------------------------------------------------------------------ Rechte eines vorhandenen Benutzers

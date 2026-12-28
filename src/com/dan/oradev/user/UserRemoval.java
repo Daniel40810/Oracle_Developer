@@ -167,7 +167,7 @@ public final class UserRemoval extends StepRun {
     public boolean isRemoved() { return removed; }
 
     @Override
-    List<char[]> secrets() {
+    protected List<char[]> secrets() {
         return Collections.emptyList();
     }
 
@@ -226,9 +226,9 @@ public final class UserRemoval extends StepRun {
         for (Extra x : choice.extras) {
             if (x.tablespace) {
                 add("Tablespace " + x.name, true, () -> {
-                    String n = UserCatalog.rows(con, "SELECT COUNT(*) FROM dba_segments WHERE tablespace_name = " + Sql.lit(x.name), 1).get(0)[0];
-                    if (!"0".equals(n)) {
-                        throw new SQLException("Darin liegen noch " + n + " Segmente anderer. Der Tablespace bleibt besser.");
+                    long n = UserCatalog.contents(con, x.name);
+                    if (n > 0) {
+                        throw new SQLException("Darin " + (n == 1 ? "liegt noch ein Objekt" : "liegen noch " + ReportBuilder.count(n) + " Objekte") + " anderer. Der Tablespace bleibt besser.");
                     }
                     exec("DROP TABLESPACE " + GrantScript.ident(x.name) + " INCLUDING CONTENTS AND DATAFILES");
                     return "samt Datendatei entfernt";

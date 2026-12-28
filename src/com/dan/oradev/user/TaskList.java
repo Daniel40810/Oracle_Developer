@@ -14,12 +14,12 @@ import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
 
 /** Die Schritte eines {@link StepRun} mit Haken, Ergebnis oder Fehlertext. */
-final class TaskList extends WorkPanel.Column {
+public final class TaskList extends WorkPanel.Column {
 
     private static final long serialVersionUID = 1L;
 
     /** Zeichnet den Stand neu und rollt zum laufenden oder gescheiterten Schritt. */
-    void show(StepRun run) {
+    public void show(StepRun run) {
         FTheme th = FTheme.getInstance();
         removeAll();
         GridBagConstraints c = new GridBagConstraints();

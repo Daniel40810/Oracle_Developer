@@ -209,7 +209,7 @@ public final class PasswordView extends WorkPanel {
     }
 
     @Override
-    String loginFailed(String error) {
+    protected String loginFailed(String error) {
         return error.contains("ORA-28001") ? "Das bisherige Passwort ist abgelaufen. Bitte oben den DBA wählen."
                 : error.contains("ORA-28000") ? "Das Konto ist gesperrt. Bitte oben den DBA wählen."
                 : isSelf() && error.contains("ORA-01017") ? "Das gemerkte Passwort stimmt nicht mehr. Bitte oben den DBA wählen."
@@ -266,7 +266,7 @@ public final class PasswordView extends WorkPanel {
     }
 
     @Override
-    void afterStep() {
+    protected void afterStep() {
         if (next == null || folderBox == null) {
             return;
         }
@@ -290,7 +290,7 @@ public final class PasswordView extends WorkPanel {
     }
 
     @Override
-    boolean mayClose() {
+    protected boolean mayClose() {
         if (busy) {
             say("Bitte warten, bis der laufende Schritt fertig ist.", WARN);
             return false;
@@ -308,7 +308,7 @@ public final class PasswordView extends WorkPanel {
     }
 
     @Override
-    void wipe() {
+    protected void wipe() {
         wipeOwn();
         if (change != null) {
             Arrays.fill(change.getOrder().password, '\0');

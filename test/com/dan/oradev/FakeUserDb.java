@@ -20,7 +20,7 @@ import java.util.regex.Pattern;
 
 /**
  * Stellvertreter für die Datenbank hinter der Benutzerverwaltung: kennt Benutzer, Rollen, Tablespaces, Directories,
- * Sitzungen und Oracle-Profile, legt an, ändert und entfernt, meldet einen Benutzer mit seinem Passwort an. Er prüft
+ * Sitzungen, Oracle-Profile und Datendateien, legt an, ändert und entfernt, meldet einen Benutzer mit seinem Passwort an. Er prüft
  * den Ablauf, nicht das Verhalten von Oracle.
  */
 final class FakeUserDb implements ConnectionFactory {
@@ -29,8 +29,9 @@ final class FakeUserDb implements ConnectionFactory {
     boolean dbaViews = true;
     boolean rolesInstalled = true;
     boolean omf;
-    /** Eine Anweisung, die damit beginnt, scheitert so oft wie in {@link #failTimes} (ORA-01031). */
+    /** Eine Anweisung, die damit beginnt, scheitert so oft wie in {@link #failTimes} (mit {@link #failText}). */
     String failAt;
+    String failText = "ORA-01031: Nicht ausreichende Berechtigungen";
     int failTimes = 1;
     /** Millisekunden je Anweisung des Anlegens. */
     int slow;
@@ -48,6 +49,19 @@ final class FakeUserDb implements ConnectionFactory {
     final List<String[]> sessions = new ArrayList<String[]>();
     /** Wer die Objekte eines Benutzers benutzt, als {Benutzer, Abhängiger, Anzahl}. */
     final List<String[]> dependents = new ArrayList<String[]>();
+    /** Datendateien als {Tablespace, Pfad, MB, höchstens MB}. */
+    final List<String[]> files = new ArrayList<String[]>(Arrays.asList(new String[][] {
+        {"ORD_DEMO_DATA", ORADATA + "ORD_DEMO_DATA01.DBF", "512", "4096"}, {"SYSAUX", ORADATA + "SYSAUX01.DBF", "2048", "32767"},
+        {"SYSTEM", ORADATA + "SYSTEM01.DBF", "700", "32767"}, {"TEMP", ORADATA + "TEMP01.DBF", "128", "32767"},
+        {"USERS", ORADATA + "USERS01.DBF", "8960", "32767"}}));
+    static final String ORADATA = "C:\\APP\\ORACLE\\ORADATA\\ORCL\\PDBORCL\\";
+    /** Legt die Datenbank ohne Angabe Bigfile-Tablespaces an? */
+    boolean bigByDefault;
+    /** Standard-Tablespace und temporärer Tablespace, soweit abweichend von USERS und TEMP. */
+    final Map<String, String> homes = new TreeMap<String, String>();
+    final Map<String, String> sorts = new TreeMap<String, String>();
+    /** So viele Segmente liegen in dem Tablespace, nach dem gefragt wird. */
+    int segments;
     /** Sieht der Datenbank-Dienst die Dateien im Directory? */
     boolean readsFolder = true;
     int objects;
@@ -105,7 +119,7 @@ final class FakeUserDb implements ConnectionFactory {
             }
         }
         if (failAt != null && sql.startsWith(failAt) && failTimes-- > 0) {
-            throw new SQLException("ORA-01031: Nicht ausreichende Berechtigungen");
+            throw new SQLException(failText);
         }
         if (sql.startsWith("DROP USER ") && sql.endsWith(" CASCADE")) {
             for (String[] s : sessions) {
@@ -117,6 +131,8 @@ final class FakeUserDb implements ConnectionFactory {
         executed.add(sql);
         Matcher m = Pattern.compile("CREATE USER (\\S+) IDENTIFIED BY \"([^\"]+)\"").matcher(sql);
         Matcher alter = Pattern.compile("ALTER USER (\\S+) IDENTIFIED BY \"([^\"]+)\"").matcher(sql);
+        Matcher space = Pattern.compile("CREATE (?:BIGFILE |SMALLFILE )?(?:TEMPORARY )?TABLESPACE (\\S+)\\s+(?:DATA|TEMP)FILE(.*)", Pattern.DOTALL).matcher(sql);
+        Matcher home = Pattern.compile("ALTER USER (\\S+) (DEFAULT|TEMPORARY) TABLESPACE (\\S+)").matcher(sql);
         if (m.lookingAt()) {
             users.put(m.group(1), m.group(2));
         } else if (alter.lookingAt()) {
@@ -134,10 +150,19 @@ final class FakeUserDb implements ConnectionFactory {
             directories.add(sql.split(" ")[2]);
         } else if (sql.startsWith("DROP DIRECTORY ")) {
             directories.remove(sql.split(" ")[2]);
-        } else if (sql.startsWith("CREATE TABLESPACE ")) {
-            tablespaces.add(sql.split(" ")[2]);
+        } else if (space.matches()) {
+            tablespaces.add(space.group(1));
+            Matcher f = Pattern.compile("(?:'([^']+)'\\s+)?SIZE (\\d+)([MG])(?: AUTOEXTEND ON NEXT \\S+ MAXSIZE (\\d+)([MG]))?").matcher(space.group(2));
+            while (f.find()) {
+                int mb = Integer.parseInt(f.group(2)) * (f.group(3).equals("G") ? 1024 : 1);
+                files.add(new String[] {space.group(1), f.group(1) == null ? "C:\\OracleDaten\\OMF\\O1_MF_" + files.size() + ".DBF" : f.group(1), Integer.toString(mb),
+                    f.group(4) == null ? Integer.toString(mb) : Integer.toString(Integer.parseInt(f.group(4)) * (f.group(5).equals("G") ? 1024 : 1))});
+            }
+        } else if (home.matches()) {
+            (home.group(2).equals("DEFAULT") ? homes : sorts).put(home.group(1), home.group(3));
         } else if (sql.startsWith("DROP TABLESPACE ")) {
             tablespaces.remove(sql.split(" ")[2]);
+            files.removeIf(f -> f[0].equals(sql.split(" ")[2]));
         } else if (sql.startsWith("CREATE PROFILE ")) {
             profiles.add(sql.split(" ")[2]);
         }
@@ -147,7 +172,70 @@ final class FakeUserDb implements ConnectionFactory {
         return cells;
     }
 
+    /**
+     * ORA-00937: Gruppenfunktionen stehen neben einer Spalte oder Unterabfrage, und ein {@code GROUP BY} fehlt. Der
+     * Stellvertreter nähme so eine Abfrage sonst an, die Datenbank nicht.
+     */
+    static boolean mixesGroups(String sql) {
+        String s = sql.replaceAll("'[^']*'", "''");
+        if (!s.startsWith("SELECT ")) {
+            return false;
+        }
+        int depth = 0;
+        int from = -1;
+        List<String> items = new ArrayList<String>();
+        int start = 7;
+        for (int i = 7; i < s.length() && from < 0; i++) {
+            char c = s.charAt(i);
+            depth += c == '(' ? 1 : c == ')' ? -1 : 0;
+            if (depth == 0 && (c == ',' || s.startsWith(" FROM ", i))) {
+                items.add(s.substring(start, i));
+                start = i + 1;
+                from = c == ',' ? -1 : i;
+            }
+        }
+        if (from < 0) {
+            return false;
+        }
+        boolean group = false;
+        boolean single = false;
+        for (String item : items) {
+            StringBuilder own = new StringBuilder();
+            int inner = -1;
+            depth = 0;
+            for (int i = 0; i < item.length(); i++) {
+                char c = item.charAt(i);
+                if (inner < 0 && item.startsWith("(SELECT ", i)) {
+                    inner = depth;
+                }
+                depth += c == '(' ? 1 : c == ')' ? -1 : 0;
+                if (inner < 0) {
+                    own.append(c);
+                } else if (depth == inner) {
+                    inner = -1;
+                    own.append("spalte");
+                }
+            }
+            boolean g = Pattern.compile("\\b(COUNT|SUM|MIN|MAX|AVG)\\(").matcher(own).find();
+            group |= g;
+            single |= !g && Pattern.compile("[a-z]").matcher(own).find();
+        }
+        StringBuilder rest = new StringBuilder();
+        depth = 0;
+        for (int i = from; i < s.length(); i++) {
+            char c = s.charAt(i);
+            depth += c == '(' ? 1 : c == ')' ? -1 : 0;
+            if (depth == 0) {
+                rest.append(c);
+            }
+        }
+        return group && single && rest.indexOf(" GROUP BY ") < 0;
+    }
+
     private List<String[]> query(String user, String sql) throws SQLException {
+        if (mixesGroups(sql)) {
+            throw new SQLException("ORA-00937: keine Gruppenfunktion für Einzelgruppe", "42000", 937);
+        }
         List<String[]> l = new ArrayList<String[]>();
         if (sql.contains("CURRENT_SCHEMA")) {
             l.add(r(user, container, "orcl"));
@@ -167,6 +255,9 @@ final class FakeUserDb implements ConnectionFactory {
             for (String d : directories) {
                 l.add(r(d));
             }
+            return l;
+        }
+        if (space(sql, l)) {
             return l;
         }
         List<String[]> removal = removal(sql);
@@ -237,6 +328,40 @@ final class FakeUserDb implements ConnectionFactory {
         return l;
     }
 
+    /** Fragen, die „Neuer Tablespace“ stellt; {@code false}: keine davon. */
+    private boolean space(String sql, List<String[]> l) {
+        if (sql.contains("'DEFAULT_TBS_TYPE'")) {
+            l.add(r("DEFAULT_PERMANENT_TABLESPACE", "USERS"));
+            l.add(r("DEFAULT_TBS_TYPE", bigByDefault ? "BIGFILE" : "SMALLFILE"));
+        } else if (sql.contains("'db_block_size'")) {
+            l.add(r("db_block_size", "8192"));
+            l.add(r("db_create_file_dest", omf ? "C:\\OracleDaten\\OMF" : null));
+        } else if (sql.contains("UNION ALL SELECT tablespace_name, file_name")) {
+            l.addAll(files);
+        } else if (sql.contains("NVL2(p.grantee")) {
+            for (String u : users.keySet()) {
+                if (!u.startsWith("SYS")) {
+                    l.add(r(u, homes.containsKey(u) ? homes.get(u) : "USERS", sorts.containsKey(u) ? sorts.get(u) : "TEMP", u.equals("ALDI") ? "J" : "N",
+                            u.equals("ALDI") ? "1240.5" : "38"));
+                }
+            }
+        } else if (sql.startsWith("SELECT (SELECT status FROM dba_tablespaces")) {
+            String name = literal(sql, "tablespace_name = ");
+            double mb = 0;
+            int n = 0;
+            for (String[] f : files) {
+                if (f[0].equals(name)) {
+                    mb += Double.parseDouble(f[2]);
+                    n++;
+                }
+            }
+            l.add(r(tablespaces.contains(name) ? "ONLINE" : null, Integer.toString(n), n == 0 ? null : Long.toString(Math.round(mb))));
+        } else {
+            return false;
+        }
+        return true;
+    }
+
     private static String literal(String sql, String before) {
         int p = sql.indexOf(before + "'") + before.length() + 1;
         return sql.substring(p, sql.indexOf('\'', p));
@@ -305,8 +430,8 @@ final class FakeUserDb implements ConnectionFactory {
             if (directories.contains(own)) {
                 l.add(r(own, "C:\\OracleDaten\\" + own.replace("_DATEIEN", "")));
             }
-        } else if (sql.startsWith("SELECT COUNT(*) FROM dba_segments WHERE tablespace_name")) {
-            l.add(r("0"));
+        } else if (sql.startsWith("SELECT (SELECT COUNT(*) FROM dba_segments WHERE tablespace_name") && sql.contains("FROM dba_tables WHERE") && sql.contains("segment_created = 'NO'")) {
+            l.add(r(Integer.toString(segments)));
         } else if (sql.contains("DBMS_LOB.FILEEXISTS")) {
             l.add(r(readsFolder ? "1" : "0"));
         } else {

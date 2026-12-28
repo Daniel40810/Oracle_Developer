@@ -243,7 +243,7 @@ public final class RemoveView extends WorkPanel {
     }
 
     @Override
-    void afterStep() {
+    protected void afterStep() {
         StepRun.Task bad = removal == null ? null : removal.failed();
         boolean gone = removal != null && removal.isRemoved();
         next.setText(finished ? "Fertig" : bad != null ? "Nochmal versuchen" : preview != null ? "Endgültig entfernen" : "Ansehen");
@@ -258,7 +258,7 @@ public final class RemoveView extends WorkPanel {
     }
 
     @Override
-    boolean mayClose() {
+    protected boolean mayClose() {
         if (busy) {
             say("Bitte warten, bis der laufende Schritt fertig ist.", WARN);
             return false;
@@ -267,7 +267,7 @@ public final class RemoveView extends WorkPanel {
     }
 
     @Override
-    void wipe() { }
+    protected void wipe() { }
 
     // ------------------------------------------------------------------ Vorschau
 

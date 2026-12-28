@@ -94,6 +94,9 @@ public final class CockpitView extends JPanel {
             toWorksheet(title, sql);
         }
 
+        /** Öffnet den Wizard „Neuer Tablespace“. */
+        default void newTablespace() { }
+
         /** Öffnet den Wizard „Neuer Benutzer“. */
         default void newUser() { }
 
@@ -147,6 +150,7 @@ public final class CockpitView extends JPanel {
     private final FButton action = new FButton(" ");
     private final FButton optimize = new FButton("Skript: OPTIMIZE");
     private final FButton errors = new FButton("Fehler ansehen");
+    private final FButton newTablespace = new FButton("Neuer Tablespace …");
     private final FButton newUser = new FButton("Neuer Benutzer …");
     private final FButton removeUser = new FButton("Entfernen …");
     private final FButton bild = new FButton("Bild: an");
@@ -197,6 +201,7 @@ public final class CockpitView extends JPanel {
         ghost(action, this::runAction);
         ghost(optimize, this::runOptimize);
         ghost(errors, this::runErrors);
+        ghost(newTablespace, () -> host.newTablespace());
         ghost(newUser, () -> host.newUser());
         ghost(removeUser, this::runRemoveUser);
         optimize.setToolTipText("CTX_DDL.OPTIMIZE_INDEX für den gewählten Text-Index als Skript ins Worksheet");
@@ -555,6 +560,7 @@ public final class CockpitView extends JPanel {
         boolean text = s.getKind() == CockpitSection.Kind.TEXT;
         optimize.setVisible(text);
         errors.setVisible(text);
+        newTablespace.setVisible(s.getKind() == CockpitSection.Kind.STORAGE);
         boolean users = s.getKind() == CockpitSection.Kind.USERS;
         newUser.setVisible(users);
         removeUser.setVisible(users && !d.own);
@@ -1115,6 +1121,7 @@ public final class CockpitView extends JPanel {
 
     public FButton getOptimizeButton() { return optimize; }
     public FButton getErrorsButton() { return errors; }
+    public FButton getNewTablespaceButton() { return newTablespace; }
     public FButton getNewUserButton() { return newUser; }
     public FButton getRemoveUserButton() { return removeUser; }
 

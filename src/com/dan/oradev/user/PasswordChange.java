@@ -63,7 +63,7 @@ public final class PasswordChange extends StepRun {
     public File getPdf() { return pdf; }
 
     @Override
-    List<char[]> secrets() {
+    protected List<char[]> secrets() {
         return Arrays.asList(order.password, order.old);
     }
 

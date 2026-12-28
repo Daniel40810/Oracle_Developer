@@ -240,7 +240,7 @@ public final class UserCreator extends StepRun {
     }
 
     @Override
-    List<char[]> secrets() {
+    protected List<char[]> secrets() {
         List<char[]> l = new ArrayList<char[]>();
         l.add(plan.password);
         return l;

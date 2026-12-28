@@ -42,6 +42,7 @@ import com.dan.oradev.dock.DockZone;
 import com.dan.oradev.info.ClaudeInfo;
 import com.dan.oradev.info.GrantScript;
 import com.dan.oradev.user.UserCreator;
+import com.dan.oradev.space.SpaceWizard;
 import com.dan.oradev.user.PasswordView;
 import com.dan.oradev.user.RemoveView;
 import com.dan.oradev.user.UserWizard;
@@ -444,6 +445,11 @@ public final class MainWindow implements ConnectionsView.Actions {
             }
 
             @Override
+            public void newTablespace() {
+                MainWindow.this.newTablespace(dbaFor(null));
+            }
+
+            @Override
             public void newUser() {
                 MainWindow.this.newUser(dbaFor(null));
             }
@@ -793,6 +799,9 @@ public final class MainWindow implements ConnectionsView.Actions {
         neu("conn.removeuser", "Verbindung", "Benutzer entfernen …", null, () -> removeUser(null))
                 .hilfe("Zeigt, was einem Datenbank-Benutzer gehört und wer davon abhängt, und entfernt ihn nach Bestätigung samt"
                         + " Verbindung und PDF. Braucht eine DBA-Verbindung (SYSTEM oder SYS)");
+        neu("conn.newtablespace", "Verbindung", "Neuer Tablespace …", null, () -> newTablespace(null))
+                .hilfe("Wizard für einen neuen Tablespace: Dateien mit Blick auf das Laufwerk, wer ihn benutzt, mit welcher Quota."
+                        + " Braucht eine DBA-Verbindung (SYSTEM oder SYS)");
         neu("conn.edit", "Verbindung", "Bearbeiten …", null, () -> {
             ConnectionProfile p = requireSelection();
             if (p != null) {
@@ -2209,6 +2218,12 @@ public final class MainWindow implements ConnectionsView.Actions {
         UserWizard.show(frame, manager, userHost, profileId != null ? profileId : dbaFor(connectionsView.getSelectedProfile()));
     }
 
+    /** Öffnet den Wizard „Neuer Tablespace“; {@code profileId} wie bei {@link #newUser}. */
+    @Override
+    public void newTablespace(String profileId) {
+        SpaceWizard.show(frame, manager, userHost, profileId != null ? profileId : dbaFor(connectionsView.getSelectedProfile()));
+    }
+
     /** Id des DBA-Profils zur Datenbank dieses Profils, ohne Angabe zu der der aktiven Verbindung; {@code null}, wenn es keins gibt. */
     private String dbaFor(ConnectionProfile profile) {
         ConnectionProfile p = profile == null && manager.getActive() != null ? manager.getActive().getProfile() : profile;
@@ -2280,6 +2295,18 @@ public final class MainWindow implements ConnectionsView.Actions {
         @Override
         public File chooseFiles(java.awt.Component parent, File current) {
             return FileChoice.directory(parent, "directory", "Ordner für Dateien (Directory)");
+        }
+
+        @Override
+        public File chooseDataFolder(java.awt.Component parent, File current) {
+            return FileChoice.directory(parent, "datendateien", "Ordner für die Datendateien");
+        }
+
+        @Override
+        public void toWorksheet(ConnectionProfile profile, String title, String sql) {
+            Worksheet ws = sheets.newWorksheet(profile.getId());
+            ws.getEditor().insert(sql);
+            status.setMessage(title + ": Das Skript steht in " + ws.getName() + ". Es läuft erst, wenn du es ausführst.");
         }
 
         @Override

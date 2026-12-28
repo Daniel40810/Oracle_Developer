@@ -89,6 +89,9 @@ public class ConnectionsView extends JPanel {
         /** Den Wizard „Neuer Benutzer“ öffnen, mit diesem DBA-Profil vorbelegt. */
         default void newUser(String profileId) { }
 
+        /** Den Wizard „Neuer Tablespace“ öffnen, mit diesem DBA-Profil vorbelegt. */
+        default void newTablespace(String profileId) { }
+
         /** Das Passwort dieses Benutzers ändern: Datenbank, Tresor und PDF zusammen. */
         default void changePassword(ConnectionProfile profile) { }
     }
@@ -649,6 +652,8 @@ public class ConnectionsView extends JPanel {
 
     /** Menüpunkt am Profil eines DBA (SYSTEM, SYS oder Rolle SYSDBA). */
     public static final String NEW_USER = "Neuer Benutzer …";
+    /** Ebenso am Profil eines DBA. */
+    public static final String NEW_TABLESPACE = "Neuer Tablespace …";
     /** Beschriftung des Kontextmenüpunkts am Profil eines eigenen Benutzers. */
     public static final String CHANGE_PASSWORD = "Passwort ändern …";
 
@@ -713,6 +718,12 @@ public class ConnectionsView extends JPanel {
                     @Override
                     public void run() {
                         actions.newUser(p.getId());
+                    }
+                }));
+                menu.add(item(NEW_TABLESPACE, new Runnable() {
+                    @Override
+                    public void run() {
+                        actions.newTablespace(p.getId());
                     }
                 }));
             } else if (p.getRole() == ConnectionRole.DEFAULT) {
