@@ -697,6 +697,80 @@
         "bytes": 17748710,
         "sha256": "c54e9eafeee4736b9fd21f396beed7bc0903d78a145287d28fd1876ee24127d7"
       }
+    },
+    {
+      "id": "E11",
+      "titel": "Benutzer verwalten",
+      "staffel": "3 - Vertiefen",
+      "dauer_ms": 89333,
+      "breite": 1920,
+      "hoehe": 1080,
+      "bildrate": 30,
+      "sprache": "de",
+      "stand": "Oracle_Developer, Dezember 2026",
+      "erstellt": "2026-12-28",
+      "schlagworte": [
+        "Benutzer",
+        "CREATE USER",
+        "Wizard",
+        "Passwort",
+        "Passwortablauf",
+        "Tablespace",
+        "Quota",
+        "Directory",
+        "BFILE",
+        "Rollen",
+        "GRANT",
+        "DB_MDSYS",
+        "DB_CTXSYS",
+        "DB_ORDSYS",
+        "PDF",
+        "Zugangsdaten",
+        ".gitignore",
+        "DBA-Cockpit",
+        "DROP USER"
+      ],
+      "kapitel": [
+        {
+          "ab_ms": 0,
+          "titel": "Vorspann"
+        },
+        {
+          "ab_ms": 8105,
+          "titel": "Benutzer anlegen"
+        },
+        {
+          "ab_ms": 49333,
+          "titel": "Passwort ändern"
+        },
+        {
+          "ab_ms": 67499,
+          "titel": "Benutzer entfernen"
+        },
+        {
+          "ab_ms": 80564,
+          "titel": "Kurz gemerkt"
+        }
+      ],
+      "video": {
+        "datei": "e11_oracledev_benutzer.mp4",
+        "mime": "video/mp4",
+        "bytes": 22597948,
+        "sha256": "90239f115e11aee0122d08f74e9a01bb16d6ffa3aff05e9f84a960b6b96e7471"
+      },
+      "beschreibung": {
+        "datei": "e11_oracledev_benutzer.txt",
+        "mime": "text/plain",
+        "zeichensatz": "UTF-8",
+        "bytes": 4369,
+        "sha256": "a323e2857999ce19b70b1660de2653218a0568798a1f70bbb661e214916435d8"
+      },
+      "ohne_stimme": {
+        "datei": "e11_oracledev_benutzer_ohne_stimme.mp4",
+        "mime": "video/mp4",
+        "bytes": 22499852,
+        "sha256": "183d90f4fd77f56ecac30bad7d796d32d073df267b2530dc8042160f1a1a35a8"
+      }
     }
   ]
 }

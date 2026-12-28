@@ -1,0 +1,15 @@
+[
+ ["s00", "Ein neues Projekt braucht einen eigenen Benutzer in der Datenbank. Den legst du in sechs Schritten an.", "Ein neues Projekt braucht einen eigenen Benutzer in der Datenbank. Den legst du in sechs Schritten an."],
+ ["s10", "Im Menü Verbindung steht Neuer Benutzer. Ein Administrator legt ihn an, du gibst ihm einen Namen.", "Im Menü „Verbindung“ steht „Neuer Benutzer“. Ein Administrator legt ihn an, du gibst ihm einen Namen."],
+ ["s11", "Das Passwort erzeugt das Programm selbst: zwanzig Zeichen, die sich gut abtippen lassen.", "Das Passwort erzeugt das Programm selbst: 20 Zeichen, die sich gut abtippen lassen."],
+ ["s12", "Auf Wunsch bekommt der Benutzer einen eigenen Speicherbereich und einen Ordner für Dateien.", "Auf Wunsch bekommt der Benutzer einen eigenen Speicherbereich und einen Ordner für Dateien."],
+ ["s13", "Eine Vorlage kreuzt die passenden Rechte an. Jedes Häkchen kannst du ändern.", "Eine Vorlage kreuzt die passenden Rechte an. Jedes Häkchen kannst du ändern."],
+ ["s14", "Die Zugangsdaten kommen in ein PDF. Sein Ordner bleibt auf deinem Rechner, Gitt lässt ihn aus.", "Die Zugangsdaten kommen in ein PDF. Sein Ordner bleibt auf deinem Rechner, Git lässt ihn aus."],
+ ["s15", "Vor dem Anlegen siehst du jede Anweisung. Dann läuft alles Schritt für Schritt, und das PDF ist da.", "Vor dem Anlegen siehst du jede Anweisung. Dann läuft alles Schritt für Schritt, und das PDF ist da."],
+ ["s20", "Jeder Leucht-Turm im Cockpit ist ein Benutzer. Gelb heißt: Das Passwort läuft bald ab.", "Jeder Leuchtturm im Cockpit ist ein Benutzer. Gelb heißt: Das Passwort läuft bald ab."],
+ ["s21", "Passwort ändern erledigt alles zugleich: in der Datenbank, in der Verbindung und im PDF.", "„Passwort ändern“ erledigt alles zugleich: in der Datenbank, in der Verbindung und im PDF."],
+ ["s22", "Danach ist wieder alles im grünen Bereich.", "Danach ist wieder alles im grünen Bereich."],
+ ["s30", "Hier ist das Licht aus, das Konto ist gesperrt. Vor dem Entfernen siehst du, was alles daran hängt.", "Hier ist das Licht aus, das Konto ist gesperrt. Vor dem Entfernen siehst du, was alles daran hängt."],
+ ["s31", "Erst wenn du den Namen eintippst, lässt sich der Benutzer entfernen.", "Erst wenn du den Namen eintippst, lässt sich der Benutzer entfernen."],
+ ["s90", "Gute Sicht auf deine Benutzer! Alle elf Videos liegen im Projekt.", "Gute Sicht auf deine Benutzer! Alle elf Videos liegen im Projekt."]
+]

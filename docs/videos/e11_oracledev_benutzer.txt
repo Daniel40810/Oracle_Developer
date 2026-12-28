@@ -1,0 +1,66 @@
+KENNUNG: E11
+TITEL: Benutzer verwalten
+REIHE: Oracle_Developer - Erklärvideos
+STAFFEL: 3 - Vertiefen
+DATEI: e11_oracledev_benutzer.mp4
+DATEI_OHNE_STIMME: e11_oracledev_benutzer_ohne_stimme.mp4
+DAUER: 1:29
+DAUER_S: 89.3
+FORMAT: MP4, H.264 und AAC, 1920 x 1080, 30 Bilder/s
+SPRACHE: de
+STAND: Oracle_Developer, Dezember 2026
+ERSTELLT: 2026-12-28
+SCHLAGWORTE: Benutzer, CREATE USER, Wizard, Passwort, Passwortablauf, Tablespace, Quota, Directory, BFILE, Rollen, GRANT, DB_MDSYS, DB_CTXSYS, DB_ORDSYS, PDF, Zugangsdaten, .gitignore, DBA-Cockpit, DROP USER
+
+== KURZBESCHREIBUNG ==
+Das Video legt mit dem Wizard einen Benutzer für ein neues Projekt an, mit Passwort, Speicherbereich, Rechten und einem PDF
+für die Zugangsdaten. Danach ändert es im Cockpit ein Passwort, das bald abläuft, und entfernt einen alten Benutzer.
+
+== KAPITEL ==
+0:00  Vorspann
+0:08  Benutzer anlegen
+0:49  Passwort ändern
+1:07  Benutzer entfernen
+1:20  Kurz gemerkt
+
+== SCHRITTE ==
+1. Im Menü „Verbindung“ den Eintrag „Neuer Benutzer …“ wählen. Oben steht, wer anlegt: SYSTEM oder SYS. Darunter Namen und Zweck eintragen.
+2. Das vorgeschlagene Passwort übernehmen, neu erzeugen oder ein eigenes eintragen. Darunter steht, nach wie vielen Tagen es abläuft.
+3. Tablespace und Quota wählen. „Neuer Tablespace …“ legt einen eigenen an, „Einen Ordner für Dateien freigeben“ ein Directory für BFILE.
+4. Bei den Rechten eine Vorlage wählen und einzelne Häkchen ändern.
+5. Festlegen, ob die Verbindung dauerhaft eingerichtet wird. Darunter steht der Ordner für das PDF und ob Git ihn ausblendet; sonst schreibt der Wizard dort nichts.
+6. Die Anweisungen ansehen und „Anlegen“ drücken. Scheitert ein Schritt, lässt er sich wiederholen, auslassen oder alles zurücknehmen.
+7. Mit Alt+9 das Cockpit öffnen und „Benutzer“ wählen. Türkis heißt gültig, Gelb läuft in 30 Tagen ab, ohne Licht abgelaufen oder gesperrt.
+8. Einen Leuchtturm anklicken und „Passwort ändern …“ drücken. Das neue Passwort kommt auch in die gespeicherte Verbindung und in ein neues PDF, das alte heißt danach „(alt)“.
+9. „Entfernen …“ zeigt zuerst Objekte, Abhängigkeiten und offene Sitzungen. Der Knopf „Endgültig entfernen“ geht erst, wenn der Name eingetippt ist. Zurückholen lässt sich der Benutzer nicht.
+
+== TASTEN ==
+Alt+9  DBA-Cockpit
+
+== GESPROCHENER TEXT ==
+0:01  Ein neues Projekt braucht einen eigenen Benutzer in der Datenbank. Den legst du in sechs Schritten an.
+0:08  Im Menü „Verbindung“ steht „Neuer Benutzer“. Ein Administrator legt ihn an, du gibst ihm einen Namen.
+0:15  Das Passwort erzeugt das Programm selbst: 20 Zeichen, die sich gut abtippen lassen.
+0:21  Auf Wunsch bekommt der Benutzer einen eigenen Speicherbereich und einen Ordner für Dateien.
+0:27  Eine Vorlage kreuzt die passenden Rechte an. Jedes Häkchen kannst du ändern.
+0:33  Die Zugangsdaten kommen in ein PDF. Sein Ordner bleibt auf deinem Rechner, Git lässt ihn aus.
+0:40  Vor dem Anlegen siehst du jede Anweisung. Dann läuft alles Schritt für Schritt, und das PDF ist da.
+0:50  Jeder Leuchtturm im Cockpit ist ein Benutzer. Gelb heißt: Das Passwort läuft bald ab.
+0:58  „Passwort ändern“ erledigt alles zugleich: in der Datenbank, in der Verbindung und im PDF.
+1:04  Danach ist wieder alles im grünen Bereich.
+1:07  Hier ist das Licht aus, das Konto ist gesperrt. Vor dem Entfernen siehst du, was alles daran hängt.
+1:14  Erst wenn du den Namen eintippst, lässt sich der Benutzer entfernen.
+1:21  Gute Sicht auf deine Benutzer! Alle elf Videos liegen im Projekt.
+
+== SIEHE AUCH ==
+E01 Rundgang
+E08 Berichte und Claude-Info
+E09 Plan-Graph und Cockpit
+
+== NACHWEISE ==
+Bilder: Oracle_Developer, Stand Dezember 2026. Alle Benutzer, Passwörter, Fristen und Größen im Abschnitt „Benutzer“, in den
+Dialogen und im PDF sind erfunden; statt der Datenbank antwortet dort ein Stellvertreter. Die übrigen Zahlen im Cockpit sind ein
+Mitschnitt vom Lese-Benutzer ORADEV_MON (Oracle Database 21c). Der Ordner C:\Projekte\Oracle_Developer ist ein Beispiel.
+Musik: G. Verdi, La Traviata, „Amami, Alfredo“ (1853). Noten: Mutopia Project (Mutopia-2008/04/21-1401, Satz Alberto
+Corella), CC0 1.0; für diese Videos neu besetzt und mit FluidSynth und MuseScore_General eingespielt.
+Stimme: Piper, deutsche Stimme „Thorsten“ (CC0). Computerstimme.

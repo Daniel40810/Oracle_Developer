@@ -23,6 +23,7 @@ Baut die Videos in `docs/videos/`. Nichts davon gehört zum Programm; `build.xml
 | E08 Berichte und Claude-Info | `e08_oracledev_berichte` | 1:06 |
 | E09 Plan-Graph und Cockpit | `e09_oracledev_plan_cockpit` | 1:19 |
 | E10 Raster und Vektor | `e10_oracledev_raster_vektor` | 1:01 |
+| E11 Benutzer verwalten | `e11_oracledev_benutzer` | 1:29 |
 
 `stand.py e02 12.5` malt ein einzelnes Bild. Einen Abschnitt neu: `bauen.py e02 NAME 4`. Was die Drehbücher teilen, steht in `helfer.py`.
 
@@ -76,6 +77,11 @@ rechte Bereich von Anfang an breiter. Einiges ist nachgestellt oder gestellt; wa
 - **E09:** Die fünf Stände des Cockpits folgen im Film schneller aufeinander als im Mitschnitt. Die Eisberge laufen im Takt des Films.
 - **E10:** Das Satellitenbild ist `daten/Everest_Landsat.tif`, Landsat 7, 30.10.2000, U.S. Geological Survey, gemeinfrei, aus
   [geoutils-data](https://github.com/GlacioHack/geoutils-data). Export und Umrechnen brauchen GDAL (`apt install gdal-bin`).
+- **E11:** die ganze Benutzerverwaltung. Einen Mitschnitt gibt es dafür mit Absicht nicht, er enthielte echte Benutzer und Passwörter.
+  Stattdessen antwortet `Verwaltung.java`: sechs erfundene Benutzer, deren Fristen ab dem Tag des Drehs zählen; `CREATE USER`, `ALTER USER`
+  und `DROP USER` ändern den Bestand. Das Passwort im Bild würfelt das Programm bei jedem Dreh neu. Der Ordner der Zugangsdaten liegt beim
+  Dreh im Heimordner der Aufnahme, im Bild steht `C:\Projekte\Oracle_Developer\zugangsdaten`. Die Leuchtfeuer drehen sich im Takt des
+  Films. Die übrigen Zahlen im Cockpit kommen aus dem dritten Mitschnitt; der kennt den Abschnitt „Benutzer“ noch nicht.
 Mit `FILM_JAVA=-Dfilm.probe=true` wartet der Dreh nicht auf fehlende Kacheln, sondern schreibt nur ihre Liste.
 
 **Umgebung:** `einrichten.sh` holt alles Nötige unter Ubuntu: JDK 21, Xvfb (`-screen 0 3072x1728x24`, Oberfläche mit

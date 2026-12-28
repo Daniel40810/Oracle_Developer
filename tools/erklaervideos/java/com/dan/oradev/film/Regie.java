@@ -166,8 +166,11 @@ abstract class Regie {
             ablage.save(monitorProfil);
             tresor.store(monitorProfil.getId(), "film".toCharArray());
         }
-        verbindungen = new ConnectionManager((url, props) ->
-                (monitor != null && monitorProfil.getUser().equalsIgnoreCase(props.getProperty("user", "")) ? monitor : datenbank).verbindung());
+        for (ConnectionProfile p : weitere()) {
+            ablage.save(p);
+            tresor.store(p.getId(), "film".toCharArray());
+        }
+        verbindungen = new ConnectionManager((url, props) -> antwortet(props.getProperty("user", "")).verbindung());
         Settings einstellungen = new Settings();
         einstellungen(einstellungen);
         edt(() -> {
@@ -179,6 +182,16 @@ abstract class Regie {
         });
         ruhe(1500);
         parken();
+    }
+
+    /** Weitere Verbindungen, die das Programm in dieser Folge schon kennt. */
+    protected List<ConnectionProfile> weitere() {
+        return List.of();
+    }
+
+    /** Wer diesem Benutzer antwortet, wenn er sich anmeldet. */
+    protected Abspieler antwortet(String benutzer) throws java.sql.SQLException {
+        return monitor != null && monitorProfil.getUser().equalsIgnoreCase(benutzer) ? monitor : datenbank;
     }
 
     /** Einstellungen, mit denen das Programm in dieser Folge startet. */
@@ -217,7 +230,7 @@ abstract class Regie {
     }
 
     /** Das Verbindungsprofil, das im Film zu sehen ist. Ein echtes Passwort braucht es nicht: Es antwortet der Mitschnitt. */
-    private static ConnectionProfile profil(String kennung, String name, String benutzer) {
+    protected static ConnectionProfile profil(String kennung, String name, String benutzer) {
         ConnectionProfile p = new ConnectionProfile(kennung);
         p.setName(name);
         p.setHost("localhost");
@@ -327,6 +340,11 @@ abstract class Regie {
         reihen.put(name, 0);
         aufnehmen(name);
         System.out.println("Bild " + name);
+    }
+
+    /** Noch ein Bild an eine Reihe, die schon läuft. */
+    protected void anhaengen(String name) throws Exception {
+        aufnehmen(name);
     }
 
     private void aufnehmen(String name) throws Exception {
