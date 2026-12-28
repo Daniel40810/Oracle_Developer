@@ -46,7 +46,7 @@ public final class Drive {
     }
 
     /** {@code C:} oder {@code \\rechner\freigabe}; leer für einen Pfad ohne Laufwerk. */
-    static String root(String path) {
+    public static String root(String path) {
         String p = path == null ? "" : path.trim();
         if (p.matches("[A-Za-z]:.*")) {
             return p.substring(0, 2).toUpperCase(Locale.ROOT);

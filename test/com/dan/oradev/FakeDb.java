@@ -2003,12 +2003,13 @@ public final class FakeDb {
                     null}});
         }
         if (u.contains("DBA_TABLESPACE_USAGE_METRICS")) {
-            return named(new String[] {"A", "B", "C", "D", "E"}, new String[][] {
-                {"USERS", "PERMANENT", "26650", "32768", usersPercent}, {"SYSTEM", "PERMANENT", "1240", "32768", "3.8"},
-                {"TEMP", "TEMPORARY", "12", "32768", ".1"}});
+            return named(new String[] {"A", "B", "C", "D", "E", "F", "G", "H", "I"}, new String[][] {
+                {"USERS", "PERMANENT", "26650", "32768", usersPercent, "27000", "1", "5768", "C:\\ORADATA\\USERS01.DBF"},
+                {"SYSTEM", "PERMANENT", "1240", "32768", "3.8", "1300", "1", "31468", "C:\\ORADATA\\SYSTEM01.DBF"},
+                {"TEMP", "TEMPORARY", "12", "32768", ".1", "128", "1", "32640", "D:\\ORADATA\\TEMP01.DBF"}});
         }
         if (u.contains("FROM USER_SEGMENTS GROUP BY")) {
-            return named(new String[] {"A", "B", "C", "D", "E"}, new String[][] {{"USERS", null, "412", null, null}});
+            return named(new String[] {"A", "B", "C", "D", "E", "F", "G", "H", "I"}, new String[][] {{"USERS", null, "412", null, null, null, null, null, null}});
         }
         if (u.contains("FROM DBA_SEGMENTS")) {
             String[][] rows = moreSegments ? new String[][] {

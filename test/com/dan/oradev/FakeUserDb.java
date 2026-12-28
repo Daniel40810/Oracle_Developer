@@ -62,6 +62,25 @@ final class FakeUserDb implements ConnectionFactory {
     final Map<String, String> sorts = new TreeMap<String, String>();
     /** So viele Segmente liegen in dem Tablespace, nach dem gefragt wird. */
     int segments;
+    /** Stücke in den Dateien als {Datei, erster Block, Blöcke, Besitzer, Name, Art}; Papierkorb: BIN$… */
+    final List<String[]> extents = new ArrayList<String[]>();
+    /** Eigenschaften, soweit abweichend: Bigfile, Status. */
+    final List<String> bigfiles = new ArrayList<String>();
+    final Map<String, String> states = new TreeMap<String, String>();
+    /** Freier Platz je Tablespace in MB; ohne Eintrag 100. */
+    final Map<String, String> free = new TreeMap<String, String>();
+    /** Quotas als {Benutzer, Tablespace, Byte}. */
+    final List<String[]> quotas = new ArrayList<String[]>();
+    /** Was in einem Tablespace liegt, als {Besitzer, Art, Anzahl, MB}, und leere Tabellen als {Besitzer, Anzahl}. */
+    final List<String[]> shares = new ArrayList<String[]>();
+    final List<String[]> empties = new ArrayList<String[]>();
+    /** Was von außen daran hängt, je Abfrage in „Tablespace entfernen“. */
+    final List<String[]> foreignKeys = new ArrayList<String[]>();
+    final List<String[]> outsideIndexes = new ArrayList<String[]>();
+    final List<String[]> outsideLobs = new ArrayList<String[]>();
+    final List<String[]> splitTables = new ArrayList<String[]>();
+    final List<String[]> domains = new ArrayList<String[]>();
+    int sorting;
     /** Sieht der Datenbank-Dienst die Dateien im Directory? */
     boolean readsFolder = true;
     int objects;
@@ -132,7 +151,11 @@ final class FakeUserDb implements ConnectionFactory {
         Matcher m = Pattern.compile("CREATE USER (\\S+) IDENTIFIED BY \"([^\"]+)\"").matcher(sql);
         Matcher alter = Pattern.compile("ALTER USER (\\S+) IDENTIFIED BY \"([^\"]+)\"").matcher(sql);
         Matcher space = Pattern.compile("CREATE (?:BIGFILE |SMALLFILE )?(?:TEMPORARY )?TABLESPACE (\\S+)\\s+(?:DATA|TEMP)FILE(.*)", Pattern.DOTALL).matcher(sql);
-        Matcher home = Pattern.compile("ALTER USER (\\S+) (DEFAULT|TEMPORARY) TABLESPACE (\\S+)").matcher(sql);
+        Matcher home = Pattern.compile("ALTER USER (\\S+) (DEFAULT|TEMPORARY) TABLESPACE (\\S+)(?: QUOTA \\S+ ON \\S+)?").matcher(sql);
+        Matcher limit = Pattern.compile("ALTER DATABASE (?:DATA|TEMP)FILE '([^']+)'\\s+AUTOEXTEND ON NEXT \\S+ MAXSIZE (\\d+)([MG])").matcher(sql);
+        Matcher resize = Pattern.compile("ALTER DATABASE DATAFILE '([^']+)' RESIZE (\\d+)([MG])").matcher(sql);
+        Matcher more = Pattern.compile("ALTER TABLESPACE (\\S+) ADD (?:DATA|TEMP)FILE(?:\\s+'([^']+)')?\\s+SIZE (\\d+)M AUTOEXTEND ON NEXT \\S+ MAXSIZE (\\d+)([MG])").matcher(sql);
+        Matcher shrink = Pattern.compile("ALTER TABLESPACE (\\S+) SHRINK SPACE KEEP (\\d+)([MG])").matcher(sql);
         if (m.lookingAt()) {
             users.put(m.group(1), m.group(2));
         } else if (alter.lookingAt()) {
@@ -158,14 +181,51 @@ final class FakeUserDb implements ConnectionFactory {
                 files.add(new String[] {space.group(1), f.group(1) == null ? "C:\\OracleDaten\\OMF\\O1_MF_" + files.size() + ".DBF" : f.group(1), Integer.toString(mb),
                     f.group(4) == null ? Integer.toString(mb) : Integer.toString(Integer.parseInt(f.group(4)) * (f.group(5).equals("G") ? 1024 : 1))});
             }
+        } else if (limit.matches()) {
+            file(limit.group(1))[3] = mb(limit.group(2), limit.group(3));
+        } else if (resize.matches()) {
+            String[] f = file(resize.group(1));
+            for (String[] e : extents) {
+                // auch der Papierkorb hält eine Datei fest
+                if (e[0].equals(f[1]) && (Long.parseLong(e[1]) + Long.parseLong(e[2]) - 1) * 8 > Long.parseLong(mb(resize.group(2), resize.group(3))) * 1024) {
+                    throw new SQLException("ORA-03297: Datei enthält benutzte Daten über den angeforderten RESIZE-Wert hinaus", "72000", 3297);
+                }
+            }
+            f[2] = mb(resize.group(2), resize.group(3));
+        } else if (more.matches()) {
+            files.add(new String[] {more.group(1), more.group(2) == null ? "C:\\OracleDaten\\OMF\\O1_MF_" + files.size() + ".DBF" : more.group(2), more.group(3), mb(more.group(4), more.group(5))});
+        } else if (shrink.matches()) {
+            for (String[] f : files) {
+                f[2] = f[0].equals(shrink.group(1)) ? mb(shrink.group(2), shrink.group(3)) : f[2];
+            }
+        } else if (sql.startsWith("PURGE TABLESPACE ")) {
+            extents.removeIf(e -> e[4].startsWith("BIN$"));
+        } else if (sql.startsWith("DROP INDEX ")) {
+            domains.removeIf(d -> sql.equals("DROP INDEX " + d[0] + "." + d[1] + " FORCE"));
         } else if (home.matches()) {
             (home.group(2).equals("DEFAULT") ? homes : sorts).put(home.group(1), home.group(3));
         } else if (sql.startsWith("DROP TABLESPACE ")) {
+            if (!domains.isEmpty()) {
+                throw new SQLException("ORA-29857: Domain-Indizes und/oder sekundäre Objekte in Tablespace vorhanden", "99999", 29857);
+            }
             tablespaces.remove(sql.split(" ")[2]);
             files.removeIf(f -> f[0].equals(sql.split(" ")[2]));
         } else if (sql.startsWith("CREATE PROFILE ")) {
             profiles.add(sql.split(" ")[2]);
         }
+    }
+
+    private String[] file(String path) throws SQLException {
+        for (String[] f : files) {
+            if (f[1].equals(path)) {
+                return f;
+            }
+        }
+        throw new SQLException("ORA-01516: Nicht vorhandene Logdatei, Datendatei oder temporäre Datei \"" + path + "\"", "42000", 1516);
+    }
+
+    private static String mb(String n, String unit) {
+        return Long.toString(Long.parseLong(n) * (unit.equals("G") ? 1024 : 1));
     }
 
     private static String[] r(String... cells) {
@@ -330,6 +390,9 @@ final class FakeUserDb implements ConnectionFactory {
 
     /** Fragen, die „Neuer Tablespace“ stellt; {@code false}: keine davon. */
     private boolean space(String sql, List<String[]> l) {
+        if (manage(sql, l)) {
+            return true;
+        }
         if (sql.contains("'DEFAULT_TBS_TYPE'")) {
             l.add(r("DEFAULT_PERMANENT_TABLESPACE", "USERS"));
             l.add(r("DEFAULT_TBS_TYPE", bigByDefault ? "BIGFILE" : "SMALLFILE"));
@@ -356,6 +419,109 @@ final class FakeUserDb implements ConnectionFactory {
                 }
             }
             l.add(r(tablespaces.contains(name) ? "ONLINE" : null, Integer.toString(n), n == 0 ? null : Long.toString(Math.round(mb))));
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    /** Fragen, die „Vergrößern“, „Platz zurückgeben“ und „Tablespace entfernen“ stellen; {@code false}: keine davon. */
+    private boolean manage(String sql, List<String[]> l) {
+        if (sql.startsWith("SELECT contents, bigfile, block_size, status FROM dba_tablespaces")) {
+            String t = literal(sql, "tablespace_name = ");
+            if (tablespaces.contains(t)) {
+                l.add(r(t.contains("TEMP") ? "TEMPORARY" : t.startsWith("UNDO") ? "UNDO" : "PERMANENT", bigfiles.contains(t) ? "YES" : "NO", "8192", states.containsKey(t) ? states.get(t) : "ONLINE"));
+            }
+        } else if (sql.startsWith("SELECT file_id, file_name, ")) {
+            String t = literal(sql, "tablespace_name = ");
+            for (int i = 0; i < files.size(); i++) {
+                String[] f = files.get(i);
+                if (f[0].equals(t)) {
+                    boolean grows = Double.parseDouble(f[3]) > Double.parseDouble(f[2]);
+                    l.add(r(Integer.toString(i + 1), f[1], f[2], grows ? "YES" : "NO", grows ? f[3] : "0", grows ? "50" : "0"));
+                }
+            }
+        } else if (sql.contains("FROM dba_free_space") || sql.contains("FROM dba_temp_free_space")) {
+            String t = literal(sql, "tablespace_name = ");
+            l.add(r(free.containsKey(t) ? free.get(t) : "100"));
+        } else if (sql.startsWith("SELECT file_id, block_id, blocks, ")) {
+            String t = literal(sql, "tablespace_name = ");
+            for (String[] e : extents) {
+                // wie Oracle: Was im Papierkorb liegt, steht nicht in DBA_EXTENTS
+                for (int i = 0; i < files.size() && !e[4].startsWith("BIN$"); i++) {
+                    if (files.get(i)[1].equals(e[0]) && files.get(i)[0].equals(t)) {
+                        l.add(r(Integer.toString(i + 1), e[1], e[2], e[3], e[4], e[5]));
+                    }
+                }
+            }
+        } else if (sql.startsWith("SELECT COUNT(*), ROUND(SUM(DECODE(autoextensible") || sql.startsWith("SELECT ROUND(SUM(bytes) / 1048576, 1) FROM dba_temp_files")) {
+            String t = literal(sql, "tablespace_name = ");
+            int n = 0;
+            double now = 0;
+            double top = 0;
+            for (String[] f : files) {
+                if (f[0].equals(t)) {
+                    n++;
+                    now += Double.parseDouble(f[2]);
+                    top += Math.max(Double.parseDouble(f[2]), Double.parseDouble(f[3]));
+                }
+            }
+            l.add(sql.startsWith("SELECT COUNT") ? r(Integer.toString(n), Double.toString(top)) : r(Double.toString(now)));
+        } else if (sql.startsWith("SELECT tablespace_name FROM dba_tablespaces WHERE contents = ")) {
+            boolean temp = sql.contains("'TEMPORARY'");
+            for (String t : tablespaces) {
+                if (t.contains("TEMP") == temp && !t.startsWith("SYS") && !t.startsWith("UNDO") && !sql.contains("'" + t + "'")) {
+                    l.add(r(t));
+                }
+            }
+        } else if (sql.startsWith("SELECT u.username, NVL(q.max_bytes")) {
+            boolean temp = sql.contains("WHERE u.temporary_tablespace");
+            String t = literal(sql, temp ? "u.temporary_tablespace = " : "u.default_tablespace = ");
+            for (String u : users.keySet()) {
+                Map<String, String> m = temp ? sorts : homes;
+                if (t.equals(m.containsKey(u) ? m.get(u) : temp ? "TEMP" : "USERS")) {
+                    String quota = "0";
+                    for (String[] q : quotas) {
+                        quota = q[0].equals(u) && q[1].equals(t) ? q[2] : quota;
+                    }
+                    l.add(r(u, quota, u.equals("ALDI") ? "J" : "N"));
+                }
+            }
+        } else if (sql.startsWith("SELECT username, tablespace_name FROM dba_ts_quotas")) {
+            String t = literal(sql, "tablespace_name <> ");
+            for (String[] q : quotas) {
+                if (!q[1].equals(t)) {
+                    l.add(r(q[0], q[1]));
+                }
+            }
+        } else if (sql.startsWith("SELECT COUNT(*), NVL(SUM(space), 0) FROM dba_recyclebin")) {
+            long n = 0;
+            long size = 0;
+            for (String[] e : extents) {
+                for (String[] f : files) {
+                    if (e[4].startsWith("BIN$") && f[1].equals(e[0]) && f[0].equals(literal(sql, "ts_name = "))) {
+                        n++;
+                        size += Long.parseLong(e[2]);
+                    }
+                }
+            }
+            l.add(r(Long.toString(n), Long.toString(size)));
+        } else if (sql.startsWith("SELECT s.owner, s.segment_type, COUNT(*)")) {
+            l.addAll(shares);
+        } else if (sql.startsWith("SELECT owner, COUNT(*) FROM dba_tables WHERE tablespace_name")) {
+            l.addAll(empties);
+        } else if (sql.contains("c.constraint_type = 'R' AND t.tablespace_name")) {
+            l.addAll(foreignKeys);
+        } else if (sql.startsWith("SELECT i.owner || '.' || i.index_name")) {
+            l.addAll(outsideIndexes);
+        } else if (sql.contains("FROM dba_lobs l JOIN")) {
+            l.addAll(outsideLobs);
+        } else if (sql.startsWith("SELECT table_owner || '.' || table_name FROM dba_tab_partitions")) {
+            l.addAll(splitTables);
+        } else if (sql.contains("i.index_type = 'DOMAIN'")) {
+            l.addAll(domains);
+        } else if (sql.contains("v$tempseg_usage")) {
+            l.add(r(Integer.toString(sorting)));
         } else {
             return false;
         }

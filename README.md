@@ -41,7 +41,7 @@ Geschrieben in Java 21 mit Swing, auf den eigenen Bibliotheken [**FStyle**](http
 | **PowerShell** | Skripte und Konsole in einer bleibenden Sitzung; `sql '…'` fragt die offene Verbindung ab, `Out-OraGrid` füllt die Ergebnisfläche |
 | **Oracle Text** | Text-Indizes, Präferenzen, Stopplisten, Thesauri und Extraktions-Policies im Schemabaum; Textsuche-Werkbank mit Score, markierter Vorschau, Erklärbaum, Vorschlägen und Facetten; Kategorien, Gruppen und Entitäten zu jedem Treffer; Treffer mit Geometrie auf der Karte nach Score gefärbt; Übungsschema CTX_DEMO mit 152 Beispielen |
 | **Claude-Info** | Steckbrief eines Schemas für Claude als PDF und Markdown: Rechte und Kann-Liste, Tabellen mit Spalten und Schlüsseln, Beziehungen, Views und PL/SQL, Spatial, Oracle Text, im Anhang die DDL – vorn „Hinweise für Claude“ mit Fallstricken und Konventionen des Schemas; dazu, was sich seit der letzten Claude-Info geändert hat (auch als Kurzfassung), und ein GRANT-Skript für fehlende Rechte |
-| **Dazu** | 277 Schnipsel mit Standardanweisungen, Plan-Graph, DBA-Cockpit mit Bildern (Nixie-Röhren, Wartegraph, Reagenzgläser, Echolot, Eisberge), Wizards für neue Benutzer und Tablespaces, Befehlspalette, zwei Themen, Paketierung als `.exe` |
+| **Dazu** | 277 Schnipsel mit Standardanweisungen, Plan-Graph, DBA-Cockpit mit Bildern (Nixie-Röhren, Wartegraph, Reagenzgläser, Echolot, Eisberge), Wizards und Dialoge für Benutzer und Tablespaces, Befehlspalette, zwei Themen, Paketierung als `.exe` |
 
 > Die Bilder zeigen Beispieldaten aus der Test-Datenbank des Projekts.
 
@@ -263,6 +263,26 @@ Speicherplatz für ein Projekt. Wie bei „Neuer Benutzer" führt erst „Anlege
    Platte voll. „Wieder entfernen" geht im selben Lauf, solange nichts darin liegt, auch keine leere Tabelle.
 
 Das Laufwerk ist nur zu sehen, wenn die Datenbank auf demselben Rechner läuft wie das Programm.
+
+#### Vergrößern, Platz zurückgeben, entfernen
+
+<p align="center">
+  <img src="docs/bilder/tablespace_dialoge.png" width="920" alt="Dialoge „Tablespace vergrößern“ und „Platz zurückgeben“ (erfundene Daten)">
+</p>
+
+Im Cockpit „Speicher" einen Tablespace wählen, dann Knopf oder Rechtsklick. Jeder Dialog liest erst und zeigt, was er tun
+wird; das Skript geht auf Knopfdruck auch ins Worksheet.
+
+- **„Vergrößern …"** hebt die Höchstgröße an. Ist eine Datei mit 32 GB am Ende (bei 8-KB-Blöcken), kommt eine weitere dazu.
+  Das Glas zeigt, ob die Platte das hergibt.
+- **„Platz zurückgeben …"** malt jede Datei von vorn bis hinten: was belegt ist, was frei bleibt, was zurückgeht.
+  Oracle kann eine Datei nur hinten kürzen, bis zum letzten belegten Stück; welches Objekt dort liegt, steht dabei. Auch
+  Gelöschtes im Papierkorb hält das Ende fest, und wo es liegt, verrät Oracle nicht: Auf Häkchen leert der Dialog ihn vorher,
+  sonst tastet er sich heran, so weit es geht. Vor dem Kürzen misst er noch einmal nach.
+- **„Entfernen …"** zeigt, wem was darin gehört – auch leere Tabellen –, welche Fremdschlüssel und Indizes von außen daran
+  hängen und welche Benutzer dort ablegen; sie ziehen in einen anderen Tablespace um und nehmen ihre Quota mit. Was Oracle ablehnen
+  würde, steht vorher da, samt Abhilfe. Erst der eingetippte Name schaltet den Knopf frei. SYSTEM, SYSAUX, Undo und die
+  Standard-Tablespaces der Datenbank sind tabu. Zurückholen lässt sich nichts.
 
 ### Schemabaum und Objektansichten
 
@@ -900,7 +920,9 @@ ein; Höhe und Zustand merkt sich das Programm.
   Wartezeit, die an ihm hängt.
 - **Speicher:** wahlweise Reagenzgläser – der Füllstand je Tablespace, gelb ab 75 %, rot ab 90 % – oder ein Echolot:
   je Tablespace eine Spur über die Zeit, der Grund ist die Belegung, das Wasser darüber der freie Platz. Gemessen wird
-  gegen die Höchstgröße, nicht gegen die Festplatte. „Neuer Tablespace …" öffnet den Wizard.
+  gegen die Höchstgröße, nicht gegen die Festplatte; die steht daneben als Kachel, mit dem Platz, den die Dateien noch
+  beanspruchen dürfen. Ab 90 % warnt die Zeile unter den Pillen. Vier Knöpfe legen Tablespaces an, vergrößern,
+  verkleinern und entfernen sie.
 - **Größte Objekte:** je Tabelle ein Eisberg, über Wasser die Tabelle, darunter Indizes und LOBs. Eine eigene
   Abfrage ordnet alle Segmente ihrer Tabelle zu, auch die Indextabellen räumlicher Indizes (`MDRT_…$`). Sie läuft
   nur, wenn das Bild zu sehen ist, und mit „Auto" höchstens einmal in der Minute. Im Grid nennt die Spalte TABELLE,
@@ -1055,9 +1077,10 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase35SmokeTest` | Wizard „Neuer Benutzer“ mit einem Stellvertreter von Schritt 1 bis zum PDF: Namen, Passwort, Tablespace, Vorlagen, „Wie ein vorhandener Benutzer“, Ordner erst nach dem Eintrag in `.gitignore`, Anweisungen, Probeanmeldung, Verbindung; anhalten, nochmal versuchen, auslassen, wieder entfernen; kein DBA, CDB-Root, fehlende Rollen; Passwörter in Historie (auch alten Einträgen) und Exporten maskiert; Passwort-Erzeuger; PDF mit Kennwort; Hauptfenster mit Befehl, Kontextmenü und Tresor | 86 |
 | `Phase36SmokeTest` | Benutzer verwalten mit Stellvertretern: Directory im Wizard (Pfade, Leseprobe, anderer Rechner, wieder entfernen); „Passwort ändern“ selbst und als DBA, Tresor nur auf dieser Datenbank, PDFs mit „(alt)“, abgelaufen, gesperrt, abgelehnt, Tresor gestört; „Benutzer entfernen“ mit Vorschau, Bestätigung, fremden Sitzungen, Aufräumen; Cockpit-Abschnitt mit Bild, Knöpfen und „Auto“, auch wenn es weniger Benutzer werden; Hinweis auf den Ablauf beim Verbinden | 76 |
 | `Phase37SmokeTest` | Wizard „Neuer Tablespace“ mit einem Stellvertreter: Namen, Daten, temporär, Bigfile, Oracle Managed Files, mehrere Dateien ab 32 GB; ein erfundenes Laufwerk mit genug, zu wenig und gar keinem Platz, andere Rechner; Ordner und vorhandene Dateien; Quota und Standard je Benutzer; alle Anweisungen Wort für Wort; ORA-01119 mit vier Ursachen, nochmal versuchen, auslassen, zurück zum Plan, wieder entfernen; Knopf im Cockpit, Befehl, Kontextmenü, Skript im Worksheet | 77 |
+| `Phase38SmokeTest` | Tablespaces verwalten mit einem Stellvertreter: „Vergrößern“ (Grenze, weitere Dateien, Bigfile, temporär, Oracle Managed Files, volle Platte, kein Schreibrecht); „Platz zurückgeben“ (letztes Stück, Papierkorb, Luft, mehrere Dateien, ORA-03297 mit neuem Messen, temporär); „Entfernen“ (tabu, was Oracle ablehnt, Vorschau, Bestätigung, inzwischen Dazugekommenes, Text-Index, Umzug mit Quota, temporär in Benutzung); alle Anweisungen Wort für Wort; Cockpit mit Laufwerk, Warnung ab 90 %, Knöpfen, auch schmal | 72 |
 
 **Gegen die echte Umgebung** – das Passwort wird abgefragt, Profile mit SYSDBA-Rolle werden abgelehnt (außer von
-`Phase34Check` bis `Phase37Check`, die einen DBA brauchen):
+`Phase34Check` bis `Phase38Check`, die einen DBA brauchen):
 
 | Klasse | Prüft | Ändert |
 |---|---|---|
@@ -1092,6 +1115,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase35Check` | Der Wizard legt zwei Benutzer an: „Alles“ mit eigenem Tablespace (Tablespaces, Quota, Rollen, System- und Paketrechte Soll gegen Ist; als Benutzer Tabelle und eigene Prozedur mit `CTX_DDL`) und „Nur lesen“ auf CTX_DEMO (liest, sperrt und ändert nichts); „Wie ein vorhandener Benutzer“ für alle eigenen Benutzer gelesen; Historie ohne lesbare Passwörter | braucht ein DBA-Profil; fragt vor dem Schreiben; legt dann `ORADEV_P35_A`, `ORADEV_P35_B`, den Tablespace `ORADEV_P35_DATA` und bei Bedarf das Oracle-Profil `ORADEV_APP` an und entfernt alles wieder; legt `docs/bilder/benutzer_wizard.png` ab |
 | `Phase36Check` | Ein Benutzer von Anfang bis Ende: Wizard mit Tablespace und Directory, eine Datei als BFILE gelesen; Passwort selbst geändert und als DBA nach einer Sperre, das alte geht nicht mehr; Cockpit-Abschnitt „Benutzer“ als DBA und als er selbst; „Benutzer entfernen“ hält bei einer offenen Sitzung an, beendet sie auf Häkchen und räumt auf; für ORDX und ALDI nur die Vorschau | braucht ein DBA-Profil; fragt vor dem Schreiben; legt dann `ORADEV_P36`, den Tablespace `ORADEV_P36_DATA`, das Directory `ORADEV_P36_DATEIEN` und den Ordner `C:\OracleDaten\ORADEV_P36` an und entfernt alles wieder |
 | `Phase37Check` | Der Wizard „Neuer Tablespace“ liest Dateien, Wachstum und Laufwerk (unabhängig nachgerechnet); ein Tablespace mit 10 MB samt Quota und Standard für einen Wegwerf-Benutzer, dessen neue Tabelle dort landet; zurücknehmen geht erst, wenn er ganz leer ist (auch eine leere Tabelle ohne Segment hält ihn), danach ist die Datei von der Platte; ein temporärer Bigfile-Tablespace; ein Ordner, den es nicht gibt, mit Erklärung zu ORA-01119 | braucht ein DBA-Profil; fragt vor dem Schreiben; legt dann `ORADEV_P37`, `ORADEV_P37_DATA` und `ORADEV_P37_TEMP` an und entfernt alles wieder |
+| `Phase38Check` | Cockpit „Speicher“ gegen unabhängige Summen; für jeden vorhandenen Tablespace nur die Vorschau von „Platz zurückgeben“ und „Entfernen“, mit Zeiten; ein eigener: Grenze anheben, zweite Datei, füllen, erst ohne und dann mit geleertem Papierkorb kürzen, entfernen trotz leerer Tabelle, Text-Index, Fremdschlüssel und Index von außen; der Benutzer zieht mit seiner Quota um; ein temporärer, verkleinert und entfernt | braucht ein DBA-Profil; fragt vor dem Schreiben; legt dann `ORADEV_P38`, `ORADEV_P38_DATA` und `ORADEV_P38_TEMP` (zusammen unter 400 MB) an und entfernt alles wieder |
 
 **In der Datenbank** – der Prüflauf des Übungsschemas, als CTX_DEMO im Worksheet:
 
@@ -1110,7 +1134,7 @@ Alles liegt unter `com.dan.oradev`; Bezeichner sind englisch, Kommentare und Obe
 | `app` | Hauptfenster, Befehle, Statuszeile, Startseite, Programmsymbol |
 | `conn` | Profile, Verbindungsverwaltung, Passwort-Tresor, Schemabaum |
 | `user` | Benutzer verwalten: Wizard „Neuer Benutzer“ (Lesen der Datenbank, Rechte und Vorlagen, Plan, Directory), „Passwort ändern“, „Benutzer entfernen“, Läufe Schritt für Schritt, Passwort-Erzeuger, Ordner mit Git-Prüfung, PDF |
-| `space` | Tablespaces: Wizard „Neuer Tablespace“ (Lesen der Datenbank, Plan mit Dateien und Anweisungen, Lauf), das Laufwerk und sein Bild |
+| `space` | Tablespaces: Wizard „Neuer Tablespace“ (Lesen der Datenbank, Plan mit Dateien und Anweisungen, Lauf), das Laufwerk und sein Bild; „Vergrößern“, „Platz zurückgeben“ mit dem Bild jeder Datei und „Entfernen“ mit Vorschau |
 | `dock` | Zonen mit verschiebbaren Reitern |
 | `sql` | Ausführung auf einem Faden je Sitzung, Skriptzerlegung, Ergebnis, Fehler, Bindevariablen |
 | `editor`, `grid`, `sheet` | Editor mit Hervorhebung, Ergebnis-Grid mit Datenbalken, Worksheets, Ausgabe, Historie |
@@ -1212,6 +1236,9 @@ und Schnipsel, die etwas ändern, erzeugen Text; PowerShell-Rezepte dieser Art t
 - **Neuer Tablespace:** kennt Blockgröße, Extents und Segmentverwaltung nur in der Vorgabe von Oracle; Verschlüsselung und
   Undo-Tablespaces legt er nicht an. „Wie weit die anderen Dateien noch wachsen dürfen" zählt nur die Dateien der
   angemeldeten PDB, nicht die des CDB-Root und anderer PDBs. Ein Netzlaufwerk (`\\rechner\freigabe`) zeigt er nicht.
+- **Tablespaces verwalten:** Objekte, die am Ende einer Datei im Weg liegen, nennt „Platz zurückgeben", zieht sie aber nicht um.
+  Dateien verschieben, Offline und Nur-Lesen gibt es nicht. Den Undo-Tablespace verkleinert und entfernt das Programm nicht.
+  Liegen die Dateien eines Tablespace auf mehreren Laufwerken, zählt das Cockpit sein Wachstum zu dem der ersten.
 - **Oracle Text:** `CTX_ENTITY.EXTRACT` kennt nur Englisch; deutsche Funde gibt es nur über eigene Regeln, und nach
   ä, ö, ü, ß oder ° verschluckt EXTRACT den folgenden Leerraum – darum die Umschrift, in der auch die Regeln stehen
   müssen. Eine Koordinate direkt vor dem Satzpunkt und Monatsnamen im Datum finden die Regeln von CTX_DEMO nicht.

@@ -40,6 +40,8 @@ final class DriveGauge extends JComponent {
     private transient Drive drive;
     private double startMb;
     private double topMb;
+    private String startWord = "am Anfang ";
+    private String topWord = "höchstens ";
     /** Gezeigte Anteile (belegt, Anfang, Höchstgröße); sie laufen den wahren weich nach. */
     private final double[] shown = new double[3];
     private final Timer timer = new Timer(16, e -> ease());
@@ -47,6 +49,12 @@ final class DriveGauge extends JComponent {
     DriveGauge() {
         setPreferredSize(new Dimension(400, TUBE + 30));
         setMinimumSize(new Dimension(200, TUBE + 30));
+    }
+
+    /** Beschriftung der beiden neuen Anteile, wenn es nicht um einen neuen Tablespace geht. */
+    void words(String start, String top) {
+        startWord = start;
+        topWord = top;
     }
 
     void set(Drive drive, double startMb, double topMb) {
@@ -107,8 +115,8 @@ final class DriveGauge extends JComponent {
         if (drive == null) {
             return "";
         }
-        return drive.getName() + " belegt " + Drive.size(drive.getUsed() / 1048576.0) + " von " + Drive.size(drive.getTotal() / 1048576.0) + ", neu "
-                + Drive.size(startMb) + (topMb > startMb ? ", höchstens " + Drive.size(topMb) : "") + ", dann " + (left() < 0 ? "fehlen " : "frei ") + Drive.size(Math.abs(left()));
+        return drive.getName() + " belegt " + Drive.size(drive.getUsed() / 1048576.0) + " von " + Drive.size(drive.getTotal() / 1048576.0) 
+                + (startMb > 0 ? ", neu " + Drive.size(startMb) : "") + (topMb > startMb ? ", " + topWord + Drive.size(topMb) : "") + ", dann " + (left() < 0 ? "fehlen " : "frei ") + Drive.size(Math.abs(left()));
     }
 
     @Override
@@ -129,7 +137,7 @@ final class DriveGauge extends JComponent {
         boolean over = left() < 0;
         Color mine = over ? RED : GOLD;
         double used = Math.min(w, shown[0] * w);
-        double start = Math.max(MIN, shown[1] * w);
+        double start = startMb > 0 ? Math.max(MIN, shown[1] * w) : 0;
         double top = Math.max(start, shown[2] * w);
         if (topMb > startMb) {
             top = Math.max(top, start + MIN);
@@ -152,8 +160,8 @@ final class DriveGauge extends JComponent {
 
         g.setFont(th.getFont(FFontRole.CAPTION));
         int x = legend(g, 2, SEA, false, "belegt " + Drive.size(drive.getUsed() / 1048576.0));
-        x = legend(g, x, mine, false, "am Anfang " + Drive.size(startMb));
-        x = topMb > startMb ? legend(g, x, mine, true, "höchstens " + Drive.size(topMb)) : x;
+        x = startMb > 0 ? legend(g, x, mine, false, startWord + Drive.size(startMb)) : x;
+        x = topMb > startMb ? legend(g, x, mine, true, topWord + Drive.size(topMb)) : x;
         legend(g, x, null, false, over ? "dafür fehlen " + Drive.size(-left()) : "dann noch frei " + Drive.size(left()));
         g.dispose();
     }

@@ -10,6 +10,7 @@ import com.dan.fstyle.FTheme;
 import com.dan.oradev.app.OraLook;
 import com.dan.oradev.grid.ResultGrid;
 import com.dan.oradev.meta.PillBar;
+import com.dan.oradev.space.Drive;
 import com.dan.oradev.sql.Cell;
 import com.dan.oradev.sql.OraError;
 import com.dan.oradev.sql.ResultCursor;
@@ -21,11 +22,14 @@ import com.dan.oradev.text.TextCatalog;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
-import java.awt.FlowLayout;
+import java.awt.Insets;
+import java.awt.LayoutManager;
 import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
@@ -97,6 +101,18 @@ public final class CockpitView extends JPanel {
         /** Öffnet den Wizard „Neuer Tablespace“. */
         default void newTablespace() { }
 
+        /** Öffnet „Tablespace vergrößern“ für einen Tablespace der aktiven Datenbank. */
+        default void growTablespace(String name) { }
+
+        /** Öffnet „Platz zurückgeben“ für einen Tablespace der aktiven Datenbank. */
+        default void shrinkTablespace(String name) { }
+
+        /** Öffnet „Tablespace entfernen“ für einen Tablespace der aktiven Datenbank. */
+        default void dropTablespace(String name) { }
+
+        /** Das Laufwerk mit dieser Datendatei; {@code null}, wenn die aktive Datenbank woanders läuft oder es nicht zu sehen ist. */
+        default Drive drive(String path) { return null; }
+
         /** Öffnet den Wizard „Neuer Benutzer“. */
         default void newUser() { }
 
@@ -144,13 +160,16 @@ public final class CockpitView extends JPanel {
     private final PillBar pills = new PillBar();
     private final ResultGrid grid = new ResultGrid();
     private final JPanel header = new JPanel(new BorderLayout());
-    private final JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+    private final JPanel buttons = new JPanel(new Rows());
     private final FButton refresh = new FButton("Aktualisieren");
     private final FButton auto = new FButton("Auto: aus");
     private final FButton action = new FButton(" ");
     private final FButton optimize = new FButton("Skript: OPTIMIZE");
     private final FButton errors = new FButton("Fehler ansehen");
     private final FButton newTablespace = new FButton("Neuer Tablespace …");
+    private final FButton growTablespace = new FButton("Vergrößern …");
+    private final FButton shrinkTablespace = new FButton("Platz zurückgeben …");
+    private final FButton dropTablespace = new FButton("Entfernen …");
     private final FButton newUser = new FButton("Neuer Benutzer …");
     private final FButton removeUser = new FButton("Entfernen …");
     private final FButton bild = new FButton("Bild: an");
@@ -175,6 +194,9 @@ public final class CockpitView extends JPanel {
     private int generation;
     private int pending;
     private String stamp = "";
+    /** Das engste Laufwerk mit Datendateien und wie weit sie darauf noch wachsen dürfen (MB); {@code null}: nicht zu sehen. */
+    private transient Drive disk;
+    private double diskGrowth;
     /** Was der zweite Leseschritt des Abschnitts „Oracle Text“ nicht lesen konnte, oder {@code null}. */
     private String textNote;
     /** Warum „Oracle Text“ nicht über die DBA-Sichten kam, obwohl sie lesbar sind, oder {@code null}. */
@@ -202,8 +224,14 @@ public final class CockpitView extends JPanel {
         ghost(optimize, this::runOptimize);
         ghost(errors, this::runErrors);
         ghost(newTablespace, () -> host.newTablespace());
+        ghost(growTablespace, () -> runTablespace(1));
+        ghost(shrinkTablespace, () -> runTablespace(2));
+        ghost(dropTablespace, () -> runTablespace(3));
         ghost(newUser, () -> host.newUser());
         ghost(removeUser, this::runRemoveUser);
+        growTablespace.setToolTipText("Lässt den gewählten Tablespace weiter wachsen: höhere Grenze oder eine weitere Datei");
+        shrinkTablespace.setToolTipText("Zeigt, wo in den Dateien etwas liegt, und kürzt sie um das freie Ende");
+        dropTablespace.setToolTipText("Zeigt, was im gewählten Tablespace liegt und wer davon abhängt, und entfernt ihn nach Bestätigung");
         optimize.setToolTipText("CTX_DDL.OPTIMIZE_INDEX für den gewählten Text-Index als Skript ins Worksheet");
         errors.setToolTipText("Abfrage auf CTX_USER_INDEX_ERRORS für den gewählten Text-Index ins Worksheet");
         refresh.setToolTipText("Liest alle Abschnitte neu");
@@ -212,7 +240,14 @@ public final class CockpitView extends JPanel {
         buttons.setOpaque(false);
         JPanel top = new JPanel(new BorderLayout());
         top.setOpaque(false);
-        top.add(buttons, BorderLayout.WEST);
+        top.add(buttons, BorderLayout.CENTER);
+        header.addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent e) {
+                // schmaler oder breiter: vielleicht eine Reihe Knöpfe mehr oder weniger
+                header.revalidate();
+            }
+        });
         header.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
         header.add(top, BorderLayout.NORTH);
         header.add(gauges, BorderLayout.CENTER);
@@ -485,6 +520,9 @@ public final class CockpitView extends JPanel {
         d.loaded = true;
         d.gen = generation;
         d.cursor = cursor(s, rows);
+        if (s.getKind() == CockpitSection.Kind.STORAGE) {
+            seeDisk(rows);
+        }
         pending = Math.max(0, pending - 1);
         if (pending == 0) {
             stamp = new SimpleDateFormat("HH:mm:ss").format(new Date());
@@ -560,7 +598,11 @@ public final class CockpitView extends JPanel {
         boolean text = s.getKind() == CockpitSection.Kind.TEXT;
         optimize.setVisible(text);
         errors.setVisible(text);
-        newTablespace.setVisible(s.getKind() == CockpitSection.Kind.STORAGE);
+        boolean storage = s.getKind() == CockpitSection.Kind.STORAGE;
+        newTablespace.setVisible(storage);
+        growTablespace.setVisible(storage && !d.own);
+        shrinkTablespace.setVisible(storage && !d.own);
+        dropTablespace.setVisible(storage && !d.own);
         boolean users = s.getKind() == CockpitSection.Kind.USERS;
         newUser.setVisible(users);
         removeUser.setVisible(users && !d.own);
@@ -578,6 +620,8 @@ public final class CockpitView extends JPanel {
             pills.setInfo(textInfo(d), false);
         } else if (users && !d.own) {
             pills.setInfo(usersInfo(d), false);
+        } else if (storage && !d.own) {
+            pills.setInfo(storageInfo(d), fullest(d) != null);
         } else if (d.own) {
             pills.setInfo("ohne DBA-Rechte: " + s.getOwnNote(), false);
         } else {
@@ -614,6 +658,48 @@ public final class CockpitView extends JPanel {
         }
         return what + " · " + waiting + " wartend · " + withErrors + " mit Fehlern"
                 + (d.own ? "" : " · über die DBA-Sichten") + " · Stand " + stamp + tail;
+    }
+
+    /** Sucht das Laufwerk mit dem wenigsten freien Platz, auf dem Dateien der Datenbank liegen. */
+    private void seeDisk(List<String[]> rows) {
+        CockpitSection s = CockpitSection.of(CockpitSection.Kind.STORAGE);
+        disk = null;
+        diskGrowth = 0;
+        Map<String, Double> growth = new LinkedHashMap<String, Double>();
+        Map<String, String> paths = new LinkedHashMap<String, String>();
+        for (String[] r : rows) {
+            String path = s.column("DATEI") < r.length ? r[s.column("DATEI")] : null;
+            if (path != null) {
+                // liegen die Dateien eines Tablespace auf mehreren Laufwerken, zählt das der ersten
+                double mb = num(r[s.column("WACHSTUM_MB")]);
+                growth.merge(Drive.root(path), Double.isNaN(mb) ? 0 : mb, Double::sum);
+                paths.putIfAbsent(Drive.root(path), path);
+            }
+        }
+        for (Map.Entry<String, String> e : paths.entrySet()) {
+            Drive x = host.drive(e.getValue());
+            if (x != null && (disk == null || x.getFree() < disk.getFree())) {
+                disk = x;
+                diskGrowth = growth.get(e.getKey());
+            }
+        }
+    }
+
+    /** Der vollste Tablespace, wenn er zu 90 % voll ist, sonst {@code null}. */
+    private static String[] fullest(Data d) {
+        int pc = CockpitSection.of(CockpitSection.Kind.STORAGE).column("BELEGT_PROZENT");
+        // die Zeilen kommen nach Füllstand sortiert
+        return !d.rows.isEmpty() && num(d.rows.get(0)[pc]) >= 90 ? d.rows.get(0) : null;
+    }
+
+    /** Die Zeile unter den Pillen für „Speicher“: wer fast voll ist und ob die Platte mithält. */
+    private String storageInfo(Data d) {
+        String[] full = fullest(d);
+        int pc = CockpitSection.of(CockpitSection.Kind.STORAGE).column("BELEGT_PROZENT");
+        return d.rows.size() + (d.rows.size() == 1 ? " Zeile" : " Zeilen")
+                + (full == null ? "" : " · " + full[0] + " ist zu " + Math.round(num(full[pc])) + " % voll")
+                + (disk == null ? "" : " · " + disk.getName() + " hat " + Drive.size(disk.getFreeMb()) + " frei, die Dateien dürfen darauf noch " + Drive.size(diskGrowth) + " wachsen")
+                + " · Stand " + stamp;
     }
 
     /** Die Zeile unter den Pillen für „Benutzer“: wessen Passwort als Nächstes abläuft. */
@@ -975,6 +1061,20 @@ public final class CockpitView extends JPanel {
         }
     }
 
+    /** Die Knöpfe zum gewählten Tablespace: 1 vergrößern, 2 Platz zurückgeben, 3 entfernen. */
+    private void runTablespace(int what) {
+        String name = cellAt(CockpitSection.of(CockpitSection.Kind.STORAGE), grid.getSelectedRow(), "TABLESPACE");
+        if (name == null) {
+            host.status("Erst einen Tablespace im Cockpit wählen.");
+        } else if (what == 1) {
+            host.growTablespace(name);
+        } else if (what == 2) {
+            host.shrinkTablespace(name);
+        } else {
+            host.dropTablespace(name);
+        }
+    }
+
     /** Knopf „Entfernen …“ im Abschnitt „Benutzer“. */
     public void runRemoveUser() {
         String user = cellAt(CockpitSection.of(CockpitSection.Kind.USERS), grid.getSelectedRow(), "BENUTZER");
@@ -1071,10 +1171,11 @@ public final class CockpitView extends JPanel {
         });
     }
 
-    /** Rechtsklick im Grid: Objektansicht oder Werkbank bei „Oracle Text“, Passwort oder Entfernen bei „Benutzer“. */
+    /** Rechtsklick im Grid: Objektansicht oder Werkbank bei „Oracle Text“, sonst die Knöpfe von „Benutzer“ und „Speicher“. */
     private void rowMenu(MouseEvent e) {
         final CockpitSection.Kind kind = getSection().getKind();
-        if (!e.isPopupTrigger() || kind != CockpitSection.Kind.TEXT && kind != CockpitSection.Kind.USERS) {
+        if (!e.isPopupTrigger() || kind != CockpitSection.Kind.TEXT && kind != CockpitSection.Kind.USERS
+                && (kind != CockpitSection.Kind.STORAGE || !growTablespace.isVisible())) {
             return;
         }
         int row = grid.getTable().rowAtPoint(e.getPoint());
@@ -1084,6 +1185,17 @@ public final class CockpitView extends JPanel {
         grid.selectRow(grid.getTable().convertRowIndexToModel(row));
         final int r = grid.getSelectedRow();
         JPopupMenu menu = new JPopupMenu();
+        if (kind == CockpitSection.Kind.STORAGE) {
+            String[] items = {"Vergrößern …", "Platz zurückgeben …", "Tablespace entfernen …"};
+            for (int i = 0; i < items.length; i++) {
+                final int what = i + 1;
+                JMenuItem item = new JMenuItem(items[i]);
+                item.addActionListener(a -> runTablespace(what));
+                menu.add(item);
+            }
+            menu.show(e.getComponent(), e.getX(), e.getY());
+            return;
+        }
         if (kind == CockpitSection.Kind.USERS) {
             JMenuItem change = new JMenuItem("Passwort ändern …");
             change.addActionListener(a -> runAction());
@@ -1122,6 +1234,9 @@ public final class CockpitView extends JPanel {
     public FButton getOptimizeButton() { return optimize; }
     public FButton getErrorsButton() { return errors; }
     public FButton getNewTablespaceButton() { return newTablespace; }
+    public FButton getGrowTablespaceButton() { return growTablespace; }
+    public FButton getShrinkTablespaceButton() { return shrinkTablespace; }
+    public FButton getDropTablespaceButton() { return dropTablespace; }
     public FButton getNewUserButton() { return newUser; }
     public FButton getRemoveUserButton() { return removeUser; }
 
@@ -1177,6 +1292,59 @@ public final class CockpitView extends JPanel {
         }
     }
 
+    /** Knöpfe nebeneinander; reicht die Breite nicht, beginnt eine neue Reihe, statt dass der letzte verschwindet. */
+    private static final class Rows implements LayoutManager {
+        private static final int GAP = 8;
+
+        @Override
+        public void addLayoutComponent(String name, java.awt.Component c) { }
+
+        @Override
+        public void removeLayoutComponent(java.awt.Component c) { }
+
+        @Override
+        public Dimension minimumLayoutSize(java.awt.Container p) {
+            return preferredLayoutSize(p);
+        }
+
+        @Override
+        public Dimension preferredLayoutSize(java.awt.Container p) {
+            return place(p, false);
+        }
+
+        @Override
+        public void layoutContainer(java.awt.Container p) {
+            place(p, true);
+        }
+
+        private static Dimension place(java.awt.Container p, boolean set) {
+            Insets in = p.getInsets();
+            int max = p.getWidth() > 0 ? p.getWidth() - in.right : Integer.MAX_VALUE;
+            int x = in.left + GAP;
+            int y = in.top;
+            int row = 0;
+            int width = 0;
+            for (java.awt.Component c : p.getComponents()) {
+                if (!c.isVisible()) {
+                    continue;
+                }
+                Dimension d = c.getPreferredSize();
+                if (row > 0 && x + d.width > max) {
+                    x = in.left + GAP;
+                    y += row + 4;
+                    row = 0;
+                }
+                if (set) {
+                    c.setBounds(x, y, d.width, d.height);
+                }
+                x += d.width + GAP;
+                row = Math.max(row, d.height);
+                width = Math.max(width, x);
+            }
+            return new Dimension(width + in.right, y + row + in.bottom);
+        }
+    }
+
     /** Die Kennzahlen über den Abschnitten: Sitzungen, Blockierte, Ungültige und die vollsten Tablespaces. */
     private final class Gauges extends JComponent {
 
@@ -1226,6 +1394,9 @@ public final class CockpitView extends JPanel {
                     sb.append(", ").append(r[0]).append(' ').append(Math.round(pct)).append(" %");
                 }
             }
+            if (disk != null) {
+                sb.append(", ").append(disk.getName()).append(' ').append(Drive.size(disk.getFreeMb())).append(" frei");
+            }
             return sb.toString();
         }
 
@@ -1253,6 +1424,12 @@ public final class CockpitView extends JPanel {
                         !users.loaded || users.problem != null ? "" : pw[0] + pw[1] == 0 ? "alle gültig" : pw[1] == 0 ? "bald fällig" : pw[0] == 0
                                 ? "abgelaufen" : "fällig, abgelaufen",
                         pw[0] + pw[1] > 0 ? OraLook.warn() : OraLook.ok());
+                // nur, wenn daneben noch Platz für die Tablespaces bleibt
+                if (disk != null && getWidth() - x > 132 + 150) {
+                    double part = disk.getFree() / (double) disk.getTotal();
+                    x = tile(g2, x, y, h, "Laufwerk " + disk.getName(), Drive.size(disk.getFreeMb()), "frei von " + Drive.size(disk.getTotal() / 1048576.0),
+                            part < 0.05 ? OraLook.error() : part < 0.1 || diskGrowth > disk.getFreeMb() ? OraLook.warn() : OraLook.ok());
+                }
                 bars(g2, x + 6, y, getWidth() - x - 16, h);
             } finally {
                 g2.dispose();

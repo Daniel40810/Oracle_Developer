@@ -87,12 +87,22 @@ public final class CockpitSection {
                 + " WHERE w.blocking_session IS NOT NULL ORDER BY w.seconds_in_wait DESC",
             null, "braucht Leserecht auf V$SESSION"),
         new CockpitSection(Kind.STORAGE, "Speicher",
-            "TABLESPACE, INHALT, BELEGT_MB#, MAXIMAL_MB#, BELEGT_PROZENT#",
-            "SELECT m.tablespace_name, t.contents, ROUND(m.used_space * t.block_size / 1048576),"
-                + " ROUND(m.tablespace_size * t.block_size / 1048576), ROUND(m.used_percent, 1)"
-                + " FROM dba_tablespace_usage_metrics m JOIN dba_tablespaces t ON t.tablespace_name = m.tablespace_name"
-                + " ORDER BY m.used_percent DESC",
-            "SELECT tablespace_name, NULL, ROUND(SUM(bytes) / 1048576), NULL, NULL FROM user_segments"
+            // DATEI_MB: Größe auf der Platte; WACHSTUM_MB: so viel dürfen die Dateien noch von selbst zunehmen; DATEI: die erste
+            "TABLESPACE, INHALT, BELEGT_MB#, MAXIMAL_MB#, BELEGT_PROZENT#, DATEI_MB#, DATEIEN#, WACHSTUM_MB#, DATEI",
+            // nicht jeder Tablespace steht in den Messwerten (in einer PDB fehlt leicht einer); dessen Füllstand ist nachgerechnet
+            "SELECT tablespace_name, contents, ROUND(belegt / 1048576), ROUND(maximal / 1048576),"
+                + " ROUND(COALESCE(used_percent, belegt / NULLIF(maximal, 0) * 100, 0), 1), ROUND(bytes / 1048576), n,"
+                + " ROUND(wachstum / 1048576), datei FROM (SELECT t.tablespace_name, t.contents, m.used_percent, f.bytes, f.n, f.wachstum, f.datei,"
+                + " CASE WHEN m.tablespace_name IS NOT NULL THEN m.used_space * t.block_size ELSE f.bytes - (SELECT NVL(SUM(s.bytes), 0)"
+                + " FROM dba_free_space s WHERE s.tablespace_name = t.tablespace_name) END belegt,"
+                + " CASE WHEN m.tablespace_name IS NOT NULL THEN m.tablespace_size * t.block_size ELSE f.bytes + f.wachstum END maximal"
+                + " FROM dba_tablespaces t LEFT JOIN dba_tablespace_usage_metrics m ON m.tablespace_name = t.tablespace_name"
+                + " LEFT JOIN (SELECT tablespace_name, COUNT(*) n, SUM(bytes) bytes, MIN(file_name) datei,"
+                + " SUM(DECODE(autoextensible, 'YES', GREATEST(maxbytes - bytes, 0), 0)) wachstum"
+                + " FROM (SELECT tablespace_name, file_name, bytes, maxbytes, autoextensible FROM dba_data_files"
+                + " UNION ALL SELECT tablespace_name, file_name, bytes, maxbytes, autoextensible FROM dba_temp_files)"
+                + " GROUP BY tablespace_name) f ON f.tablespace_name = t.tablespace_name) ORDER BY 5 DESC, 1",
+            "SELECT tablespace_name, NULL, ROUND(SUM(bytes) / 1048576), NULL, NULL, NULL, NULL, NULL, NULL FROM user_segments"
                 + " GROUP BY tablespace_name ORDER BY 3 DESC",
             "nur der Platz der eigenen Objekte je Tablespace"),
         // TABELLE: die Tabelle, zu der ein Index oder LOB gehört (der Eisberg im Bild fasst danach zusammen)

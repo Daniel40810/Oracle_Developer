@@ -42,6 +42,10 @@ import com.dan.oradev.dock.DockZone;
 import com.dan.oradev.info.ClaudeInfo;
 import com.dan.oradev.info.GrantScript;
 import com.dan.oradev.user.UserCreator;
+import com.dan.oradev.space.Drive;
+import com.dan.oradev.space.DropView;
+import com.dan.oradev.space.GrowView;
+import com.dan.oradev.space.ShrinkView;
 import com.dan.oradev.space.SpaceWizard;
 import com.dan.oradev.user.PasswordView;
 import com.dan.oradev.user.RemoveView;
@@ -447,6 +451,27 @@ public final class MainWindow implements ConnectionsView.Actions {
             @Override
             public void newTablespace() {
                 MainWindow.this.newTablespace(dbaFor(null));
+            }
+
+            @Override
+            public void growTablespace(String name) {
+                GrowView.show(frame, manager, userHost, dbaFor(null), name);
+            }
+
+            @Override
+            public void shrinkTablespace(String name) {
+                ShrinkView.show(frame, manager, userHost, dbaFor(null), name);
+            }
+
+            @Override
+            public void dropTablespace(String name) {
+                DropView.show(frame, manager, userHost, dbaFor(null), name);
+            }
+
+            @Override
+            public Drive drive(String path) {
+                OraSession s = manager.getActive();
+                return s != null && UserWizard.isLocal(s.getProfile().getHost()) ? Drive.of(path) : null;
             }
 
             @Override
