@@ -140,4 +140,99 @@
         </exec>
         <echo message="Fertig: ${exe.dir}${file.separator}${exe.name} (unter Windows darin ${exe.name}.exe)"/>
     </target>
+
+    <!--
+    MCP-Server (Phase 39): baut exe/OracleDeveloperMCP, das Programm ohne Fenster, das Claude Desktop startet.
+    Eigener Ordner mit Absicht: Claude Desktop laesst den Server laufen, solange es offen ist, und haelt dessen Dateien fest;
+    laege er in exe/OracleDeveloper, liesse sich das Programm so lange nicht neu bauen.
+    Aufruf in NetBeans: im Fenster "Files" Rechtsklick auf build.xml, Run Target, Other Targets, mcp.
+    -->
+    <target name="mcp" depends="jar" description="Baut exe/OracleDeveloperMCP, den MCP-Server fuer Claude Desktop">
+        <property name="mcp.name" value="OracleDeveloperMCP"/>
+        <property name="mcp.version" value="1.0.0"/>
+        <property name="mcp.main" value="com.dan.oradev.mcp.OracleDeveloperMcp"/>
+        <property name="mcp.dir" location="exe"/>
+        <condition property="mcp.jdk" value="${platform.home}" else="${java.home}">
+            <isset property="platform.home"/>
+        </condition>
+        <condition property="mcp.suffix" value=".exe" else="">
+            <os family="windows"/>
+        </condition>
+        <condition property="mcp.program" value="${mcp.dir}${file.separator}${mcp.name}${file.separator}${mcp.name}.exe"
+                   else="${mcp.dir}${file.separator}${mcp.name}${file.separator}bin${file.separator}${mcp.name}">
+            <os family="windows"/>
+        </condition>
+        <property name="mcp.jpackage" value="${mcp.jdk}/bin/jpackage${mcp.suffix}"/>
+        <fail message="jpackage fehlt: ${mcp.jpackage}. Das Projekt braucht als Java-Plattform ein vollstaendiges JDK ab Version 17.">
+            <condition>
+                <not>
+                    <available file="${mcp.jpackage}"/>
+                </not>
+            </condition>
+        </fail>
+        <!-- scheitert das Loeschen, laeuft der Server noch: Claude Desktop ganz beenden, auch das Symbol neben der Uhr -->
+        <delete dir="${mcp.dir}/${mcp.name}"/>
+        <mkdir dir="${mcp.dir}"/>
+        <exec executable="${mcp.jpackage}" failonerror="true" osfamily="windows">
+            <arg value="--type"/>
+            <arg value="app-image"/>
+            <arg value="--name"/>
+            <arg value="${mcp.name}"/>
+            <arg value="--app-version"/>
+            <arg value="${mcp.version}"/>
+            <arg value="--vendor"/>
+            <arg value="Dan"/>
+            <arg value="--description"/>
+            <arg value="Oracle Developer: MCP-Server fuer Claude Desktop"/>
+            <arg value="--input"/>
+            <arg file="${dist.dir}"/>
+            <arg value="--main-jar"/>
+            <arg value="Oracle_Developer.jar"/>
+            <arg value="--main-class"/>
+            <arg value="${mcp.main}"/>
+            <arg value="--icon"/>
+            <arg file="packaging/OracleDeveloper.ico"/>
+            <arg value="--win-console"/>
+            <arg value="--dest"/>
+            <arg file="${mcp.dir}"/>
+        </exec>
+        <exec executable="${mcp.jpackage}" failonerror="true" osfamily="unix">
+            <arg value="--type"/>
+            <arg value="app-image"/>
+            <arg value="--name"/>
+            <arg value="${mcp.name}"/>
+            <arg value="--app-version"/>
+            <arg value="${mcp.version}"/>
+            <arg value="--vendor"/>
+            <arg value="Dan"/>
+            <arg value="--input"/>
+            <arg file="${dist.dir}"/>
+            <arg value="--main-jar"/>
+            <arg value="Oracle_Developer.jar"/>
+            <arg value="--main-class"/>
+            <arg value="${mcp.main}"/>
+            <arg value="--dest"/>
+            <arg file="${mcp.dir}"/>
+        </exec>
+        <java classname="${mcp.main}" fork="true" failonerror="true">
+            <classpath>
+                <pathelement location="${dist.jar}"/>
+            </classpath>
+            <arg value="--paket"/>
+            <arg value="${mcp.program}"/>
+            <arg file="${mcp.dir}/${mcp.name}.mcpb"/>
+        </java>
+        <echo message="Fertig: ${mcp.program}"/>
+        <echo message=""/>
+        <echo message="Installieren: Doppelklick auf ${mcp.dir}${file.separator}${mcp.name}.mcpb, Claude Desktop fragt nach."/>
+        <echo message=""/>
+        <echo message="Oder von Hand in die Konfiguration von Claude Desktop, unter mcpServers:"/>
+        <java classname="${mcp.main}" fork="true" failonerror="true">
+            <classpath>
+                <pathelement location="${dist.jar}"/>
+            </classpath>
+            <arg value="--eintrag"/>
+            <arg value="${mcp.program}"/>
+        </java>
+    </target>
 </project>

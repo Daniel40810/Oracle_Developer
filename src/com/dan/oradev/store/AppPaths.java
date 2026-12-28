@@ -16,17 +16,23 @@ public final class AppPaths {
 
     private AppPaths() { }
 
-    public static File dataDir() {
+    /**
+     * Das Datenverzeichnis, ohne es anzulegen. Für den MCP-Server: Was ein Programm schreibt, das Claude Desktop gestartet hat,
+     * leitet Windows unter {@code %APPDATA%} womöglich um; er liest dort deshalb nur.
+     */
+    public static File existingDir() {
         String override = System.getProperty(PROP_HOME);
-        File dir;
         if (override != null && !override.trim().isEmpty()) {
-            dir = new File(override.trim());
-        } else {
-            String appData = System.getenv("APPDATA");
-            dir = (appData != null && !appData.isEmpty())
-                    ? new File(appData, "OracleDeveloper")
-                    : new File(System.getProperty("user.home"), ".oracle_developer");
+            return new File(override.trim());
         }
+        String appData = System.getenv("APPDATA");
+        return (appData != null && !appData.isEmpty())
+                ? new File(appData, "OracleDeveloper")
+                : new File(System.getProperty("user.home"), ".oracle_developer");
+    }
+
+    public static File dataDir() {
+        File dir = existingDir();
         if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) {
             throw new IllegalStateException("Datenverzeichnis nicht anlegbar: " + dir);
         }
