@@ -894,7 +894,7 @@ public class ConnectionsView extends JPanel {
             if (profile != null) {
                 FontMetrics fm = getFontMetrics(t.getFont(FFontRole.BODY));
                 return new Dimension(Math.max(120, 46 + Math.max(fm.stringWidth(profile.getName()),
-                        fm.stringWidth(profile.shortLabel()))), 40);
+                        fm.stringWidth(caption(profile)))), 40);
             }
             if (cat != null) {
                 FontMetrics fm = getFontMetrics(t.getFont(FFontRole.BODY));
@@ -922,6 +922,15 @@ public class ConnectionsView extends JPanel {
             }
         }
 
+        /** Zweite Zeile eines Profils; eine Freigabe für Claude steht mit dabei, damit sie nicht in Vergessenheit gerät. */
+        private String caption(ConnectionProfile p) {
+            switch (p.getClaudeAccess()) {
+                case STRUCTURE: return p.shortLabel() + " · Claude: Struktur";
+                case DATA: return p.shortLabel() + " · Claude: Daten";
+                default: return p.shortLabel();
+            }
+        }
+
         private void paintProfile(Graphics2D g2) {
             FTheme t = FTheme.getInstance();
             boolean on = manager.isConnected(profile.getId());
@@ -946,7 +955,7 @@ public class ConnectionsView extends JPanel {
             g2.drawString(profile.getName(), 32, h / 2 - 2);
             g2.setFont(t.getFont(FFontRole.CAPTION));
             g2.setColor(selected ? FColors.withAlpha(t.getText(), 200) : t.getTextMuted());
-            g2.drawString(profile.shortLabel(), 32, h / 2 + 13);
+            g2.drawString(caption(profile), 32, h / 2 + 13);
         }
 
         private void paintCatalog(Graphics2D g2) {

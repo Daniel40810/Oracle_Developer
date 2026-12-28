@@ -69,6 +69,7 @@ public final class McpServer {
         return t;
     });
 
+    private McpJournal journal;
     private OutputStream out;
     private String legacyVersion;
     private String legacyClient = "";
@@ -83,6 +84,11 @@ public final class McpServer {
         for (McpTool t : tools) {
             this.tools.put(t.getName(), t);
         }
+    }
+
+    /** Das Protokoll der Aufrufe auf der Platte; ohne es gibt es nur die Mitschrift. */
+    public void setJournal(McpJournal journal) {
+        this.journal = journal;
     }
 
     /** Bedient den Partner, bis er seine Seite schließt. */
@@ -337,10 +343,22 @@ public final class McpServer {
         long ms = (System.nanoTime() - t0) / 1000000;
         if (call.isCancelled()) {
             say(tool.getName() + ": abgebrochen nach " + ms + " ms");
+            note(tool, args, "abgebrochen", ms, 0);
             return;
         }
         say(tool.getName() + ": " + (error ? "Fehler" : text.length() + " Zeichen") + ", " + ms + " ms");
+        note(tool, args, error ? "Fehler" : "ok", ms, text == null ? 0 : text.length());
         result(id, text, error, call.isModern());
+    }
+
+    private void note(McpTool tool, Map<String, Object> args, String outcome, long ms, int chars) {
+        if (journal != null) {
+            try {
+                journal.add(tool.getName(), args, outcome, ms, chars);
+            } catch (IOException | RuntimeException ex) {
+                say("Protokoll nicht geschrieben: " + ex.getMessage());
+            }
+        }
     }
 
     // ------------------------------------------------------------------ Senden

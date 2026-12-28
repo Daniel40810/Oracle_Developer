@@ -41,6 +41,7 @@ Geschrieben in Java 21 mit Swing, auf den eigenen Bibliotheken [**FStyle**](http
 | **PowerShell** | Skripte und Konsole in einer bleibenden Sitzung; `sql '…'` fragt die offene Verbindung ab, `Out-OraGrid` füllt die Ergebnisfläche |
 | **Oracle Text** | Text-Indizes, Präferenzen, Stopplisten, Thesauri und Extraktions-Policies im Schemabaum; Textsuche-Werkbank mit Score, markierter Vorschau, Erklärbaum, Vorschlägen und Facetten; Kategorien, Gruppen und Entitäten zu jedem Treffer; Treffer mit Geometrie auf der Karte nach Score gefärbt; Übungsschema CTX_DEMO mit 152 Beispielen |
 | **Claude-Info** | Steckbrief eines Schemas für Claude als PDF und Markdown: Rechte und Kann-Liste, Tabellen mit Spalten und Schlüsseln, Beziehungen, Views und PL/SQL, Spatial, Oracle Text, im Anhang die DDL – vorn „Hinweise für Claude“ mit Fallstricken und Konventionen des Schemas; dazu, was sich seit der letzten Claude-Info geändert hat (auch als Kurzfassung), und ein GRANT-Skript für fehlende Rechte |
+| **Claude Desktop** | MCP-Server: Claude liest Objekte, Quelltext und DDL der Verbindungen, die du dafür freigibst – nur lesend, mit Protokoll |
 | **Dazu** | 277 Schnipsel mit Standardanweisungen, Plan-Graph, DBA-Cockpit mit Bildern (Nixie-Röhren, Wartegraph, Reagenzgläser, Echolot, Eisberge), Wizards und Dialoge für Benutzer und Tablespaces, Befehlspalette, zwei Themen, Paketierung als `.exe` |
 
 > Die Bilder zeigen Beispieldaten aus der Test-Datenbank des Projekts.
@@ -153,6 +154,45 @@ nichts gekürzt, nichts ersetzt. Am besten landen beide im Ordner `docs/` des ne
 - **Nur Änderungen:** Häkchen im Dialog (mit Vergleich) für ein laufendes Projekt, in dem Claude die volle Info schon
   kennt: Steckbrief mit Hinweisen, die Änderungen und Aufbau, Code und DDL der neuen und geänderten Objekte; der
   Dateiname bekommt „Änderungen“.
+
+### Claude liest mit: der MCP-Server
+
+Ein zweites, fensterloses Programm (`OracleDeveloperMCP`) verbindet Claude Desktop mit den Verbindungen von
+Oracle_Developer. Claude liest damit den Aufbau eines Schemas selbst, statt auf eine Claude-Info zu warten. Claude Desktop
+startet das Programm und spricht mit ihm über die Standardkanäle; einen Netzwerk-Port öffnet es nicht.
+
+**Freigabe je Verbindung:** im Dialog „Bearbeiten“, Auswahl „Claude“. Ohne sie gibt es die Verbindung für Claude nicht. Im
+Baum steht die Stufe hinter der Anmeldung.
+
+| Stufe | Claude darf |
+|---|---|
+| aus (Vorgabe) | nichts; auch der Name bleibt verborgen |
+| Struktur | Objekte, Spalten, Kommentare, Quelltext und DDL lesen, keine Zeilen |
+| Struktur und Daten | bisher dasselbe; lesende Abfragen folgen mit dem Werkzeug `abfrage` |
+
+SYSTEM, SYS und jede Anmelderolle bekommen höchstens „Struktur“. „Passwort merken“ muss an sein, weil der Server nicht fragen
+kann. Er liest die Freigabe vor jedem Aufruf neu: Nimmst du sie zurück, gilt das sofort. Ändern kann er sie nicht.
+
+| Werkzeug | Liefert |
+|---|---|
+| `verbindungen` | die freigegebenen Verbindungen mit ihrer Stufe |
+| `objekte` | Übersicht eines Schemas mit den ungültigen Objekten; Suche nach Art, Name (auch mit `*` und `?`) und Spalten |
+| `objekt` | Tabelle oder View mit Spalten, Schlüsseln in beide Richtungen, Indizes, Triggern, SRID und Abfrage; PL/SQL mit Quelltext und Kompilierfehlern; Übriges als DDL. Folgt Synonymen, langer Quelltext kommt in Stücken |
+| `vorversuch` | prüft Protokoll, Profile, Tresor und Schreiborte; schreibt dafür zwei kleine Testdateien |
+
+- **Liest nur.** Eigenes SQL nimmt der Server nicht an; alle Abfragen baut das Programm, jede läuft in einer
+  Nur-Lese-Transaktion mit Rollback am Ende und höchstens 45 Sekunden. Bricht Claude ab, hält auch die Datenbank an.
+- **Zügig:** Das eigene Schema liest er über die USER_-Sichten, fremde über ALL_. Namen gehen als Bindewerte hinein; so übersetzt
+  Oracle jede Abfrage einmal und nicht für jede Tabelle neu. Verweise aus anderen Schemata liest er einmal je Sitzung, sie
+  können bis zu fünf Minuten alt sein. Dauert ein Aufruf schon 40 Sekunden, fallen verzichtbare Abschnitte weg, und die Antwort
+  sagt es. Abfragen ab zwei Sekunden stehen in der Protokolldatei, die Claude Desktop über den Server führt.
+- **Passwörter** kommen aus dem Tresor und stehen in keiner Antwort; in Quelltexten sind sie maskiert. Lehnt die Datenbank
+  eines ab, versucht der Server es erst wieder, wenn ein neues gespeichert ist – sonst könnte er das Konto sperren.
+- **Protokoll:** jeder Aufruf mit Zeit, Ausgang, Dauer und Angaben unter `~\.oracledeveloper\protokoll`, ohne die Antworten.
+- **Was Claude liest, steht danach im Chat** und verlässt damit den Rechner – auch Kommentare und Quelltexte.
+
+**Einrichten:** Ant-Ziel **`mcp`** (wie `exe`, siehe unten), dann Doppelklick auf `exe\OracleDeveloperMCP.mcpb`. Vor jedem
+Neubau Claude Desktop ganz beenden, auch das Symbol neben der Uhr; sonst hält es die Dateien fest.
 
 ### GRANT-Skript für fehlende Rechte
 
@@ -1017,13 +1057,17 @@ Alles liegt lokal unter `%APPDATA%\OracleDeveloper`, damit das Programm auch ohn
 
 | Datei oder Ordner | Inhalt |
 |---|---|
-| `connections.properties` | Verbindungsprofile, ohne Passwörter |
+| `connections.properties` | Verbindungsprofile mit der Freigabe für Claude (`….claude`), ohne Passwörter |
 | `vault.properties` | Passwörter, nur bei „Passwort merken", verschlüsselt über Windows DPAPI für den angemeldeten Benutzer |
 | `settings.properties` | Fenster, Zonen, Thema, offene Ansichten und der vordere Reiter je Zone (`dock.front.LEFT`, `dock.front.BOTTOM`, `dock.front.RIGHT`), Gruppe der Schnipsel-Ansicht (`schnipsel.gruppe`), Datenbalken an oder aus, Bild im Schema-Profil an oder aus, von Hand genannte GDAL-Ordner (`gdal.dirs`), zuletzt benutzte Ordner der Dateiauswahl je Zweck (`dateiwahl.sql`, `dateiwahl.csv` …, `dateiwahl.letzte`), ihre Größe, Sortierung und Schalter (`ffilechooser.…`); Bericht: Ordner, Format, Seitenformat und Öffnen danach (`export.ordner`, `export.format`, `export.seitenformat`, `export.oeffnen`); Cockpit: Bild an oder aus, seine Höhe, Reagenzgläser oder Echolot (`cockpit.bild`, `cockpit.bild.anteil`, `cockpit.speicher`); Kachelhintergrund: Schalter, Stärke, Adresse (`karte.kacheln`, `karte.kacheln.dunkel`, `karte.kacheln.adresse`); Werkbank: Name der Erklär-Tabelle (`werkbank.erklaertabelle`) und Verlauf je Profil und Index (`werkbank.verlauf.<Profil>.<Schema>.<Index>`); Claude-Info: Ordner, Häkchen und Öffnen (`claudeinfo.ordner`, `claudeinfo.bodies`, `claudeinfo.beispiele`, `claudeinfo.oeffnen`), Projekt und Auftrag je Profil und Schema (`claudeinfo.projekt.<Profil>.<Schema>`, `claudeinfo.auftrag.<Profil>.<Schema>`) |
 | `claudeinfo\<Profil-ID>\<Schema>` | Schnappschüsse der Claude-Info (eine Textdatei je Lauf, die letzten 20) für „Seit der letzten Claude-Info“ |
 | `history.log` | Historie der Anweisungen, Passwörter maskiert |
 | `sheets`, `scripts` | ungespeicherte Worksheets und Skripte der letzten Sitzung |
 | `snippets` | eigene Schnipsel |
+
+Der MCP-Server liest dort nur. Was er schreibt, liegt unter `%USERPROFILE%\.oracledeveloper` (bisher `protokoll\mcp-JJJJ-MM.log`):
+Schriebe er nach `%APPDATA%`, leitete Windows die Dateien in den Paketordner von Claude Desktop um, und andere Programme
+sähen sie nicht.
 
 Die PDFs mit Zugangsdaten liegen nicht dort, sondern in `zugangsdaten` im Projektordner (nicht im Repository); ohne
 Projektordner unter `%APPDATA%\OracleDeveloper\zugangsdaten`. Einen anderen Ordner merkt sich `benutzer.ordner` in den
@@ -1078,6 +1122,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase36SmokeTest` | Benutzer verwalten mit Stellvertretern: Directory im Wizard (Pfade, Leseprobe, anderer Rechner, wieder entfernen); „Passwort ändern“ selbst und als DBA, Tresor nur auf dieser Datenbank, PDFs mit „(alt)“, abgelaufen, gesperrt, abgelehnt, Tresor gestört; „Benutzer entfernen“ mit Vorschau, Bestätigung, fremden Sitzungen, Aufräumen; Cockpit-Abschnitt mit Bild, Knöpfen und „Auto“, auch wenn es weniger Benutzer werden; Hinweis auf den Ablauf beim Verbinden | 76 |
 | `Phase37SmokeTest` | Wizard „Neuer Tablespace“ mit einem Stellvertreter: Namen, Daten, temporär, Bigfile, Oracle Managed Files, mehrere Dateien ab 32 GB; ein erfundenes Laufwerk mit genug, zu wenig und gar keinem Platz, andere Rechner; Ordner und vorhandene Dateien; Quota und Standard je Benutzer; alle Anweisungen Wort für Wort; ORA-01119 mit vier Ursachen, nochmal versuchen, auslassen, zurück zum Plan, wieder entfernen; Knopf im Cockpit, Befehl, Kontextmenü, Skript im Worksheet | 77 |
 | `Phase38SmokeTest` | Tablespaces verwalten mit einem Stellvertreter: „Vergrößern“ (Grenze, weitere Dateien, Bigfile, temporär, Oracle Managed Files, volle Platte, kein Schreibrecht); „Platz zurückgeben“ (letztes Stück, Papierkorb, Luft, mehrere Dateien, ORA-03297 mit neuem Messen, temporär); „Entfernen“ (tabu, was Oracle ablehnt, Vorschau, Bestätigung, inzwischen Dazugekommenes, Text-Index, Umzug mit Quota, temporär in Benutzung); alle Anweisungen Wort für Wort; Cockpit mit Laufwerk, Warnung ab 90 %, Knöpfen, auch schmal | 73 |
+| `Phase39SmokeTest` | MCP-Server: Protokoll in der neuen und der alten Fassung, kaputte Anfragen, Abbruch bis in die Datenbank, nichts Fremdes auf der Standardausgabe, als eigener Prozess; Vorversuch; Eintrag und Erweiterung für Claude Desktop; Freigabe am Profil, in der Ablage und im Dialog (DBA höchstens Struktur, alte Ablagen nicht freigegeben); nur Freigegebenes sichtbar, Nur-Lese-Transaktion und Rollback, eine Sitzung je Profil, zurückgenommene Freigabe, abgelehntes Passwort nur einmal; `objekte` und `objekt` mit einem Stellvertreter, das eigene Schema nur über USER_-Sichten, Namen nur als Bindewerte, langsame Abschnitte fallen weg; Protokoll ohne Passwörter | 126 |
 
 **Gegen die echte Umgebung** – das Passwort wird abgefragt, Profile mit SYSDBA-Rolle werden abgelehnt (außer von
 `Phase34Check` bis `Phase38Check`, die einen DBA brauchen):
@@ -1116,6 +1161,7 @@ Jede Klasse läuft in NetBeans mit Umschalt+F6 und endet mit „n bestanden, 0 f
 | `Phase36Check` | Ein Benutzer von Anfang bis Ende: Wizard mit Tablespace und Directory, eine Datei als BFILE gelesen; Passwort selbst geändert und als DBA nach einer Sperre, das alte geht nicht mehr; Cockpit-Abschnitt „Benutzer“ als DBA und als er selbst; „Benutzer entfernen“ hält bei einer offenen Sitzung an, beendet sie auf Häkchen und räumt auf; für ORDX und ALDI nur die Vorschau | braucht ein DBA-Profil; fragt vor dem Schreiben; legt dann `ORADEV_P36`, den Tablespace `ORADEV_P36_DATA`, das Directory `ORADEV_P36_DATEIEN` und den Ordner `C:\OracleDaten\ORADEV_P36` an und entfernt alles wieder |
 | `Phase37Check` | Der Wizard „Neuer Tablespace“ liest Dateien, Wachstum und Laufwerk (unabhängig nachgerechnet); ein Tablespace mit 10 MB samt Quota und Standard für einen Wegwerf-Benutzer, dessen neue Tabelle dort landet; zurücknehmen geht erst, wenn er ganz leer ist (auch eine leere Tabelle ohne Segment hält ihn), danach ist die Datei von der Platte; ein temporärer Bigfile-Tablespace; ein Ordner, den es nicht gibt, mit Erklärung zu ORA-01119 | braucht ein DBA-Profil; fragt vor dem Schreiben; legt dann `ORADEV_P37`, `ORADEV_P37_DATA` und `ORADEV_P37_TEMP` an und entfernt alles wieder |
 | `Phase38Check` | Cockpit „Speicher“ gegen unabhängige Summen; für jeden vorhandenen Tablespace nur die Vorschau von „Platz zurückgeben“ und „Entfernen“, mit Zeiten; ein eigener: Grenze anheben, zweite Datei, füllen, erst ohne und dann mit geleertem Papierkorb kürzen, entfernen trotz leerer Tabelle, Text-Index, Fremdschlüssel und Index von außen; der Benutzer zieht mit seiner Quota um; ein temporärer, verkleinert und entfernt | braucht ein DBA-Profil; fragt vor dem Schreiben; legt dann `ORADEV_P38`, `ORADEV_P38_DATA` und `ORADEV_P38_TEMP` (zusammen unter 400 MB) an und entfernt alles wieder |
+| `Phase39Check` | die Werkzeuge des MCP-Servers ohne Claude Desktop, mit dem gemerkten Passwort: Übersicht, ungültige Objekte und Spaltensuche gegen die USER_-Sichten; jede Tabelle, View, PL/SQL-Einheit, Sequenz und jeder Index des Schemas (höchstens 60 je Gruppe) mit Spalten, Fremdschlüsseln, Indizes, Triggern, Quelltext, Fehlern und DDL; ein Synonym, ein fremdes Schema; Oracle sperrt in der Nur-Lese-Transaktion wirklich (ORA-01456); je Objekt die Dauer, am Ende die teuersten Abfragen | nichts, auch keine Freigabe: Der Lauf arbeitet mit einer Kopie des Profils; ohne Angabe nimmt er das Profil `DB02` |
 
 **In der Datenbank** – der Prüflauf des Übungsschemas, als CTX_DEMO im Worksheet:
 
@@ -1153,6 +1199,7 @@ Alles liegt unter `com.dan.oradev`; Bezeichner sind englisch, Kommentare und Obe
 | `plan`, `dba` | Plan-Graph, Cockpit mit Bildern und Verlauf |
 | `report` | Protokoll der Läufe, Bericht aus Protokoll oder Ergebnis, Listing eines Worksheets oder PowerShell-Skripts, eigener PDF-Schreiber (Standardschriften, WinAnsi, Lesezeichen), Setzen mit Umbruch und Spaltengruppen, HTML-Bericht, eigener Excel-Schreiber (.xlsx), Export-Dialog |
 | `info` | Claude-Info: Abfragen mit Marken, Leser (fehlertolerant, abbrechbar), Modell mit erkanntem Autoinkrement, Aufbau samt Hinweisen und Namensmustern, Markdown-Schreiber, verlustfreier PDF-Setzer, Dialog mit Schätzung und Vergleichsauswahl; Schnappschuss und Vergleich (`InfoSnapshot`, `InfoDelta`); GRANT-Skript mit Dialog (`GrantScript`, `GrantDialog`) |
+| `mcp` | MCP-Server für Claude Desktop: Protokollkern in zwei Fassungen, Werkzeuge, Sitzungen freigegebener Verbindungen in Nur-Lese-Transaktionen, Protokolldatei, Erweiterung `.mcpb` |
 | `store` | Ablageorte und Einstellungen |
 
 **PowerShell-Sitzung:** ein dauerhafter Prozess mit einem kleinen Startskript. Aufträge und Antworten gehen
@@ -1236,6 +1283,10 @@ und Schnipsel, die etwas ändern, erzeugen Text; PowerShell-Rezepte dieser Art t
 - **Neuer Tablespace:** kennt Blockgröße, Extents und Segmentverwaltung nur in der Vorgabe von Oracle; Verschlüsselung und
   Undo-Tablespaces legt er nicht an. „Wie weit die anderen Dateien noch wachsen dürfen" zählt nur die Dateien der
   angemeldeten PDB, nicht die des CDB-Root und anderer PDBs. Ein Netzlaufwerk (`\\rechner\freigabe`) zeigt er nicht.
+- **MCP-Server:** braucht Claude Desktop auf diesem Rechner. Er zeigt, was die Anmeldung sehen darf; DDL fremder Schemata braucht
+  SELECT_CATALOG_ROLE. Quelltext kommt je Aufruf bis etwa 60 000 Zeichen, Listen bis 500 Zeilen. Im eigenen
+  Schema fehlen Trigger und Indizes, die ein anderer Benutzer an deine Tabellen gehängt hat. Oracle Text und GeoRaster
+  beschreibt er bisher nur über Indizes und DDL.
 - **Tablespaces verwalten:** Objekte, die am Ende einer Datei im Weg liegen, nennt „Platz zurückgeben", zieht sie aber nicht um.
   Dateien verschieben, Offline und Nur-Lesen gibt es nicht. Den Undo-Tablespace verkleinert und entfernt das Programm nicht.
   Liegen die Dateien eines Tablespace auf mehreren Laufwerken, zählt das Cockpit sein Wachstum zu dem der ersten.

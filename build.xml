@@ -149,7 +149,7 @@
     -->
     <target name="mcp" depends="jar" description="Baut exe/OracleDeveloperMCP, den MCP-Server fuer Claude Desktop">
         <property name="mcp.name" value="OracleDeveloperMCP"/>
-        <property name="mcp.version" value="1.0.0"/>
+        <property name="mcp.version" value="1.1.0"/>
         <property name="mcp.main" value="com.dan.oradev.mcp.OracleDeveloperMcp"/>
         <property name="mcp.dir" location="exe"/>
         <condition property="mcp.jdk" value="${platform.home}" else="${java.home}">

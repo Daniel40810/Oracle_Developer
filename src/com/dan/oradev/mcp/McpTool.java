@@ -10,7 +10,7 @@ import java.util.Map;
 /** Ein Werkzeug des Servers: was Claude darüber liest, welche Angaben es braucht und was es tut. */
 public abstract class McpTool {
 
-    /** Eine Angabe zu einem Werkzeug; Text oder Ja/Nein, mehr braucht es bisher nicht. */
+    /** Eine Angabe zu einem Werkzeug: Text, Ja/Nein oder eine ganze Zahl ab 1. */
     public static final class Param {
         final String name;
         final String type;
@@ -34,6 +34,22 @@ public abstract class McpTool {
         /** Ja oder Nein, immer freiwillig. */
         public static Param flag(String name, String description) {
             return new Param(name, "boolean", description, false, Collections.<String>emptyList());
+        }
+
+        /** Ganze Zahl ab 1, immer freiwillig. */
+        public static Param number(String name, String description) {
+            return new Param(name, "integer", description, false, Collections.<String>emptyList());
+        }
+
+        private boolean fits(Object v) {
+            if (type.equals("integer")) {
+                return v instanceof Double && (Double) v >= 1 && (Double) v <= Integer.MAX_VALUE && (Double) v == Math.rint((Double) v);
+            }
+            return type.equals("string") ? v instanceof String : v instanceof Boolean;
+        }
+
+        private String wanted() {
+            return type.equals("integer") ? "eine ganze Zahl ab 1" : type.equals("string") ? "ein Text" : "true oder false";
         }
     }
 
@@ -66,6 +82,23 @@ public abstract class McpTool {
     /** Die Antwort als Markdown. Läuft im Arbeits-Thread des Servers, nie zwei zugleich. */
     protected abstract String run(Map<String, Object> args, McpCall call) throws Exception;
 
+    /** Eine Textangabe ohne Leerraum am Rand; {@code null}, wenn sie fehlt oder leer ist. */
+    protected static String text(Map<String, Object> args, String name) {
+        Object v = args.get(name);
+        String s = v == null ? "" : v.toString().trim();
+        return s.isEmpty() ? null : s;
+    }
+
+    protected static boolean flag(Map<String, Object> args, String name) {
+        return Boolean.TRUE.equals(args.get(name));
+    }
+
+    /** Eine Zahl; {@code def}, wenn sie fehlt. */
+    protected static int number(Map<String, Object> args, String name, int def) {
+        Object v = args.get(name);
+        return v instanceof Double ? ((Double) v).intValue() : def;
+    }
+
     /** Der Eintrag für {@code tools/list}. */
     final Map<String, Object> describe() {
         Map<String, Object> props = new LinkedHashMap<String, Object>();
@@ -73,6 +106,9 @@ public abstract class McpTool {
         for (Param p : params) {
             Map<String, Object> one = new LinkedHashMap<String, Object>();
             one.put("type", p.type);
+            if (p.type.equals("integer")) {
+                one.put("minimum", 1);
+            }
             one.put("description", p.description);
             if (!p.choices.isEmpty()) {
                 one.put("enum", p.choices);
@@ -115,8 +151,8 @@ public abstract class McpTool {
                 }
                 continue;
             }
-            if (p.type.equals("string") ? !(v instanceof String) : !(v instanceof Boolean)) {
-                return "Die Angabe „" + p.name + "“ muss " + (p.type.equals("string") ? "ein Text" : "true oder false") + " sein.";
+            if (!p.fits(v)) {
+                return "Die Angabe „" + p.name + "“ muss " + p.wanted() + " sein.";
             }
             if (p.required && ((v instanceof String) && ((String) v).trim().isEmpty())) {
                 return "Die Angabe „" + p.name + "“ ist leer: " + p.description;

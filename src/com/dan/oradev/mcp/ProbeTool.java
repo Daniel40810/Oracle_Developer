@@ -60,7 +60,7 @@ public final class ProbeTool extends McpTool {
 
     /** Ordner für alles, was der Server später schreibt; außerhalb von {@code AppData}. */
     public static File serverDir(File home) {
-        return new File(home, ".oracledeveloper");
+        return McpJournal.serverDir(home);
     }
 
     @Override

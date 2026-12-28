@@ -128,6 +128,7 @@ public final class ProfileStore {
             c.setRole(parseRole(p.getProperty(id + ".role")));
             c.setColorHex(p.getProperty(id + ".color", "#00B5AD"));
             c.setSavePassword(Boolean.parseBoolean(p.getProperty(id + ".savePassword", "false")));
+            c.setClaudeAccess(ClaudeAccess.parse(p.getProperty(id + ".claude")));
             profiles.add(c);
         }
     }
@@ -150,6 +151,7 @@ public final class ProfileStore {
             p.setProperty(id + ".role", c.getRole().name());
             p.setProperty(id + ".color", c.getColorHex());
             p.setProperty(id + ".savePassword", Boolean.toString(c.isSavePassword()));
+            p.setProperty(id + ".claude", c.getClaudeAccess().name());
         }
         p.setProperty(KEY_IDS, ids.toString());
         File tmp = new File(file.getParentFile(), file.getName() + ".tmp");

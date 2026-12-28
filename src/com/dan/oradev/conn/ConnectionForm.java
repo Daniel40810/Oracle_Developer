@@ -24,6 +24,8 @@ import java.awt.event.MouseEvent;
 
 import javax.swing.JComponent;
 import javax.swing.JPanel;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 
 /** Eingabemaske für ein Verbindungsprofil; ohne Dialog-Rahmen, damit sie prüfbar bleibt. */
 public class ConnectionForm extends JPanel {
@@ -35,6 +37,8 @@ public class ConnectionForm extends JPanel {
         "#00B5AD", "#8B0024", "#C9A227", "#3B82C4", "#4CC38A", "#9B6BD3"
     };
 
+    private static final Color WARN = new Color(0xC9A227);
+
     private final FTextfield name = field("Name");
     private final FTextfield host = field("Host");
     private final FTextfield port = field("Port");
@@ -45,6 +49,8 @@ public class ConnectionForm extends JPanel {
     private final FPasswordfield password = new FPasswordfield();
     private final FCheckBox savePassword = new FCheckBox("Passwort merken");
     private final TagPicker tagPicker = new TagPicker();
+    private final FComboBox claude = new FComboBox(ClaudeAccess.values());
+    private final FLabel claudeHint = new FLabel(" ");
     private final FLabel status = new FLabel(" ");
 
     private String profileId;
@@ -85,16 +91,39 @@ public class ConnectionForm extends JPanel {
         add(savePassword, c);
 
         c.gridy = 5; c.gridx = 0; c.gridwidth = 2; c.weightx = 1;
+        add(claude, c);
+        c.gridy = 6;
+        c.insets = new Insets(0, 10, 6, 6);
+        add(claudeHint, c);
+
+        c.gridy = 7;
+        c.insets = new Insets(6, 6, 6, 6);
         add(tagPicker, c);
 
-        c.gridy = 6;
+        c.gridy = 8;
         add(status, c);
 
         // Füllzeile: hält die Felder oben, wenn der Dialog höher ist als die Maske
-        c.gridy = 7; c.weighty = 1; c.fill = GridBagConstraints.BOTH;
+        c.gridy = 9; c.weighty = 1; c.fill = GridBagConstraints.BOTH;
         JPanel filler = new JPanel();
         filler.setOpaque(false);
         add(filler, c);
+
+        claudeHint.setHorizontalAlignment(FLabel.LEFT);
+        claudeHint.setFont(FTheme.getInstance().getFont(FFontRole.CAPTION));
+        claude.addActionListener(e -> showClaudeHint());
+        role.addActionListener(e -> showClaudeHint());
+        savePassword.addActionListener(e -> showClaudeHint());
+        user.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) { showClaudeHint(); }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) { showClaudeHint(); }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) { }
+        });
 
         setProfile(new ConnectionProfile());
     }
@@ -117,6 +146,8 @@ public class ConnectionForm extends JPanel {
         role.setSelectedItem(p.getRole());
         savePassword.setSelected(p.isSavePassword());
         tagPicker.setSelectedColor(p.getColorHex());
+        claude.setSelectedItem(p.getClaudeAccess());
+        showClaudeHint();
         password.setText("");
         setStatus(" ", null);
     }
@@ -138,15 +169,55 @@ public class ConnectionForm extends JPanel {
         p.setService(service.getText());
         p.setSid(serviceKind.getSelectedIndex() == 1);
         p.setUser(user.getText());
-        Object r = role.getSelectedItem();
-        p.setRole(r instanceof ConnectionRole ? (ConnectionRole) r : ConnectionRole.DEFAULT);
+        p.setRole(selectedRole());
         p.setSavePassword(savePassword.isSelected());
+        p.setClaudeAccess(selectedAccess());
         p.setColorHex(tagPicker.getSelectedColor());
         String problem = p.validate();
         if (problem != null) {
             throw new IllegalArgumentException(problem);
         }
         return p;
+    }
+
+    private ConnectionRole selectedRole() {
+        Object r = role.getSelectedItem();
+        return r instanceof ConnectionRole ? (ConnectionRole) r : ConnectionRole.DEFAULT;
+    }
+
+    private ClaudeAccess selectedAccess() {
+        Object a = claude.getSelectedItem();
+        return a instanceof ClaudeAccess ? (ClaudeAccess) a : ClaudeAccess.OFF;
+    }
+
+    /** Sagt unter der Auswahl, was sie bedeutet und was ihr noch fehlt. */
+    private void showClaudeHint() {
+        ConnectionProfile p = new ConnectionProfile();
+        p.setUser(user.getText());
+        p.setRole(selectedRole());
+        ClaudeAccess chosen = selectedAccess();
+        String text;
+        boolean warn = false;
+        if (chosen == ClaudeAccess.OFF) {
+            text = "Claude sieht diese Verbindung nicht.";
+        } else if (chosen != chosen.atMost(p.getClaudeLimit())) {
+            text = "Bei SYSTEM, SYS und Anmelderollen gilt höchstens „Struktur“; so wird gespeichert.";
+            warn = true;
+        } else if (!savePassword.isSelected()) {
+            text = "Dafür muss „Passwort merken“ an sein; Claude kann nicht nach dem Passwort fragen.";
+            warn = true;
+        } else if (chosen == ClaudeAccess.STRUCTURE) {
+            text = "Claude liest Objekte, Spalten, Quelltext und DDL, keine Zeilen.";
+        } else {
+            text = "Wie „Struktur“; lesende Abfragen kommen mit dem Werkzeug „abfrage“ dazu.";
+        }
+        claudeHint.setText(text);
+        claudeHint.setForeground(warn ? WARN : FTheme.getInstance().getTextMuted());
+    }
+
+    /** Der Hinweis unter der Freigabe für Claude (Tests). */
+    public String getClaudeHint() {
+        return claudeHint.getText();
     }
 
     /** Eingegebenes Passwort; leeres Feld ergibt {@code null}. */
